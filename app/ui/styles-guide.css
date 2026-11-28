@@ -1,0 +1,38 @@
+/* 3.19.1: «Руководство» — the user guide inside the program (guide.js) */
+.guide-find .input{width:290px;padding-right:64px}
+.guide-hits{position:absolute;right:10px;font-size:12px;pointer-events:none}
+.guide-pdf{display:inline-flex;gap:8px}
+.guide-wrap{display:grid;grid-template-columns:248px minmax(0,1fr);gap:18px;min-height:0;flex:1;padding:0 0 0 24px;overflow:hidden}
+.guide-nav{display:flex;flex-direction:column;gap:2px;overflow:auto;padding:0 0 24px}
+.guide-nav button{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;font:inherit;font-size:13.5px;line-height:1.35;color:var(--ink2);
+  background:none;border:1px solid transparent;border-radius:9px;padding:7px 10px;cursor:pointer}
+.guide-nav button span{min-width:18px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.guide-nav button:hover{background:var(--gray-soft)}
+.guide-nav button.on{background:var(--accent-soft);border-color:var(--accent-line);color:var(--ink)}
+.guide-doc{overflow:auto;min-height:0;padding:0 24px 48px 0;font-size:14.5px;line-height:1.62;color:var(--ink)}
+.guide-doc>*{max-width:880px}
+.guide-doc h2{font-family:var(--font-d);font-size:22px;line-height:1.25;margin:38px 0 12px;padding-bottom:8px;border-bottom:2px solid var(--accent);scroll-margin-top:8px}
+.guide-doc>p:first-child{margin-top:4px}
+.guide-doc h3{font-size:16px;margin:22px 0 8px}
+.guide-doc p{margin:0 0 10px}
+.guide-doc ul,.guide-doc ol{margin:0 0 12px;padding-left:22px}
+.guide-doc li{margin:0 0 4px}
+.guide-doc strong{font-weight:600}
+.guide-doc a{color:var(--accent-ink,var(--accent))}
+.guide-doc code{font-family:Consolas,monospace;font-size:13px;background:var(--gray-soft);padding:0 4px;border-radius:4px}
+.guide-doc figure{margin:12px 0 20px;text-align:center}
+.guide-doc figure img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 4px rgba(16,24,40,.08);background:#fff}
+.guide-doc figcaption{font-size:12.5px;color:var(--muted);margin-top:6px}
+.guide-doc table{border-collapse:collapse;width:100%;margin:6px 0 16px;font-size:13.5px}
+.guide-doc th,.guide-doc td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+.guide-doc th{background:var(--gray-soft);font-weight:600}
+.guide-doc .roles td:not(:first-child),.guide-doc .roles th:not(:first-child){text-align:center}
+.guide-doc .roles td:not(:first-child){color:var(--accent);font-weight:700}
+.guide-doc mark.g-hit{background:#ffe58a;color:inherit;border-radius:2px;padding:0 1px}
+.guide-doc mark.g-hit.cur{background:#ffb020;box-shadow:0 0 0 2px #ffb020}
+.guide-path{word-break:break-all;font-size:12.5px;background:var(--gray-soft);padding:8px 10px;border-radius:8px}
+@media (max-width:980px){
+  .guide-wrap{grid-template-columns:minmax(0,1fr);padding-left:16px}
+  .guide-nav{display:none}
+  .guide-find .input{width:220px}
+}

@@ -180,6 +180,8 @@
     {t: "Сменить тему: светлая или тёмная", k: "тема темная светлая ночь оформление", ic: SVG.moon, ok: () => !!window.DDTheme,
       run: () => DDTheme.set(DDTheme.isDark() ? "light" : "dark", ME && ME.login)},
     {t: "Горячие клавиши", k: "клавиши горячие помощь справка", kb: "F1", ic: SVG.key, run: keysHelp},
+    {t: "Руководство пользователя", k: "руководство инструкция справка помощь как работать обучение гайд pdf", ic: SVG.go,
+      ok: () => typeof openGuide === "function", run: () => openGuide()},
   ].filter(c => !c.ok || c.ok()).map(c => ({...c, g: "Действия"}));
   const match = (c, words) => { const hay = norm(c.t + " " + (c.k || "")); return words.every(w => hay.includes(w)); };
 

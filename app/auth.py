@@ -268,6 +268,7 @@ METHOD_PERMS = {
     "write_map_default": "settings", "get_settings": "settings", "save_settings": "settings",
     "test_connection": "settings", "diagnostics": "settings", "open_data_dir": "settings",
     "dev_report": "settings", "show_dev_report": "settings",
+    "guide": ANY_USER,  # 3.19.1: «Руководство» — for every position
     "network_info": "settings", "save_clinic": "refs",
     # backups (restore: directors only, checked again in Api.backup_restore)
     "backup_status": "settings", "backup_now": "settings", "backup_list": "settings",
