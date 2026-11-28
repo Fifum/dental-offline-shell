@@ -313,6 +313,14 @@ for part in ("Категории документов", "Добавить док
              "Просмотр", "Скачать", "Редактировать", "Печать"):
     check(f"UI docs: {part}", part in sec)
 
+# 3.19.1: the wrench («Создать заявку на ремонт», «Обслуживание», «Требует ремонта»…) is a wrench — the old path drew a broken
+# hook that looked like a lighter; every copy in the section and the card is the new one
+card = (ROOT / "app" / "ui" / "stock-eqcard.js").read_text(encoding="utf-8")
+WRENCH = "M17.75 3.98L15.11 6.63A1.6 1.6 0 0 0 17.37 8.89L20.02 6.25A5 5 0 0 1 13.41 12.99L8.04 18.36A1.7 1.7 0 0 1 5.64 15.96L11.01 10.59A5 5 0 0 1 17.75 3.98z"
+check("the broken wrench is gone", "M14.5 6.5a4 4 0 0 0 5 5L12 19" not in sec + card)
+check("the wrench of the section: action, tab of «Обслуживание», works of ТО", sec.count(WRENCH) == 3)
+check("the wrench of the equipment card", card.count(WRENCH) == 1)
+
 print(f"OK: {OK[0]} FAIL: {len(FAIL)}")
 for f in FAIL:
     print("  FAIL", f)
