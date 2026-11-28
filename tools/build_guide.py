@@ -4,7 +4,7 @@ usage (from the repository):
   python tools/build_guide.py
       → docs/Руководство Dental Desk.pdf — the neutral guide that lives in the repository
   python tools/build_guide.py --brand [--brand-file app/brand.json] [--out-dir release]
-      → release/Руководство <name>.pdf — the clinic's own copy: «Dental Desk» in the text becomes the name from the
+      → release/Руководство <name> <version>.pdf — the clinic's own copy: «Dental Desk» in the text becomes the name from the
         git-ignored brand.json, so the clinic's name never enters the repository
 
 Needs `markdown` and `playwright` in the project's venv and Microsoft Edge (the `msedge` channel).
@@ -32,8 +32,8 @@ MONTHS = ["январь", "февраль", "март", "апрель", "май"
 
 
 def version():
-    m = re.search(r'VERSION\s*=\s*"(\d+)\.(\d+)', (ROOT / "app" / "config.py").read_text(encoding="utf-8"))
-    return f"{m.group(1)}.{m.group(2)}" if m else ""
+    m = re.search(r'VERSION\s*=\s*"([\d.]+)"', (ROOT / "app" / "config.py").read_text(encoding="utf-8"))
+    return m.group(1) if m else ""
 
 
 def fonts_css():
@@ -109,7 +109,7 @@ def build_html(md_text, title, ver, date):
              f'<h1>Руководство пользователя</h1><div class="sub">Версия программы {ver} · для директора и всех сотрудников клиники</div>'
              f'<div class="lead">{lead}</div><div class="date">{date}</div></section>')
     toc_html = f'<section class="toc"><h2 id="toc">{toc}</ol></section>'
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Руководство {html.escape(title)}</title>
+    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Руководство {html.escape(title)} {ver}</title>
 <base href="{DOCS.as_uri()}/"><style>{fonts_css()}{CSS}</style></head><body>{cover}{toc_html}{chapters}</body></html>"""
 
 
@@ -128,8 +128,9 @@ def main():
             sys.exit(f"нет файла {bf}: клиентская версия собирается только там, где есть brand.json")
         title = json.loads(bf.read_text(encoding="utf-8"))["name"]
         md_text = md_text.replace(NEUTRAL, title)
-        out = Path(a.out_dir) / f"Руководство {title}.pdf"
     ver = version()
+    if a.brand:   # the release folder keeps every version side by side, so the clinic's copy carries its number
+        out = Path(a.out_dir) / f"Руководство {title} {ver}.pdf"
     now = datetime.date.today()
     page_html = build_html(md_text, title, ver, f"{MONTHS[now.month - 1].capitalize()} {now.year}")
     foot = (f'<div style="font-family:Segoe UI,Arial,sans-serif;font-size:7.5pt;color:#98a2b3;width:100%;padding:0 15mm;'
