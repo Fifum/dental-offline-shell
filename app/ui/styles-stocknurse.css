@@ -161,6 +161,13 @@ h4 .cnt{margin-left:6px}
 .sn-scanmsg:empty{display:none}
 .sn-pick-tbl{max-height:calc(100vh - 360px);min-height:220px;overflow:auto;border:1px solid var(--line2);border-radius:8px}
 .sn-pick-tbl .sn-tbl thead th{position:sticky;top:0;z-index:1}
+/* 3.19.1: one scroll on a screen with the bar of actions at the bottom («Зафиксировать расход») — the page scrolls, the table
+   of materials has none of its own (a scroll inside the scroll: the wheel stuck in it). Its header sticks under the stock's
+   tabs: clip is not a scroll container, so the header sticks to #stockBody, whose padding-top is 4px (sticky counts from inside
+   the padding). The line under the header is a shadow: the border of a sticky cell of a collapsed table stays behind.
+   Screens with their buttons in the right column keep the table's own scroll: the page scroll would take the buttons away. */
+.sn-screen:has(>.sn-bar) .sn-pick-tbl{max-height:none;overflow:clip}
+.sn-screen:has(>.sn-bar) .sn-pick-tbl .sn-tbl thead th{top:-4px;z-index:2;box-shadow:inset 0 -1px 0 var(--line)}
 .sn-pick-tbl tr.on td{background:var(--accent-soft)}
 .sn-pick-tbl tr.on:hover td{background:var(--accent-soft)}
 .sn-pick-tbl input[type=checkbox]{width:16px;height:16px}
@@ -172,6 +179,24 @@ h4 .cnt{margin-left:6px}
 .sn-step button:disabled{color:var(--faint);cursor:default}
 .sn-step input{width:52px;height:32px;border:0;border-left:1px solid var(--line2);border-right:1px solid var(--line2);text-align:center;font:inherit;font-weight:600;background:var(--panel);color:var(--ink);outline:0}
 .sn-collapsed .sn-pick-tbl{max-height:180px;min-height:0}
+/* 3.19.1: the table fits its column instead of scrolling sideways (at 1366 px the photos and «Материал» went off the left
+   edge): narrower columns first drop the unit (the balance pill says it) and some padding, then take a smaller photo, name and
+   stepper (1321–1340 px: three columns are tightest). A box narrower still (a phone-sized window) scrolls sideways. */
+.sn-pick{container:snpick/inline-size}
+@container snpick (max-width:571px){
+  .sn-pick-tbl .sn-tbl th,.sn-pick-tbl .sn-tbl td{padding-left:8px;padding-right:8px}
+  .sn-pick-tbl .sn-tbl th:nth-child(5),.sn-pick-tbl .sn-tbl td:nth-child(5){display:none}
+  .sn-pick-tbl .sn-step input{width:44px}
+}
+@container snpick (max-width:476px){
+  .sn-pick-tbl .sn-mat{gap:8px}
+  .sn-pick-tbl .sn-mat .sn-ph{width:36px;height:36px}
+  .sn-pick-tbl .sn-mat b{font-size:13px}
+  .sn-pick-tbl .sn-qty-h{width:auto}
+  .sn-pick-tbl .sn-step button{width:26px}
+  .sn-pick-tbl .sn-step input{width:38px}
+}
+@container snpick (max-width:440px){.sn-pick-tbl,.sn-screen:has(>.sn-bar) .sn-pick-tbl{overflow-x:auto}}
 .sn-ci{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line2)}
 .sn-ci:first-child{border-top:0}
 .sn-ci .sn-ph{width:36px;height:36px}
@@ -230,8 +255,12 @@ h4 .cnt{margin-left:6px}
 .sn-after{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:13px;border-top:1px solid var(--blue-line)}
 .sn-after:first-child{border-top:0}
 .sn-after b{white-space:nowrap;font-variant-numeric:tabular-nums}
-.sn-bar{position:sticky;bottom:-1px;z-index:5;display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
-  box-shadow:0 -6px 18px -14px rgba(40,30,25,.45)}
+/* 3.19.1: the bar sticks where it ends the page — the bottom padding of #stockBody under it (the screen adds none), so it does
+   not jump at the end of the scroll. Sticky counts from inside that padding: the second shadow is an opaque floor of the page's
+   colour under the bar and its rounded corners — nothing scrolls into view below the bar any more. */
+.sn-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:0 -6px 18px -14px rgba(40,30,25,.45),0 40px 0 12px var(--bg)}
+.sn-screen:has(>.sn-bar){padding-bottom:0}
 .sn-bar .grow{flex:1}
 .sn-bar .btn{height:42px;justify-content:center;gap:7px}
 .sn-bar .sn-big{min-width:250px}

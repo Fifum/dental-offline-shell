@@ -372,6 +372,22 @@ check("version 3.10", tuple(map(int, config.VERSION.split("."))) >= (3, 10, 0), 
 notes = ROOT / "docs" / "Что нового в версии 3.10.txt"  # the notes of the nurse's stock (later versions have their own)
 check("what's new", notes.exists() and "медсестр" in notes.read_text(encoding="utf-8").lower(), notes)
 
+# 3.19.1: «Зафиксировать расход» scrolls once — the page; the bar at the bottom has nothing under or below it
+sncss = (ROOT / "app" / "ui" / "styles-stocknurse.css").read_text(encoding="utf-8")
+check("the screen with the bottom bar: the table of materials has no scroll of its own",
+      ".sn-screen:has(>.sn-bar) .sn-pick-tbl{max-height:none;overflow:clip}" in sncss)
+check("…its header sticks to the page right under the tabs (#stockBody has 4px on top)",
+      ".sn-screen:has(>.sn-bar) .sn-pick-tbl .sn-tbl thead th{top:-4px;" in sncss and "#stockBody{padding-top:4px}" in
+      (ROOT / "app" / "ui" / "styles-stock.css").read_text(encoding="utf-8"))
+check("…the bar sticks at its own place with an opaque floor under it", ".sn-bar{position:sticky;bottom:0;" in sncss
+      and "0 40px 0 12px var(--bg)}" in sncss and ".sn-screen:has(>.sn-bar){padding-bottom:0}" in sncss)
+check("…and the bar is a child of the screen, so :has(>.sn-bar) finds it",
+      '<div class="sn-bar"><button class="btn ghost" id="usClear">' in js and "${inner}</div>" in js)
+check("the table fits its column instead of scrolling sideways", ".sn-pick{container:snpick/inline-size}" in sncss
+      and "@container snpick (max-width:571px)" in sncss and "@container snpick (max-width:476px)" in sncss)
+check("screens with their buttons in the right column keep the table's own scroll",
+      ".sn-pick-tbl{max-height:calc(100vh - 360px);min-height:220px;overflow:auto;" in sncss)
+
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:
     print("  ✗", f)
