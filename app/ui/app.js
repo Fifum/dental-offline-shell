@@ -1377,7 +1377,7 @@ $("#sDemo").onchange = async () => {
   msgBox = "#sMsg";
   if (!demo && !$("#sLogin").value.trim()) { box.checked = true; return msg("Чтобы выключить демо-режим, укажите логин API", false); }
   if (!(await ask(demo ? "Включить демо-режим?" : "Выключить демо-режим?", {icon: "warn", ok: demo ? "Включить" : "Выключить",
-    text: demo ? "Сохранённые реальные данные будут удалены с этого компьютера (заметки останутся). Программа перестанет подключаться к Dentist Plus." : "Тестовые данные будут удалены, начнётся загрузка из Dentist Plus."}))) {
+    text: demo ? "Сохранённые реальные данные будут удалены с этого компьютера (заметки останутся). Склад и оборудование вернутся к сегодняшнему виду, когда вы выключите демо. Программа перестанет подключаться к Dentist Plus." : "Всё, что сделано в демо-режиме, будет удалено — склад и оборудование тоже. Начнётся загрузка из Dentist Plus."}))) {
     box.checked = !demo; return;
   }
   box.disabled = true;
@@ -1440,7 +1440,7 @@ async function saveSettings() {
   try { writeMap = JSON.parse($("#sWriteMap").value.trim() || "{}"); } catch (e) { return msg("Ошибка в JSON настроек записи в Dentist Plus", false); }
   const demo = $("#sDemo").checked;
   if (!demo && !dpFollower() && !$("#sLogin").value.trim()) return msg("Укажите логин или включите демо-режим", false);
-  if (demo !== !!S.settings.demo && !(await ask(demo ? "Включить демо-режим?" : "Выключить демо-режим?", {icon: "warn", ok: demo ? "Включить" : "Выключить", text: demo ? "Сохранённые реальные данные будут удалены с этого компьютера (заметки останутся)." : "Тестовые данные будут удалены, начнётся загрузка из Dentist Plus."}))) return;
+  if (demo !== !!S.settings.demo && !(await ask(demo ? "Включить демо-режим?" : "Выключить демо-режим?", {icon: "warn", ok: demo ? "Включить" : "Выключить", text: demo ? "Сохранённые реальные данные будут удалены с этого компьютера (заметки останутся). Склад и оборудование вернутся к сегодняшнему виду, когда вы выключите демо." : "Всё, что сделано в демо-режиме, будет удалено — склад и оборудование тоже. Начнётся загрузка из Dentist Plus."}))) return;
   $("#sSave").disabled = $("#sSave2").disabled = true;
   try {
     const s = await api.save_settings({demo, login: $("#sLogin").value.trim(), password: $("#sPass").value, base_url: $("#sBase").value.trim(),

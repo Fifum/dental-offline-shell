@@ -123,6 +123,8 @@ def _leave_demo(db):
     if config.load_settings().get("demo"):
         config.save_settings({"demo": False})
         db.wipe(quiet=True)  # never mix demo and real data; К1: the deletions never go to the clinic's computers
+        import demo_sandbox
+        demo_sandbox.end(db)  # 3.19.3: the stock, equipment… made in the demo go too (rows of the demo only: their keys are new)
         db.data_kind("real")
         import catalog
         catalog.seed(db, demo=False)

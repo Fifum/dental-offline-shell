@@ -123,8 +123,19 @@ class Api:
         except Exception:  # noqa: BLE001 — never stops the start; the rows stay as they were and show as unknown
             import logging
             logging.getLogger("staffref").warning("staff references not converted", exc_info=True)
-        demo_on = bool(config.load_settings().get("demo")) and not db.has_real_data()  # К1: never demo over real data
+        demo_set = bool(config.load_settings().get("demo"))
+        demo_on = demo_set and not db.has_real_data()  # К1: never demo over real data
         catalog.seed(db, demo=demo_on)
+        import demo_sandbox
+        try:  # 3.19.3: the demo is a sandbox (demo_sandbox.py)
+            if demo_on and not demo_sandbox.active(db):  # just installed, or the demo began before 3.19.3: kept from now
+                demo_sandbox.begin(db, late=True)
+            elif not demo_set:
+                demo_sandbox.forget(db)  # a copy left from a demo is never applied over real work
+                demo_sandbox.once(db)  # what a demo left with an older version leaves now
+        except Exception:  # noqa: BLE001 — never stops the start
+            import logging
+            logging.getLogger("demo").warning("demo sandbox", exc_info=True)
         if demo_on:
             import demo
             demo.ensure_stock(self._stock)
@@ -3214,7 +3225,16 @@ class Api:
                                  "Сначала отключите облако (Настройки → «Облако и подписка»).")
             if not old.get("demo") and self._db.pending_count():
                 raise ValueError("Есть данные, не перенесённые в Dentist Plus. Сначала перенесите их (раздел «Перенос»).")
+            import demo_sandbox
+            if not old.get("demo"):  # 3.19.3: the clinic's stock, equipment, CRM… as they are now come back after the demo
+                try:
+                    demo_sandbox.begin(self._db)
+                except Exception:  # noqa: BLE001 — without the copy the demo's own rows still go when it ends
+                    import logging
+                    logging.getLogger("demo").warning("demo: the clinic's tables are not kept", exc_info=True)
             self._db.wipe()  # never mix demo and real data
+            if old.get("demo"):
+                demo_sandbox.end(self._db)  # 3.19.3: nothing made in the demo stays — the stock and equipment included
             import catalog
             catalog.seed(self._db, demo=bool(upd.get("demo")))
         config.save_settings(upd)
