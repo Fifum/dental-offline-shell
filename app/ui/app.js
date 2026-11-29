@@ -342,6 +342,7 @@ function show(view) {
   if (view === "marketing") loadMarketing();
   if (view === "shifts") loadShifts();
   if (view === "lab" && typeof loadLab === "function") loadLab();
+  if (view === "guide" && typeof loadGuide === "function") loadGuide();  // 3.19.1: «Руководство», for everyone (guide.js)
 }
 $$(".nav").forEach(b => b.onclick = () => show(b.dataset.view));
 

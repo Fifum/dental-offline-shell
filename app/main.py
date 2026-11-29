@@ -3306,6 +3306,12 @@ class Api:
         subprocess.Popen(["explorer", "/select,", p])  # noqa: S603, S607
         return True
 
+    # ------------------------------------------------- 3.19.1: «Руководство» --
+    def guide(self):
+        """The user guide for the section «Руководство»: chapters and text, with the name of this build (guide.py)."""
+        import guide  # noqa: PLC0415
+        return guide.page()
+
     # --------------------------------------------------------- autostart --
     @staticmethod
     def _exe_cmd():
@@ -3621,6 +3627,49 @@ class Setup:
         with open(path, "wb") as f:
             f.write(base64.b64decode(payload))
         return path
+
+    def guide_pdf(self, action="open"):
+        """3.19.1: the PDF of the guide, for any PDF program. «open» — into «Загрузки» and opened in the PDF program of
+        Windows; «save» — «Сохранить как…» (in «Загрузки» first); «open_last» — open the file just saved; «folder» —
+        the last saved file shown in Explorer."""
+        import subprocess  # noqa: PLC0415
+        from pathlib import Path  # noqa: PLC0415
+        import guide  # noqa: PLC0415
+        try:
+            if action == "folder":
+                p = getattr(self, "_guide_pdf", None)
+                if not p or not os.path.exists(p):
+                    return {"ok": False, "message": "Файл не найден — сохраните PDF ещё раз"}
+                subprocess.Popen(["explorer", "/select,", p])  # noqa: S603, S607
+                return {"ok": True, "path": p}
+            if action == "save":
+                if not self._window:
+                    return {"ok": False, "message": "Сохранить можно в окне программы"}
+                import webview  # noqa: PLC0415
+                kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or getattr(webview, "SAVE_DIALOG", 30)
+                res = self._window.create_file_dialog(kind, directory=str(guide.downloads_dir()),
+                                                      save_filename=guide.pdf_name(), file_types=("PDF (*.pdf)",))
+                path = res[0] if isinstance(res, (list, tuple)) and res else res
+                if not path:
+                    return {"ok": False, "cancelled": True}
+                path = str(path) if str(path).lower().endswith(".pdf") else f"{path}.pdf"
+                p = guide.save_pdf(os.path.dirname(path), os.path.basename(path))
+            elif action == "open_last" and os.path.exists(getattr(self, "_guide_pdf", None) or ""):
+                p = Path(self._guide_pdf)  # «Открыть» after «Скачать PDF»: the file where it was saved
+            else:
+                p = guide.save_pdf()
+            self._guide_pdf = str(p)
+            opened = False
+            if action in ("open", "open_last"):
+                try:
+                    os.startfile(str(p))  # noqa: S606 — the PDF program the clinic chose in Windows (Edge by default)
+                    opened = True
+                except OSError:
+                    pass
+            return {"ok": True, "path": str(p), "name": p.name, "folder": str(p.parent), "opened": opened}
+        except Exception as e:  # noqa: BLE001
+            log.warning("guide pdf: %s", e)
+            return {"ok": False, "message": str(e) or e.__class__.__name__}
 
     def open_url(self, url):
         """Open a WhatsApp / Telegram chat or a phone link in the system (only these kinds of links)."""

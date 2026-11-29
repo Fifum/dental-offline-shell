@@ -36,12 +36,19 @@ Get-ChildItem phone -Force | Where-Object { $_.Name -notmatch '^\.' -and $_.Exte
   Copy-Item -Destination $phone -Recurse -Force
 if (-not (Test-Path "$phone\index.html")) { throw "phone app files not found" }
 
+# 0b. 3.19.1: «Руководство» in the program — the Markdown of docs\, its screenshots and the PDF (with the clinic's name in
+#     the clinic's build) go into guide\ next to ui\ (app\guide.py). The PDF is printed by Edge once per text of the guide
+#     (build\guide-<hash>\), so every build carries the very same file and the updates «только изменения» do not.
+$guide = "build\guide"
+& $py tools\build_guide.py --app $guide
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$guide\guide.pdf")) { throw "guide build failed" }
+
 # 1. The program as a folder (exe + _internal): installed once, it starts without unpacking anything.
 #    A single-file build unpacked ~300 MB into a temporary folder on every start (and the antivirus re-checked it).
 & $py -m PyInstaller --noconfirm --clean --onedir --windowed --noupx `
   --name $name `
   --icon $icon `
-  --add-data "app\ui;ui" --add-data "$phone;phone" @extra `
+  --add-data "app\ui;ui" --add-data "$phone;phone" --add-data "$guide;guide" @extra `
   --paths app `
   --hidden-import webview.platforms.edgechromium `
   --hidden-import win32com.client `
@@ -96,4 +103,9 @@ Get-ChildItem release -File | Where-Object { $_.Extension -in ".exe", ".zip" -an
 $out = "release\$name-$ver.exe"
 Copy-Item "build\setup\dist\$name.exe" $out -Force
 Sign-File $out
+# the same PDF of the guide next to the exe, for the package of the clinic: «Руководство <name> <version of the guide>.pdf»
+$gver = ([regex]::Match((Get-Content "docs\Руководство Dental Desk.md" -Raw -Encoding UTF8), 'Версия программы ([\d.]+)')).Groups[1].Value
+$gname = if ($brand) { $brand.name } else { "Dental Desk" }
+Copy-Item "$guide\guide.pdf" "release\Руководство $gname $gver.pdf" -Force
+Write-Host "руководство: release\Руководство $gname $gver.pdf"
 Write-Host "Готово: $out — один файл-установщик: ставит программу папкой и запускает её"

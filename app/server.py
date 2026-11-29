@@ -360,6 +360,14 @@ class ClinicServer:
                     return None
                 if self.path.split("?")[0] == "/ping":
                     return self._json(200, server_info(srv.port))
+                if p.startswith("/guide/"):  # 3.19.1: the screenshots of «Руководство» and its PDF (guide.py)
+                    import guide
+                    rel = p[len("/guide/"):]
+                    f = guide.pdf_file() if rel == "guide.pdf" else guide.image(rel[len("img/"):]) if rel.startswith("img/") else None
+                    if f is None:
+                        return self._send(404, "Не найдено".encode(), "text/plain; charset=utf-8")
+                    ctype = "application/pdf" if f.suffix == ".pdf" else guide.IMG_TYPES.get(f.suffix.lower(), "application/octet-stream")
+                    return self._send(200, f.read_bytes(), ctype)
                 if self.path.startswith("/p2p/upd/"):  # 3.12: an update file for a computer of the clinic
                     import p2p
                     return p2p.serve_update(self, self.path.split("?")[0][len("/p2p/upd/"):])
