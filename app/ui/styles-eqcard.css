@@ -18,6 +18,8 @@
 .eqc-menu{position:absolute;right:0;top:46px;z-index:30;min-width:250px;padding:6px;border-radius:12px;background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 30px rgba(16,40,44,.16);display:flex;flex-direction:column}
 .eqc-menu button{all:unset;cursor:pointer;padding:9px 12px;border-radius:8px;font-size:14px;color:var(--ink)}
 .eqc-menu button:hover{background:var(--hover)}
+.eqc-menu button:disabled{cursor:default;color:var(--muted);background:none}  /* 3.21.2: «Удалить карточку может директор» */
+.eqc-menu button.danger-t{color:var(--danger)}  /* 3.21.2: «Удалить карточку» reads as a deletion */
 
 .eqc-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
 .eqc-main,.eqc-side{display:flex;flex-direction:column;gap:14px;min-width:0}

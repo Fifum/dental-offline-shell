@@ -101,6 +101,8 @@ for _ in range(20):
     a.save_invoice({"patient_id": pid, "items": [{"service_id": "demo_0", "title": "К", "price": 1000, "qty": 1}]})
 check("automatic write-off may go below zero", bal(mid) < 0)
 check("negative shows in low", any(m["id"] == mid and m["low"] for m in a.materials(only_low=True)))
+refuses("3.21.2: a card below zero is not deleted — a count first", lambda: a.delete_material(mid), "проведите инвентаризацию")
+a.stock_inventory({"lines": [{"material_id": mid, "actual": 0}]})
 a.delete_material(mid)
 check("removed material hidden", all(m["id"] != mid for m in a.materials()))
 check("removed material keeps history", len(a.material(mid)["moves"]) > 5)

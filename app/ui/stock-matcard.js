@@ -78,7 +78,7 @@ async function mtCard() {
       <button class="btn ghost eqc-hb" id="mtLabel" title="Наклейка 40 × 30 мм: QR-код для телефона и сканера">${MTI.qr}Печать QR-кода</button>
       ${c.edit && !off ? `<button class="btn ghost eqc-hb" id="mtEdit">${EQI.pen}Редактировать</button>` : ""}
       <button class="icon-btn eqc-more" id="mtMore" title="Ещё">${EQI.more}</button></div>
-    ${off ? `<div class="warn-line">Материал убран из справочника. История поставок и движения сохранилась; карточка только для просмотра.</div>` : ""}
+    ${off ? `<div class="warn-line">Карточка удалена. История поставок и движения сохранилась; карточка только для просмотра.</div>` : ""}
     <div class="eqc-grid"><div class="eqc-main">
       <section class="eqc-card eqc-top mtc-top">
         <div class="eqc-gal"><div class="eqc-photo ${photos.length ? "" : "def"}" id="mtPhoto" ${photos.length ? `data-big="${esc(photos[MT.gal])}"` : ""}>${photos.length ? EQI.ph : `<img class="eqp-defpic" src="${matPic(m.name, m.category)}" alt="" title="Картинка по категории — добавьте своё фото">`}${photos.length ? `<button class="eqc-exp" id="mtExp" title="Открыть фото">${EQI.expand}</button>` : ""}</div>
@@ -358,10 +358,12 @@ async function mtOrder(m) {
 function mtMoreMenu(btn, m) {
   const c = m.can || {};
   const items = [c.edit && m.active && ["edit", "Редактировать"], ["label", "Печать наклейки 40 × 30 мм"], ["qr", "Скачать QR-код"], m.ean && ["ean", "Скачать штрихкод"],
-    c.edit && m.active && ["purchase", "Заказ поставщикам (все материалы)"], c.edit && m.active && ["del", "Убрать из справочника"]].filter(Boolean);
+    c.edit && m.active && ["purchase", "Заказ поставщикам (все материалы)"],
+    // 3.21.2: the director deletes a card; the others with the right to edit see who does
+    c.edit && m.active && (c.delete ? ["del", "Удалить карточку"] : ["nodel", "Удалить карточку может директор"])].filter(Boolean);
   const old = $(".eqc-menu"); if (old) { old.remove(); return; }
   const menu = document.createElement("div"); menu.className = "eqc-menu";
-  menu.innerHTML = items.map(([k, t]) => `<button data-m="${k}" class="${k === "del" ? "danger-t" : ""}">${t}</button>`).join("");
+  menu.innerHTML = items.map(([k, t]) => `<button data-m="${k}" class="${k === "del" ? "danger-t" : ""}" ${k === "nodel" ? "disabled" : ""}>${t}</button>`).join("");
   btn.parentElement.appendChild(menu); popOpen(menu, btn, {align: "end"});
   const close = () => { menu.remove(); document.removeEventListener("click", out, true); };
   const out = ev => { if (!menu.contains(ev.target) && !btn.contains(ev.target)) close(); };
@@ -370,11 +372,8 @@ function mtMoreMenu(btn, m) {
     const k = b.dataset.m;
     if (k === "edit") return editMaterial(m, {onSaved: () => mtCard()});
     if (k === "purchase") return openPurchase();
-    if (k === "del") {
-      if (!(await ask(`Убрать «${m.name}» из справочника?`, {danger: true, ok: "Убрать", text: "История поставок и движения сохранится, нормы списания по услугам удалятся."}))) return;
-      try { await api.delete_material(m.id); toast("Убрано из справочника"); mtClose(); } catch (x) { toast(errText(x), true); }
-      return;
-    }
+    if (k === "del") return matDelete(m, mtClose);
+    if (k === "nodel") return;
     mtCodeDownload(m, k);
   });
 }

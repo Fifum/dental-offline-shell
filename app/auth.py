@@ -479,7 +479,8 @@ AUDITED = {
     "save_settings": "Настройки", "test_connection": "Проверка подключения", "save_clinic": "Реквизиты клиники",
     "backup_now": "Резервная копия вручную", "backup_settings_save": "Настройки резервных копий",
     "backup_restore": "Восстановление базы из резервной копии",
-    "save_material": "Материал в справочнике", "delete_material": "Удаление материала", "save_supplier": "Поставщик",
+    # 3.21.2: «delete_material» writes its own line «Удаление карточки материала» with the card's name (Api.delete_material)
+    "save_material": "Материал в справочнике", "save_supplier": "Поставщик",
     "delete_supplier": "Удаление поставщика", "stock_receive": "Приход на склад", "stock_write_off": "Списание материалов",
     "stock_inventory": "Инвентаризация", "save_norms": "Нормы списания по услуге",
     "stock_location_save": "Место хранения (кабинет, филиал)", "stock_location_delete": "Место хранения закрыто",

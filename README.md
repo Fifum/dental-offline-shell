@@ -391,6 +391,10 @@ right the tasks of this person, critical balances, the nearest expiry dates and 
   map — `stock_write_off`, the stock count and the visit write-off still need `stock_edit`, so the API refuses a nurse too.
 * **Approved once, on any laptop.** The write-off of an approval is the document `A-<id>` and its moves have stable `uid`s, so
   two managers approving the same row offline converge to one write-off.
+* **A card made by mistake is deleted by the director only (3.21.2).** `Api.delete_material` checks the director on top of
+  `stock_edit`, the card's `can.delete` says so to the menu, and a card with anything on the stock is refused until its balance
+  is written off (or counted, below zero) — nothing leaves the stock without a document. The card stays in the database
+  (`active=0`) for its history; the journal line «Удаление карточки материала» names it.
 * **Requests** (`stock_requests`): cabinet, need date, priority, materials, drafts. «Выдать в кабинет» is a transfer with
   three steps; the requests it serves count what was issued and become «выдана» or «выдана частично».
 * **Photos** of materials and equipment are rows of `patient_files` owned by `_stock`, so the existing file transfer (LAN and

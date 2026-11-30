@@ -206,7 +206,7 @@ function editMaterial(m, {onSaved, receive} = {}) {
       <datalist id="mUnits">${STK.units.map(u => `<option value="${esc(u)}">`).join("")}</datalist>
       <datalist id="mCats">${[...new Set([...MAT_CATS, ...(S.stockRows || []).map(r => r.category).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join("")}</datalist>
       <div class="auth-err" id="mErr"></div></div>
-    <div class="m-f">${m.id ? `<button class="btn ghost small danger" id="mDel">Убрать из справочника</button>` : ""}<span class="muted">${receive ? "После сохранения материал появится в «Что пришло» и сразу попадёт в эту поставку" : "Когда остаток опустится до минимума, материал попадёт в «Заканчиваются»"}</span>
+    <div class="m-f">${m.id && matMayDelete() ? `<button class="btn ghost small danger" id="mDel">Удалить карточку</button>` : ""}<span class="muted">${receive ? "После сохранения материал появится в «Что пришло» и сразу попадёт в эту поставку" : "Когда остаток опустится до минимума, материал попадёт в «Заканчиваются»"}</span>
       <button class="btn ghost" data-close>Отмена</button><button class="btn" id="mOk">Сохранить</button></div>`, {wide: true});
   $("#mOk", box).onclick = async () => {
     try {
@@ -224,7 +224,7 @@ function editMaterial(m, {onSaved, receive} = {}) {
   let newPh = [];  // 3.20: the photos of a new card are stored at once (as for a new piece of equipment); the card gets them when it is made
   if (!m.id && typeof eqPhStrip === "function") eqPhStrip($("#mPh", box), newPh, v => { newPh = v; box._dirty = true; }, {where: "оно видно в остатках и в поставках"});
   const del = $("#mDel", box);
-  if (del) del.onclick = async () => { if (await ask(`Убрать «${m.name}» из справочника?`, {danger: true, ok: "Убрать", text: "История движения сохранится, нормы списания по услугам удалятся."})) { await api.delete_material(m.id); closeModal(); S.matOpen = null; loadStock(); } };
+  if (del) del.onclick = () => matDelete(m, () => { S.matOpen = null; loadStock(); });
   const ms = $("#mSup", box);
   if (ms) api.suppliers().then(list => { ms.insertAdjacentHTML("beforeend", list.map(x => `<option value="${esc(x.id)}" ${x.id === m.supplier_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")); }).catch(() => {});
 }
@@ -241,6 +241,33 @@ function movesTable(moves, withMaterial = true) {
 }
 
 /* ---------------------------------------------- receipt and write-off */
+/* 3.21.2: a card made by mistake is deleted by the director only (a clinic asked: no machinations with the stock). A card
+   with something on the stock is not deleted: the balance is written off first, with its reason, so nothing leaves the
+   stock unseen (the server checks both). The history of the card stays; the journal names it. */
+const matMayDelete = () => can("stock_edit") && (!ME || ME.role === "director");
+async function matDelete(m, after) {
+  let f;
+  try { f = await api.material(m.id); } catch (e) { return toast(errText(e), true); }
+  if (!f || !f.active) { closeModal(); if (after) after(); return; }
+  if (f.balance) {
+    const here = (f.by_location || []).filter(x => x.qty > 0).sort((a, b) => b.qty - a.qty);
+    const many = here.length > 1 ? ` Он лежит в нескольких местах (${here.map(x => `${x.name} — ${qtyFmt(x.qty, f.unit)}`).join(", ")}) — спишите в каждом.` : "";
+    const fix = " Если ошиблись только в названии или единице, карточку не нужно удалять — исправьте её: «Редактировать».";
+    if (f.balance < 0) return ask(`Карточку «${f.name}» пока нельзя удалить`, {icon: "warn", ok: "Понятно", cancel: "Закрыть",
+      text: `По ней числится ${qtyFmt(f.balance, f.unit)}. Проведите инвентаризацию, чтобы остаток стал нулевым, — затем удалите карточку.` + fix});
+    if (!(await ask(`Карточку «${f.name}» пока нельзя удалить`, {icon: "warn", ok: "Списать остаток", cancel: "Закрыть",
+      text: `На складе числится ${qtyFmt(f.balance, f.unit)}. Карточку с остатком удалить нельзя: материал пропал бы со склада без документа. Спишите остаток с причиной — после этого удалите карточку.` + many + fix}))) return;
+    closeModal();
+    return openStockDoc("writeoff", [{material_id: f.id, qty: here.length ? here[0].qty : f.balance}],
+      {reason: "Карточка заведена по ошибке", location: hasPlaces() && here.length ? here[0].id : undefined});
+  }
+  if (!(await ask(`Удалить карточку «${f.name}»?`, {danger: true, ok: "Удалить",
+    text: "Карточка пропадёт из остатков, поставок и поиска, нормы списания по услугам удалятся. История поставок и движения сохранится, удаление запишется в журнал действий."}))) return;
+  try { await api.delete_material(f.id); } catch (e) { return toast(errText(e), true); }
+  toast("Карточка удалена"); closeModal();
+  if (after) after();
+}
+
 async function openStockDoc(kind, preset, opts = {}) {
   const place0 = hasPlaces() ? (opts.location ?? S.stockLoc ?? "") : null;  // 3.5: the place of the receipt / write-off
   let [mats, sups] = await Promise.all([api.materials("", false, false, place0), kind === "receipt" ? api.suppliers() : Promise.resolve([])]);

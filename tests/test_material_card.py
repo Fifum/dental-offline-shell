@@ -96,7 +96,14 @@ S.save_material({"id": m2, "name": "Ретракционная нить №0", "
 check("editing never adds stock", a.material(m2)["balance"] == 3)
 
 # ------------------------------------------------------ removed material --
-S.delete_material(m3)
+# 3.21.2: a card with a balance is not deleted — the balance is written off first
+try:
+    S.delete_material(m3)
+    FAIL.append("a card with a balance was deleted")
+except ValueError as e:
+    check("a card with a balance is not deleted", "спишите остаток" in str(e), e)
+S.write_off({"reason": "Карточка заведена по ошибке", "lines": [{"material_id": m3, "qty": 2}]}, "")
+check("the deleted card is returned", (S.delete_material(m3) or {}).get("name") == "Без поставщика")
 check("a removed material still opens with its history", a.material(m3) and not a.material(m3)["active"] and a.material(m3)["moves"])
 
 # ============================================== 3.14: the card by the mockup --
@@ -281,7 +288,7 @@ check("every new method has a right", all(k in auth.METHOD_PERMS for k in NEW), 
 check("the changes are in the journal", all(k in auth.AUDITED for k in NEW if k not in ("material_qr", "material_doc_open", "stock_orders", "stock_order")))
 
 # --------------------------------------------------------- rights, HTTP --
-check("local: the director may do everything", a.material(mid)["can"] == {"edit": True, "ops": True, "direct": True, "photo": True}, a.material(mid)["can"])
+check("local: the director may do everything", a.material(mid)["can"] == {"edit": True, "ops": True, "direct": True, "photo": True, "delete": True}, a.material(mid)["can"])
 s = socket.socket(); s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]; s.close()
 srv = ClinicServer(a, d, port=PORT, host="127.0.0.1").start()
 
@@ -306,12 +313,13 @@ TK = call("auth", "login", "keeper", "secret1")[1]["token"]
 TDoc = call("auth", "login", "doc", "secret1")[1]["token"]
 code, mn = call("api", "material", mid, token=TN)
 check("nurse: opens the card with the suppliers", code == 200 and len(mn["supplies"]) == 5 and mn["best_offer"], code)
-check("nurse: may take deliveries and use, not edit, not at once", mn["can"] == {"edit": False, "ops": True, "direct": False, "photo": True}, mn.get("can"))
+check("nurse: may take deliveries and use, not edit, not at once", mn["can"] == {"edit": False, "ops": True, "direct": False, "photo": True, "delete": False}, mn.get("can"))
 code, mk = call("api", "material", mid, token=TK)
 check("storekeeper: edits and writes off at once", code == 200 and mk["can"]["edit"] and mk["can"]["direct"], mk.get("can"))
+check("3.21.2: the storekeeper does not delete the card — the director does", mk["can"]["delete"] is False and call("api", "material", mid, token=TD)[1]["can"]["delete"] is True)
 check("only «Бухгалтерия» gets the documents balance", "balance_doc" not in mk and "balance_doc" in call("api", "material", mid, token=TD)[1])
 code, md = call("api", "material", mid, token=TDoc)
-check("a doctor (only «Склад: просмотр») sees the card read-only", code == 200 and md["can"] == {"edit": False, "ops": False, "direct": False, "photo": False},
+check("a doctor (only «Склад: просмотр») sees the card read-only", code == 200 and md["can"] == {"edit": False, "ops": False, "direct": False, "photo": False, "delete": False},
       (code, md.get("can")))
 srv.stop() if hasattr(srv, "stop") else None
 

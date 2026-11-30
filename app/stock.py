@@ -1137,10 +1137,22 @@ class Stock:
         return f"{prefix}{str(nxt).zfill(width)}"
 
     def delete_material(self, mid):
+        """3.21.2: a card with something on the stock is not deleted — the balance is written off (or counted) first, with
+        its document, so nothing leaves the stock unseen. The card stays in the database for its history (active=0).
+        Returns the deleted card, None when it was gone already."""
+        m = self.db.one("SELECT id, name, unit, code, number FROM materials WHERE id=? AND active=1", (str(mid or ""),))
+        if not m:
+            return None
+        bal = self.balance(m["id"])
+        if bal:
+            q = f"{bal:g}".replace(".", ",") + (f" {m['unit']}" if m["unit"] else "")
+            raise ValueError(f"Карточку «{m['name']}» нельзя удалить: на складе числится {q}. Сначала "
+                             + ("спишите остаток" if bal > 0 else "проведите инвентаризацию")
+                             + ", чтобы он не пропал со склада без документа, — затем удалите карточку.")
         with self.db.tx() as c:
-            c.execute("UPDATE materials SET active=0 WHERE id=?", (mid,))
-            c.execute("DELETE FROM service_materials WHERE material_id=?", (mid,))
-        return True
+            c.execute("UPDATE materials SET active=0 WHERE id=?", (m["id"],))
+            c.execute("DELETE FROM service_materials WHERE material_id=?", (m["id"],))
+        return m
 
     def balance(self, mid):
         return round(self.db.one("SELECT COALESCE(SUM(qty),0) AS b FROM stock_moves WHERE material_id=?", (mid,))["b"], 3)

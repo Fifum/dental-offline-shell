@@ -257,8 +257,11 @@ class Api:
         m = self._stock_view(self._stock.material(mid))
         if m:
             perms, _, _, direct, _ = self._stock_rights()
+            u = _acting_user()
             m["can"] = {"edit": "stock_edit" in perms, "ops": bool(perms & {"stock_edit", "stock_ops"}), "direct": direct,
-                        "photo": bool(perms & {"stock_edit", "stock_ops"})}
+                        "photo": bool(perms & {"stock_edit", "stock_ops"}),
+                        # 3.21.2: deleting the card — the director only (delete_material checks it again)
+                        "delete": "stock_edit" in perms and (u is None or u.get("role") == "director")}
             if not perms & {"stock_view", "stock_edit"}:  # 3.14: the orders (prices of suppliers) — for the stock's own people
                 m["orders"] = []
         return m
@@ -331,7 +334,14 @@ class Api:
         return self._stock.save_material({**f, "_user": self._who()})
 
     def delete_material(self, mid):
-        return self._stock.delete_material(mid)
+        """3.21.2: only the director deletes a material card (a clinic asked: no machinations with the stock); the journal
+        names the card (not its id), so it is clear later what was deleted and by whom."""
+        self._director("Удалять карточки материалов")
+        m = self._stock.delete_material(mid)
+        if m:
+            self._journal("Удаление карточки материала", f"«{m['name']}»" + (f", № {m['number']}" if m.get("number") else "")
+                          + (f", арт. {m['code']}" if m.get("code") else ""))
+        return True
 
     def suppliers(self):
         return self._stock.suppliers()
