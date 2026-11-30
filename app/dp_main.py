@@ -11,7 +11,7 @@ Which computer it is, is a clinic setting (`dp_settings` k='dp_main', replicated
 computer of the clinic network with an API login takes the role by itself; the director moves it in Settings
 («Обмен с Dentist Plus ведёт этот компьютер»). A computer outside the clinic network works on its own as before.
 
-3.20.3: the role moves by itself when the main computer is gone for long (see «the role moves by itself» below), one
+3.21.1: the role moves by itself when the main computer is gone for long (see «the role moves by itself» below), one
 computer takes it, the old main computer becomes a follower when it comes back, and a main computer that Dentist Plus
 logs out right after its own login (another login with the same account) stops logging in for a while instead of
 fighting back.
@@ -99,7 +99,7 @@ def role(db) -> str:
 # Review 2026-11 (В17): the main computer sends to Dentist Plus only after it took the clinic's latest rows from a
 # computer of the clinic network since its start and within FRESH_S — a role moved while it was off, or rows another
 # main computer already sent, reach it first. A computer that never had peers is not held back.
-# 3.20.3: the old main computer of a handover (dp_handover below) does not count: the rows it may have sent wait for it
+# 3.21.1: the old main computer of a handover (dp_handover below) does not count: the rows it may have sent wait for it
 # one by one (hold_border), the rest goes.
 FRESH_S = 15 * 60
 _STARTED = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -137,7 +137,7 @@ def push_wait(db) -> str:
 
 def claim(db) -> dict:
     """This computer becomes the one that talks to Dentist Plus (the row goes to the others with the clinic network).
-    3.20.3: the main computer it takes the role from, when it is out of reach now, may have sent rows whose marks have
+    3.21.1: the main computer it takes the role from, when it is out of reach now, may have sent rows whose marks have
     not come here yet — those wait for it (dp_handover)."""
     m = info(db)
     if m.get("node") and m["node"] != config.node_id() and not _peer(m["node"]):
@@ -192,7 +192,7 @@ def blocked_reason(db) -> str:
 
 def unavailable_text(name: str, tail: str = "") -> str:
     """Review 2026-11 (В17): what a follower says while the main computer cannot be reached.
-    3.20.3: `tail` says what happens next when the role may move by itself."""
+    3.21.1: `tail` says what happens next when the role may move by itself."""
     if not _in_network():
         return (f"Данные Dentist Plus не обновляются: их получает компьютер клиники «{name}», а этот компьютер связан "
                 f"с клиникой только через облако. Записи и карты, сделанные здесь, уйдут через «{name}».")
@@ -204,7 +204,7 @@ def unavailable_text(name: str, tail: str = "") -> str:
              f"«Обмен с Dentist Plus ведёт этот компьютер»."))
 
 
-# ------------------------------------------------------ 3.20.3: the role moves by itself --
+# ------------------------------------------------------ 3.21.1: the role moves by itself --
 # Every computer of the clinic network renews its own mark — dp_settings "alive:<node>", replicated, so it travels
 # over the clinic network, through the other computers and through the cloud — every ALIVE_EVERY minutes. Each
 # computer notes (locally, by its own clock) when a new mark of every other computer came, and when it last met it
@@ -477,7 +477,7 @@ def _follower_check(db, s, m, now, notes, since) -> bool:
     if not fo["on"]:
         return _note("off", unavailable_text(name), main)
     if not marks(db).get(main, {}).get("fo"):
-        # a main computer on a version before 3.20.3 leaves no mark: through the cloud it cannot be heard of, and it would
+        # a main computer on a version before 3.21.1 leaves no mark: through the cloud it cannot be heard of, and it would
         # fight a new login back — the role never moves from it by itself
         return _note("old", unavailable_text(name, f"Обмен не переходит на другой компьютер сам: на «{name}» старая версия "
                                                    f"программы — обновите её там."), main)
@@ -542,7 +542,7 @@ def _take(db, m, gone, last_heard):
     _wake_network()
 
 
-# --------------------------------------- 3.20.3: rows the old main computer may have sent --
+# --------------------------------------- 3.21.1: rows the old main computer may have sent --
 def _set_handover(db, old, oname, seen):
     if not old or old == config.node_id():
         return
@@ -627,7 +627,7 @@ def held_count(db) -> int:
     return n
 
 
-# --------------------------- 3.20.3: no war of logins, no login before the clinic's news --
+# --------------------------- 3.21.1: no war of logins, no login before the clinic's news --
 def guarded() -> bool:
     """Several computers of the clinic may hold the API login: a fresh token dropped means another login."""
     return _in_network() or _in_cloud()
@@ -818,7 +818,7 @@ def pull(db) -> dict:
     m = info(db)
     name = m.get("name") or "другой компьютер"
     p = _peer(m.get("node"))
-    if not p:  # 3.20.3: what tick() found out — waiting, the role moving here, or a network problem
+    if not p:  # 3.21.1: what tick() found out — waiting, the role moving here, or a network problem
         raise DpMainError(_NOTE["text"] if _NOTE.get("node") == m.get("node") and _NOTE.get("text") else
                           unavailable_text(name))
     full = not db.meta_get("dp_mirror_archive")

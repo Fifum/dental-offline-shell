@@ -374,7 +374,7 @@ async function refreshStatus() {
     // 3.20.2: «Ошибка обновления» was read as a failed update of the program; a computer that takes Dentist Plus from the
     // main one says that the main one is not in the network, and what to check
     const mainOff = st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false;
-    // 3.20.3: the main computer works but this one does not see it over the clinic network (only through the cloud);
+    // 3.21.1: the main computer works but this one does not see it over the clinic network (only through the cloud);
     // the main computer that Dentist Plus logged out right after its own login stops logging in
     const netOnly = mainOff && st.dp_main.note && st.dp_main.note.kind === "network", kicked = !!(st.dp_main && st.dp_main.kicked);
     const msg = st.last_error || (mainOff && st.dp_main.note && st.dp_main.note.text) || `Основной компьютер «${mainOff ? st.dp_main.name : ""}» недоступен — данные Dentist Plus здесь не обновляются.`;
@@ -392,7 +392,7 @@ async function refreshStatus() {
       banner.innerHTML = html; banner._dpHtml = html; banner._dpNode = banner.firstElementChild;
     }
   } else { dot.classList.add("on"); title.textContent = "Онлайн";
-    const dm = st.dp_main || {};  // 3.20.3: the role that moved by itself is said in the status for a while
+    const dm = st.dp_main || {};  // 3.21.1: the role that moved by itself is said in the status for a while
     sub.textContent = `Обновлено ${ago(st.last_ok)}` + (dm.role === "follower" ? ` · через «${dm.name}»` : "")
       + (dm.auto ? (dm.role === "main" ? ` · обмен перешёл сюда сам: «${dm.auto.from_name}» был недоступен ${dm.auto.away || dpMin(dm.auto.minutes || 0)}` : " (перешёл сам)") : "")
       + (dm.kicked ? " · вход в Dentist Plus приостановлен" : "")
@@ -1376,9 +1376,9 @@ async function loadSettings() {
   }).catch(() => {});
 }
 /* 3.7.2: only one computer of the clinic talks to Dentist Plus (one API login: a new login logs the other one out);
-   3.20.3: it moves to another computer by itself when the main one is gone for long (dp_main.py «the role moves by itself») */
+   3.21.1: it moves to another computer by itself when the main one is gone for long (dp_main.py «the role moves by itself») */
 const dpMin = n => `${n} ${plural(n, "минуту", "минуты", "минут")}`;
-/* 3.20.3: the main computer is out of reach — the banner at the top has «Сделать этот компьютер основным» (the same as the
+/* 3.21.1: the main computer is out of reach — the banner at the top has «Сделать этот компьютер основным» (the same as the
    button in Settings: the same question, the right «settings» and the director, as the server checks); others read the text */
 function dpMainOff(st) { return !!(st && st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false); }
 function dpMayClaim() { return !ME || (ME.role === "director" && can("settings")); }

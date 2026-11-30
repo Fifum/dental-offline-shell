@@ -155,6 +155,15 @@ Wi-Fi.
   instead of bouncing it. Files go the same way, encrypted, by checksum.
 * **Cloud and LAN together.** The cloud carries the same versions; each computer remembers which version the
   cloud has, so a row that came over the Wi-Fi is not sent again and is never a false conflict.
+* **One computer talks to Dentist Plus (3.7.2), and the role moves by itself (3.21.1).** The clinic has one API login
+  and every new login logs the previous one out, so only the «main» computer calls the API and the others take its
+  copy over the LAN. Every computer renews a small replicated mark every five minutes, so it is heard of over the LAN,
+  through other computers and through the cloud. When the main computer is heard of nowhere for 30 minutes (a clinic
+  setting), exactly one follower with the login takes the role — they queue up by node id — and the old main computer
+  steps down when it comes back, without logging in first. Heard of only through the cloud means a broken LAN, not a
+  dead computer: the role stays and the follower says what to fix. Rows the old main computer may have sent just
+  before it vanished wait for its own rows, so nothing reaches Dentist Plus twice; a computer whose fresh token dies
+  (checked once more on a plain list) stops logging in instead of fighting back.
 * **Upgrading 2.x.** A computer that worked alone keeps its data and becomes a clinic of its own; the director
   joins the laptops together in Settings → «Сеть клиники» («Объединить с ним»), and their patients, bookings,
   payments and staff are merged. A former client computer gets its own database and asks to join.

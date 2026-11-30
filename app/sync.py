@@ -28,7 +28,7 @@ NEAR_DAYS = 62
 FAR_CHUNK_DAYS = 31
 FAR_EVERY = 30 * 60
 SCHEDULE_FAR_EVERY = 24 * 60 * 60   # the doctors' schedule beyond NEAR_DAYS: once a day
-TICK_S = 60   # 3.20.3: between syncs dp_main.tick() renews this computer's mark and checks the main computer
+TICK_S = 60   # 3.21.1: between syncs dp_main.tick() renews this computer's mark and checks the main computer
 
 
 def _card_reason(e) -> str:
@@ -105,7 +105,7 @@ class SyncWorker(threading.Thread):
                 wait = 60
             end, next_tick = time.time() + wait, time.time() + TICK_S
             away = self.follower and not self._main_visible()  # the main computer out of reach: watch for it closely
-            while not self.stop_flag:  # 3.20.3: a tick every minute — the role may move here before the next sync
+            while not self.stop_flag:  # 3.21.1: a tick every minute — the role may move here before the next sync
                 left = end - time.time()
                 if left <= 0 or self.wake.wait(min(left, 5 if away else TICK_S)):
                     break
@@ -153,7 +153,7 @@ class SyncWorker(threading.Thread):
             return True
         import dp_main
         try:
-            dp_main.tick(self.db, s)  # 3.20.3: the mark of this computer; a follower may take the role here
+            dp_main.tick(self.db, s)  # 3.21.1: the mark of this computer; a follower may take the role here
         except Exception:  # noqa: BLE001
             log.exception("dp_main tick")
         role = dp_main.role(self.db)
@@ -167,12 +167,12 @@ class SyncWorker(threading.Thread):
         if role == "solo" and dp_main._in_network():
             dp_main.claim(self.db)  # the first computer of the clinic network with a login talks to Dentist Plus
         kick = dp_main.kick_note(self.db)
-        if kick:  # 3.20.3: Dentist Plus logged this computer out right after its login — no war of logins
+        if kick:  # 3.21.1: Dentist Plus logged this computer out right after its login — no war of logins
             self.db.meta_set("last_error", kick["text"])
             self._set(running=False, online=None, phase=kick["text"], last_error=kick["text"])
             return True
         hold = dp_main.start_wait(self.db)
-        if hold:  # 3.20.3: the role may have moved while this computer was off — the clinic's rows first
+        if hold:  # 3.21.1: the role may have moved while this computer was off — the clinic's rows first
             self._set(running=False, phase=hold)
             return False
 

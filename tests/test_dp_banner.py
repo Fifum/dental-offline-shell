@@ -1,4 +1,4 @@
-"""3.20.3: «Сделать этот компьютер основным» right in the banner at the top while the main computer is out of reach.
+"""3.21.1: «Сделать этот компьютер основным» right in the banner at the top while the main computer is out of reach.
 
 Checked: the banner of a follower whose main computer is out of reach has the button for the director (the same question
 and the same right «settings» as «Обмен с Dentist Plus ведёт этот компьютер» in Settings), the others read the text only;

@@ -29,7 +29,7 @@ import replica
 log = logging.getLogger("cloud")
 CODE_PREFIX = "DD1-"
 TIMEOUT = 20
-LAST_OK = 0.0   # 3.20.3: time of the last whole sync with the cloud (dp_main: is the cloud link of this computer alive)
+LAST_OK = 0.0   # 3.21.1: time of the last whole sync with the cloud (dp_main: is the cloud link of this computer alive)
 
 
 class CloudError(Exception):

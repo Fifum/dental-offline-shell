@@ -21,7 +21,7 @@ from normalize import get
 
 MAX_PER_PAGE = 200      # documented maximum of ?per_page
 TOKEN_MARGIN = 120      # seconds: a token this close to expires_at is renewed before the call
-KICK_S = 15 * 60        # 3.20.3: a 401 this soon after our own login, for a token far from its end: another login
+KICK_S = 15 * 60        # 3.21.1: a 401 this soon after our own login, for a token far from its end: another login
 
 
 class ApiError(Exception):
@@ -39,7 +39,7 @@ class AuthError(ApiError):
 
 
 class KickedOut(AuthError):
-    """3.20.3: Dentist Plus dropped the token right after our own login — another computer (or program) logged in with
+    """3.21.1: Dentist Plus dropped the token right after our own login — another computer (or program) logged in with
     the same login. A guarded client (several computers of the clinic hold the login) never logs in again then: a
     new login would log the other one out, and so on («война входов»). Nothing was written (401)."""
 
@@ -83,7 +83,7 @@ class DentistPlusClient:
         # the token (Dentist Plus keeps only the newest token, so parallel logins log each other out)
         self._auth_lock = threading.Lock()
         self.token_gen = 0
-        self.guard = False       # 3.20.3: other computers of the clinic hold the login — no re-login after a kick
+        self.guard = False       # 3.21.1: other computers of the clinic hold the login — no re-login after a kick
         self.auth_at = 0.0
         self.kicked: KickedOut | None = None
         self.s = requests.Session()
