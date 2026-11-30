@@ -12,10 +12,20 @@ which is stored encrypted (DPAPI). Settings are kept on the computer that sends 
 
 2.14.1: the report can also go to Telegram through the clinic's own bot (Bot API over HTTPS, no server of ours):
 the owner makes a bot at @BotFather, presses «Старт» in it, and the program finds that chat. Mail and Telegram
-are separate channels: if one of them failed, only that one is sent again."""
+are separate channels: if one of them failed, only that one is sent again.
+
+3.21.3: the settings of the report are the clinic's, not one computer's (a clinic asked why the reports reach only the
+person who set the bot up: the bot lived on one computer with one recipient). They are kept in `report_settings`
+(replicated): the bot's token and the mailbox's password sealed with the clinic key, every recipient its own row
+(two computers adding two people never lose one). One computer sends — the one that talks to Dentist Plus for the
+clinic (dp_main), any computer outside a clinic network. A recipient adds themselves: «Добавить получателя» shows a
+link t.me/<bot>?start=<code> and its QR, the person presses «Старт» and the program finds that chat by the code.
+Every recipient gets a report once: a retry goes only to those who did not get it."""
 from __future__ import annotations
 
+import json
 import logging
+import secrets
 import smtplib
 import ssl
 import threading
@@ -28,6 +38,7 @@ import config
 
 TG_API = "https://api.telegram.org"
 TG_LIMIT = 3900  # one Telegram message holds 4096 characters
+INVITE_H = 24    # a «start» link works for a day (Telegram keeps what was written to a bot for a day as well)
 
 log = logging.getLogger("daily")
 
@@ -35,7 +46,9 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS day_reports(
     day TEXT PRIMARY KEY, status TEXT, sent_at TEXT, sent_to TEXT, by TEXT, error TEXT, totals TEXT, updated_at TEXT,
     channels TEXT);
+CREATE TABLE IF NOT EXISTS report_settings(k TEXT PRIMARY KEY, v TEXT, updated_at TEXT);
 """
+_DB = None  # 3.21.3: the clinic's database (Daily binds it) — where the settings of the report live
 METHODS = ["Наличные из кассы", "Карта клиники", "Перевод", "Свои деньги сотрудника"]
 # what the front desk usually pays for during a day — first in the list
 DAY_CATEGORIES = ["Хозяйственные расходы", "Транспорт и доставка", "Материалы и закупки", "Ремонт и обслуживание", "Прочее"]
@@ -57,15 +70,158 @@ def _fmt(d):
     return f"{d[8:10]}.{d[5:7]}.{d[:4]}"
 
 
+SECRETS = {"pass_enc": "mail_pass", "tg_token_enc": "tg_token"}  # field of the settings → row of report_settings
+CONF_KEYS = [k for k in DEFAULTS if k not in SECRETS and k != "tg_chats"]
+
+
+def _rows():
+    """{k: value} of report_settings; None without a bound database (the settings of this computer, as before 3.21.3)."""
+    if _DB is None:
+        return None
+    try:
+        rs = _DB.q("SELECT k, v FROM report_settings")
+    except Exception:  # noqa: BLE001 — a bare database
+        return None
+    out = {}
+    for r in rs:
+        try:
+            out[r["k"]] = json.loads(r["v"]) if r["v"] else None
+        except ValueError:
+            pass
+    return out
+
+
 def settings() -> dict:
-    return {**DEFAULTS, **(config.load_settings().get("day_report") or {})}
+    rows = _rows()
+    if rows is None:
+        return {**DEFAULTS, **(config.load_settings().get("day_report") or {})}
+    conf = rows.get("conf") if isinstance(rows.get("conf"), dict) else {}
+    s = {**DEFAULTS, **{k: v for k, v in conf.items() if k in CONF_KEYS}}
+    for field, k in SECRETS.items():
+        s[field] = rows.get(k) if isinstance(rows.get(k), str) else ""
+    s["tg_chats"] = sorted((v for k, v in rows.items() if k.startswith("chat:") and isinstance(v, dict) and v.get("id") is not None),
+                           key=lambda c: (c.get("at") or "", str(c["id"])))
+    return s
+
+
+def _ckey():
+    try:
+        import cloud  # noqa: PLC0415
+        return cloud.clinic_key()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _seal(field, plain) -> str:
+    """A secret every computer of the clinic can read (the clinic key); outside a clinic network — this computer's DPAPI."""
+    if not plain:
+        return ""
+    key = _ckey()
+    if key:
+        from cloud import Keys  # noqa: PLC0415
+        return "ck:" + Keys(key).seal_row(plain, "report_settings:" + SECRETS[field])
+    return config.protect(plain)
+
+
+def secret(s, field) -> str:
+    """The mailbox's password (`pass_enc`) or the bot's token (`tg_token_enc`) in plain text; '' when this computer cannot read it."""
+    v = str((s or {}).get(field) or "")
+    if not v:
+        return ""
+    try:
+        if v.startswith("ck:"):
+            key = _ckey()
+            if not key:
+                return ""
+            from cloud import Keys  # noqa: PLC0415
+            return str(Keys(key).open_row(v[3:], "report_settings:" + SECRETS[field]))
+        return config.unprotect(v) or ""
+    except Exception:  # noqa: BLE001 — sealed by another clinic or by another computer's DPAPI
+        return ""
+
+
+def _put(c, k, v):
+    c.execute("INSERT INTO report_settings(k, v, updated_at) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, "
+              "updated_at=excluded.updated_at", (k, json.dumps(v, ensure_ascii=False), _now()))
+
+
+def bind(db):
+    """The clinic's database holds the settings of the report; the settings of this computer (before 3.21.3) move there once."""
+    global _DB
+    with db._lock:
+        db.conn.executescript(SCHEMA)
+        db.conn.commit()
+    _DB = db
+    try:
+        _move_local(db)
+    except Exception:  # noqa: BLE001 — never stops the start: the old settings stay in settings.json
+        log.exception("day report settings not moved")
+
+
+def _move_local(db):
+    loc = config.load_settings()
+    d = loc.get("day_report") or {}
+    rows = _rows() or {}
+    if not loc.get("day_report_moved") and d:
+        if d.get("tg_token_enc") or d.get("pass_enc") or d.get("tg_chats") or d.get("enabled") or d.get("tg_on"):
+            with db.tx() as c:
+                if "conf" not in rows:
+                    _put(c, "conf", {k: d[k] for k in CONF_KEYS if k in d})
+                for field, k in SECRETS.items():
+                    plain = secret(d, field)
+                    if plain and k not in rows:
+                        _put(c, k, _seal(field, plain))
+                for ch in d.get("tg_chats") or []:
+                    if isinstance(ch, dict) and str(ch.get("id") or "").lstrip("-").isdigit() and f"chat:{ch['id']}" not in rows:
+                        _put(c, f"chat:{ch['id']}", {"id": int(ch["id"]), "name": str(ch.get("name") or "")[:80], "at": _now(),
+                                                     "by": "", "how": "moved"})
+        config.save_settings({"day_report_moved": True})
+        rows = _rows() or {}
+    if _ckey():  # joined a clinic network later: a secret sealed with this computer's DPAPI becomes readable for the others
+        with db.tx() as c:
+            for field, k in SECRETS.items():
+                v = rows.get(k)
+                if isinstance(v, str) and v and not v.startswith("ck:"):
+                    plain = secret({field: v}, field)
+                    if plain:
+                        _put(c, k, _seal(field, plain))
+
+
+def sends_here(db=None) -> bool:
+    """One computer of the clinic sends the reports by itself: the one that talks to Dentist Plus for the clinic (its role moves
+    when it is gone for long, dp_main), any computer outside a clinic network. «Отправить сейчас» works everywhere."""
+    db = db or _DB
+    if db is None:
+        return True
+    try:
+        import dp_main  # noqa: PLC0415
+        return dp_main.role(db) != "follower"
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def sender_name(db=None) -> str:
+    db = db or _DB
+    try:
+        import dp_main  # noqa: PLC0415
+        if db is not None and dp_main.role(db) == "follower":
+            return dp_main.info(db).get("name") or "основной компьютер клиники"
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
 
 
 def public_settings() -> dict:
     s = settings()
+    rows = _rows() or {}
+    now = _now()
     return {k: s[k] for k in ("enabled", "to", "host", "port", "security", "login", "time", "on_close", "tg_on", "tg_bot", "tg_chats",
                               "week_on", "month_on")} | {
-        "has_pass": bool(s["pass_enc"]), "has_tg_token": bool(s["tg_token_enc"]), "methods": METHODS}
+        "has_pass": bool(s["pass_enc"]), "has_tg_token": bool(s["tg_token_enc"]), "methods": METHODS,
+        "pass_here": bool(secret(s, "pass_enc")) if s["pass_enc"] else True,
+        "token_here": bool(secret(s, "tg_token_enc")) if s["tg_token_enc"] else True,
+        "shared": _DB is not None, "sender": sender_name(), "sends_here": sends_here(),
+        "invites": sum(1 for k, v in rows.items() if k.startswith("invite:") and isinstance(v, dict) and (v.get("until") or "") > now)}
 
 
 def channels(s=None) -> list[str]:
@@ -74,9 +230,21 @@ def channels(s=None) -> list[str]:
     return [c for c, on in (("mail", s["enabled"]), ("tg", s["tg_on"])) if on]
 
 
-def save_settings(f: dict) -> dict:
+def _parse_chats(items) -> list[dict]:
+    out = []
+    for c in items or []:
+        if isinstance(c, dict) and str(c.get("id") or "").lstrip("-").isdigit():
+            out.append({"id": int(c["id"]), "name": str(c.get("name") or "")[:80]})
+    return out
+
+
+def save_settings(f: dict, who="") -> dict:
+    """The clinic's settings of the report. `tg_chats` — the recipients ticked in the window; with `tg_known` (the ids the
+    window showed) only those of them that were unticked go, so a person who joined by the link meanwhile stays."""
+    f = f if isinstance(f, dict) else {}
     cur = settings()
     new = {**cur}
+    put, drop, forget = {}, set(), False
     for k in ("to", "host", "login", "time", "security"):
         if k in f:
             new[k] = " ".join(str(f[k] or "").split())[:200]
@@ -89,19 +257,26 @@ def save_settings(f: dict) -> dict:
         if k in f:
             new[k] = bool(f[k])
     if f.get("password"):
-        new["pass_enc"] = config.protect(str(f["password"]).strip())
+        new["pass_enc"] = put["pass_enc"] = _seal("pass_enc", str(f["password"]).strip())
     if f.get("tg_token"):
         token = "".join(str(f["tg_token"]).split())
         if ":" not in token:
             raise ValueError("Токен бота выглядит так: 1234567890:AA… — скопируйте его из сообщения @BotFather целиком")
-        if config.unprotect(cur["tg_token_enc"] or "") != token:
-            new.update(tg_token_enc=config.protect(token), tg_bot="", tg_chats=[])  # another bot: its chats are other
-    if isinstance(f.get("tg_chats"), list):
-        chats = []
-        for c in f["tg_chats"]:
-            if isinstance(c, dict) and str(c.get("id") or "").lstrip("-").isdigit():
-                chats.append({"id": int(c["id"]), "name": str(c.get("name") or "")[:80]})
-        new["tg_chats"] = chats[:10]
+        if secret(cur, "tg_token_enc") != token:
+            new.update(tg_token_enc=_seal("tg_token_enc", token), tg_bot="", tg_chats=[])  # another bot: its chats are other
+            put["tg_token_enc"], forget = new["tg_token_enc"], True
+    if isinstance(f.get("tg_chats"), list) and not forget:
+        want = {c["id"]: c for c in _parse_chats(f["tg_chats"])}
+        have = {c["id"]: c for c in cur["tg_chats"]}
+        known = {int(x) for x in f.get("tg_known") or [] if str(x).lstrip("-").isdigit()} if isinstance(f.get("tg_known"), list) else set(have)
+        drop = {i for i in known & set(have) if i not in want}
+        chats = [c for i, c in have.items() if i not in drop] + [{**c, "at": _now(), "by": who, "how": "found"}
+                                                                   for i, c in want.items() if i not in have]
+        if len(chats) > 10:
+            raise ValueError("Получателей отчёта — не больше 10")
+        new["tg_chats"] = chats
+    elif isinstance(f.get("tg_chats"), list) and forget:
+        new["tg_chats"] = [{**c, "at": _now(), "by": who, "how": "found"} for c in _parse_chats(f["tg_chats"])][:10]
     if "tg_bot" in f:
         new["tg_bot"] = str(f["tg_bot"] or "")[:64]
     if new["security"] not in ("ssl", "starttls", "none"):
@@ -120,9 +295,30 @@ def save_settings(f: dict) -> dict:
         if not new["tg_token_enc"]:
             raise ValueError("Вставьте токен бота от @BotFather")
         if not new["tg_chats"]:
-            raise ValueError("Выберите, кому бот отправляет отчёт: владелец пишет боту «Старт», затем «Найти, кто написал боту»")
-    config.save_settings({"day_report": new})
+            raise ValueError("Выберите, кому бот отправляет отчёт: «Добавить получателя» — получатель открывает ссылку "
+                             "и нажимает «Старт» (или пишет боту, затем «Найти, кто написал боту»)")
+    _store(new, put, forget)
     return public_settings()
+
+
+def _store(new, put, forget=False):
+    if _DB is None:  # no clinic database (a bare call): this computer's settings, as before 3.21.3
+        config.save_settings({"day_report": {**new, "tg_chats": [{"id": c["id"], "name": c.get("name") or ""} for c in new["tg_chats"]]}})
+        return
+    rows = _rows() or {}
+    want = {f"chat:{c['id']}": c for c in new["tg_chats"]}
+    with _DB.tx() as c:
+        conf = {k: new[k] for k in CONF_KEYS}
+        if rows.get("conf") != conf:
+            _put(c, "conf", conf)
+        for field, v in put.items():
+            _put(c, SECRETS[field], v)
+        for k in rows:
+            if (k.startswith("chat:") and k not in want) or (forget and k.startswith("invite:")):
+                c.execute("DELETE FROM report_settings WHERE k=?", (k,))
+        for k, ch in want.items():
+            if k not in rows:
+                _put(c, k, ch)
 
 
 def _emails(text):
@@ -146,6 +342,7 @@ class Daily:
             if "channels" not in {r[1] for r in db.conn.execute("PRAGMA table_info(day_reports)")}:  # 2.14.1: mail and Telegram
                 db.conn.execute("ALTER TABLE day_reports ADD COLUMN channels TEXT")
             db.conn.commit()
+        bind(db)  # 3.21.3: the settings of the report are the clinic's
         self._last_tick = 0.0
         self._sending = threading.Lock()
 
@@ -391,9 +588,9 @@ class Daily:
                         self._mail(s, rep, text, data, fname, to)
                         where["mail"] = ", ".join(to)
                     else:
-                        token = config.unprotect(s["tg_token_enc"] or "")
-                        names = tg_send(token, [c["id"] for c in s["tg_chats"]], f"{_title(rep)}\n\n{text}", data, fname)
-                        where["tg"] = ", ".join(n or str(c["id"]) for n, c in zip(names, s["tg_chats"]))
+                        err = deliver_tg(s, f"{_title(rep)}\n\n{text}", data, fname, done, where, force)
+                        if err:
+                            raise TgError(err)
                     done[ch] = "sent"
                 except (OSError, smtplib.SMTPException, TgError, ValueError) as e:
                     done[ch] = "error"
@@ -435,7 +632,10 @@ class Daily:
             if s["security"] == "starttls":
                 srv.starttls(context=ctx)
         try:
-            srv.login(s["login"], config.unprotect(s["pass_enc"]))
+            pw = secret(s, "pass_enc")
+            if not pw:
+                raise ValueError("пароль почты сохранён на другом компьютере и здесь не читается — введите его в настройках заново")
+            srv.login(s["login"], pw)
             srv.send_message(msg)
         finally:
             try:
@@ -483,15 +683,22 @@ class Daily:
         return out
 
     def tick(self, cash_for, who="Программа"):
-        """Called often (the status of the program): at most every 5 minutes sends what is due, in the background."""
+        """Called often (the status of the program): at most every 5 minutes sends what is due (on the computer that sends,
+        sends_here), in the background; a recipient who opened a «start» link of the clinic is added (on any computer)."""
         if time.time() - self._last_tick < 300:
             return
         self._last_tick = time.time()
-        days = self.due()
-        if not days:
+        days = self.due() if sends_here(self.db) else []
+        poll = invites_open()
+        if not days and not poll:
             return
 
         def run():
+            if poll:
+                try:
+                    tg_poll()
+                except Exception:  # noqa: BLE001
+                    log.exception("telegram invites")
             for d in days:
                 try:
                     self.send(d, cash_for(d), who)
@@ -555,17 +762,26 @@ def tg_chats(token) -> list[dict]:
         c = m.get("chat") or {}
         if c.get("id") is None:
             continue
-        name = " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x) or c.get("title") or ""
-        if c.get("username"):
-            name = f"{name} (@{c['username']})".strip()
-        out[c["id"]] = {"id": c["id"], "name": name or str(c["id"])}
+        out[c["id"]] = {"id": c["id"], "name": _chat_name(c)}
     return list(out.values())
+
+
+def _chat_name(c) -> str:
+    name = " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x) or c.get("title") or ""
+    if c.get("username"):
+        name = f"{name} (@{c['username']})".strip()
+    return (name or str(c.get("id") or ""))[:80]
 
 
 def tg_send(token, chat_ids, text, data=None, fname="Отчёт.xlsx") -> list[str]:
     """The report text (in parts of up to 3900 characters) and the Excel file to every chat. → chat names."""
     if not chat_ids:
         raise TgError("не выбрано, кому отправлять")
+    parts = _parts(text)
+    return [_tg_one(token, cid, parts, data, fname) for cid in chat_ids]
+
+
+def _parts(text) -> list[str]:
     parts, cur = [], ""
     for line in text.split("\n"):
         if len(cur) + len(line) + 1 > TG_LIMIT:
@@ -573,15 +789,161 @@ def tg_send(token, chat_ids, text, data=None, fname="Отчёт.xlsx") -> list[s
             cur = ""
         cur += line + "\n"
     parts.append(cur)
-    names = []
-    for cid in chat_ids:
-        res = None
-        for p in parts:
-            if p.strip():
-                res = _tg(token, "sendMessage", {"chat_id": cid, "text": p.strip(), "disable_web_page_preview": "true"})
-        if data:
-            _tg(token, "sendDocument", {"chat_id": cid}, files={"document": (fname, data,
-                                                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, timeout=60)
-        chat = (res or {}).get("chat") or {}
-        names.append(" ".join(x for x in (chat.get("first_name"), chat.get("last_name")) if x) or chat.get("title") or "")
-    return names
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _tg_one(token, cid, parts, data=None, fname="Отчёт.xlsx") -> str:
+    res = None
+    for p in parts:
+        res = _tg(token, "sendMessage", {"chat_id": cid, "text": p, "disable_web_page_preview": "true"})
+    if data:
+        _tg(token, "sendDocument", {"chat_id": cid}, files={"document": (fname, data,
+                                                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, timeout=60)
+    chat = (res or {}).get("chat") or {}
+    return " ".join(x for x in (chat.get("first_name"), chat.get("last_name")) if x) or chat.get("title") or ""
+
+
+def deliver_tg(s, text, data, fname, done, where, force=False):
+    """3.21.3: the report to every recipient that has not got it yet (`done['tg_ok']`, kept with the report's state): a retry
+    after one recipient failed does not send it again to the others. `done['tg']`, `where['tg']` are updated.
+    → the errors in plain words, None when everyone has it."""
+    chats = s["tg_chats"]
+    if not chats:
+        raise TgError("не выбрано, кому отправлять")
+    token = secret(s, "tg_token_enc")
+    if not token:
+        raise TgError("токен бота сохранён на другом компьютере и здесь не читается — вставьте его в настройках заново")
+    ok = [] if force else [i for i in done.get("tg_ok") or [] if isinstance(i, int)]
+    parts, errs = _parts(text), []
+    for c in chats:
+        if c["id"] in ok:
+            continue
+        try:
+            _tg_one(token, c["id"], parts, data, fname)
+            ok.append(c["id"])
+        except TgError as e:
+            errs.append(f"{c.get('name') or c['id']} — {e}")
+            if str(e).startswith("нет связи"):
+                break  # no internet: the others are not tried one by one
+    names = {c["id"]: c.get("name") or str(c["id"]) for c in chats}
+    done["tg_ok"] = ok
+    done["tg"] = "error" if errs else "sent"
+    where["tg"] = ", ".join(names.get(i, str(i)) for i in ok)
+    return "; ".join(errs) or None
+
+
+# ---------------------------------------------------- 3.21.3: a recipient adds themselves by a link --
+def _invites(rows=None) -> dict:
+    rows = _rows() if rows is None else rows
+    return {v["code"]: v for k, v in (rows or {}).items() if k.startswith("invite:") and isinstance(v, dict) and v.get("code")}
+
+
+def invites_open() -> bool:
+    now = _now()
+    return any((v.get("until") or "") > now for v in _invites().values())
+
+
+def _qr(link) -> str:
+    try:
+        import segno  # noqa: PLC0415
+        return segno.make(link, error="m").png_data_uri(scale=6, border=2)
+    except Exception:  # noqa: BLE001 — no QR without the library: the link is shown as text
+        return ""
+
+
+def tg_invite(token="", who="") -> dict:
+    """A link t.me/<bot>?start=<code> (and its QR) for one more recipient: the person opens it, presses «Старт», and the
+    program adds that chat by the code (tg_poll). The link works for a day; anyone who has it can join — it is shown only
+    in Settings. A token typed into the window (not saved yet) is saved with it."""
+    if _DB is None:
+        raise ValueError("Нет базы клиники")
+    s = settings()
+    typed = "".join(str(token or "").split())
+    tok = typed or secret(s, "tg_token_enc")
+    if not tok:
+        raise ValueError("Вставьте токен бота от @BotFather" if not s["tg_token_enc"] else
+                         "Токен бота сохранён на другом компьютере и здесь не читается — вставьте его заново")
+    try:
+        bot = tg_check(tok)
+    except TgError as e:
+        raise ValueError(str(e)[0].upper() + str(e)[1:]) from e
+    if not bot["username"]:
+        raise ValueError("Telegram не назвал имя бота — проверьте токен")
+    if typed and typed != secret(s, "tg_token_enc"):
+        if ":" not in typed:
+            raise ValueError("Токен бота выглядит так: 1234567890:AA… — скопируйте его из сообщения @BotFather целиком")
+        _store({**s, "tg_token_enc": _seal("tg_token_enc", typed), "tg_bot": bot["username"], "tg_chats": [], "tg_on": False},
+               {"tg_token_enc": _seal("tg_token_enc", typed)}, forget=True)
+    elif s["tg_bot"] != bot["username"]:
+        _store({**settings(), "tg_bot": bot["username"]}, {})
+    code = secrets.token_urlsafe(9)  # 12 characters of A-Z a-z 0-9 _ - : what a «start» link carries
+    until = (datetime.now() + timedelta(hours=INVITE_H)).strftime("%Y-%m-%d %H:%M:%S")
+    with _DB.tx() as c:
+        _put(c, f"invite:{code}", {"code": code, "at": _now(), "until": until, "by": who or ""})
+    link = f"https://t.me/{bot['username']}?start={code}"
+    return {"code": code, "link": link, "qr": _qr(link), "until": until, "bot": bot["username"]}
+
+
+_POLL = threading.Lock()  # the window with the link and the status may ask at the same moment: one «Готово» per person
+
+
+def tg_poll(who="") -> list[dict]:
+    """Chats that opened the bot by a link of the clinic (the message «/start <code>»): added to the recipients, the link is
+    used up, Telegram goes on if it was off, the person reads that the reports will come. Expired links go. → the new ones."""
+    if _DB is None:
+        return []
+    with _POLL:
+        return _tg_poll(who)
+
+
+def _tg_poll(who):
+    rows = _rows() or {}
+    now = _now()
+    inv = _invites(rows)
+    live = {c: v for c, v in inv.items() if (v.get("until") or "") > now}
+    gone = [c for c in inv if c not in live]
+    if gone:
+        with _DB.tx() as c:
+            for code in gone:
+                c.execute("DELETE FROM report_settings WHERE k=?", (f"invite:{code}",))
+    if not live:
+        return []
+    s = settings()
+    tok = secret(s, "tg_token_enc")
+    if not tok:
+        return []
+    try:
+        ups = _tg(tok, "getUpdates", {"timeout": 0, "allowed_updates": '["message","my_chat_member"]'}, timeout=20) or []
+    except TgError:
+        return []
+    have = {c["id"] for c in s["tg_chats"]}
+    added, used = [], set()
+    for u in ups:
+        m = u.get("message") or {}
+        words = str(m.get("text") or "").split()
+        if len(words) != 2 or words[0] != "/start" or words[1] not in live or words[1] in used:
+            continue
+        ch = m.get("chat") or {}
+        if ch.get("id") is None:
+            continue
+        used.add(words[1])
+        if ch["id"] not in have and len(have) < 10:
+            have.add(ch["id"])
+            added.append({"id": ch["id"], "name": _chat_name(ch), "at": now, "by": live[words[1]].get("by") or who, "how": "link"})
+    if not used:
+        return []
+    with _DB.tx() as c:
+        for code in used:
+            c.execute("DELETE FROM report_settings WHERE k=?", (f"invite:{code}",))
+        for a in added:
+            _put(c, f"chat:{a['id']}", a)
+        if added and not s["tg_on"]:
+            _put(c, "conf", {**{k: s[k] for k in CONF_KEYS}, "tg_on": True})
+    name = config.BRAND.get("name") or ""
+    for a in added:
+        try:
+            _tg(tok, "sendMessage", {"chat_id": a["id"], "text": "Готово: сюда будут приходить отчёты клиники" + (f" «{name}»" if name else "")
+                                     + " — за день, за неделю и за месяц, с файлом Excel."})
+        except TgError:
+            pass
+    return added

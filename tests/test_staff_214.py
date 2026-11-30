@@ -132,8 +132,11 @@ refuses("enabled needs an address", lambda: daily.save_settings({"enabled": True
 refuses("enabled needs a mailbox", lambda: daily.save_settings({"enabled": True, "to": "boss@mail.ru"}), "пароль приложения")
 refuses("time format", lambda: daily.save_settings({"time": "9 вечера"}), "21:00")
 ps = daily.save_settings({"enabled": True, "to": "boss@mail.ru; second@ya.ru", "login": "clinic@yandex.ru", "password": "app-pass", "time": "21:00"})
-check("settings saved, password hidden", ps["has_pass"] and "pass_enc" not in ps and "app-pass" not in json.dumps(config.load_settings()))
-check("password decrypts", config.unprotect(daily.settings()["pass_enc"]) == "app-pass")
+check("settings saved, password hidden", ps["has_pass"] and "pass_enc" not in ps and "app-pass" not in json.dumps(config.load_settings())
+      and "app-pass" not in json.dumps([dict(r) for r in d.q("SELECT * FROM report_settings")], ensure_ascii=False))
+check("password decrypts", daily.secret(daily.settings(), "pass_enc") == "app-pass")
+check("3.21.3: the settings are the clinic's (replicated table), not this computer's", "day_report" not in config.load_settings()
+      and d.one("SELECT 1 AS x FROM report_settings WHERE k='conf'"))
 SENT = []
 
 
@@ -192,7 +195,6 @@ D.tick(lambda day: {})
 check("tick waits 5 minutes", D._last_tick and (D.tick(lambda day: {}) is None))
 with d.tx() as c:
     c.execute("DELETE FROM day_reports WHERE day=?", (T,))
-s0 = config.load_settings()["day_report"]
 a.cash_shift_close({"counted_cash": a.cash_shift()["shift"]["expected_cash"]})
 for _ in range(50):
     if (d.one("SELECT status FROM day_reports WHERE day=?", (T,)) or {}).get("status") == "sent":
@@ -241,8 +243,9 @@ refuses("a wrong token in plain words", lambda: a.day_report_tg_check("1:x"), "�
 ch = a.day_report_tg_chats("123456:ABCdef")
 check("who pressed «Старт»", [c["id"] for c in ch] == [501, 777] and ch[0]["name"] == "Андрей К (@owner)", ch)
 ps = daily.save_settings({"tg_on": True, "tg_token": "123456:ABCdef", "tg_bot": "clinic_reports_bot", "tg_chats": [ch[0]]})
-check("Telegram settings, token hidden", ps["tg_on"] and ps["has_tg_token"] and ps["tg_chats"] == [{"id": 501, "name": "Андрей К (@owner)"}]
-      and "ABCdef" not in json.dumps(config.load_settings(), ensure_ascii=False))
+check("Telegram settings, token hidden", ps["tg_on"] and ps["has_tg_token"] and [(c["id"], c["name"]) for c in ps["tg_chats"]] == [(501, "Андрей К (@owner)")]
+      and "ABCdef" not in json.dumps(config.load_settings(), ensure_ascii=False)
+      and "ABCdef" not in json.dumps([dict(r) for r in d.q("SELECT * FROM report_settings")], ensure_ascii=False))
 check("saved token used when none typed", a.day_report_tg_chats()[0]["id"] == 501)
 check("both channels", daily.channels() == ["mail", "tg"])
 TG["calls"].clear(); n = len(SENT)
@@ -255,7 +258,7 @@ TG["fail"] = (403, {"ok": False, "description": "Forbidden: bot was blocked by t
 n = len(SENT)
 refuses("Telegram fails, mail goes", lambda: a.day_report_send(y, True), "ушёл на почту, но не везде")
 st = a._daily.report_state(y)
-check("only Telegram waits", st["status"] == "error" and json.loads(st["channels"]) == {"mail": "sent", "tg": "error"} and "«Старт»" in st["error"], st)
+check("only Telegram waits", st["status"] == "error" and json.loads(st["channels"]) == {"mail": "sent", "tg": "error", "tg_ok": []} and "«Старт»" in st["error"], st)
 TG["fail"] = None; TG["calls"].clear(); n = len(SENT)
 st = a._daily.send(y, {}, "Тест")
 check("retry sends Telegram only", st["status"] == "sent" and len(SENT) == n and any(c[0] == "sendMessage" for c in TG["calls"]), st)

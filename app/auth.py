@@ -295,6 +295,7 @@ METHOD_PERMS = {
     "day_report_send": ("expenses_day", "accounting", "cash_report"), "day_report_settings": "settings",
     "day_report_settings_save": "settings",
     "day_report_tg_check": "settings", "day_report_tg_chats": "settings",  # 2.14.1: the report in Telegram
+    "day_report_tg_invite": "settings", "day_report_tg_wait": "settings",  # 3.21.3: a recipient joins by a link / QR
     # stock and equipment
     "stock_summary": ("stock_view", "equipment", "stock_ops"), "materials": ("stock_view", "stock_edit", "stock_ops"),
     "material": ("stock_view", "stock_edit", "stock_ops"), "stock_moves": ("stock_view", "stock_edit"),
@@ -561,7 +562,8 @@ AUDITED = {
     "local_ai_custom": "Модель клиники для ИИ на компьютере", "consent_give": "Согласие пациента на запись приёма",
     "consent_revoke": "Отзыв согласия на запись приёма", "teeth_voice": "Зубная формула голосом",
     "day_expense_save": "Расход за день", "day_expense_delete": "Удаление расхода за день",
-    "day_report_send": "Отчёт за день отправлен на почту", "day_report_settings_save": "Настройки отчёта за день на почту",
+    "day_report_send": "Отчёт за день отправлен на почту", "day_report_settings_save": "Настройки отчёта за день",
+    "day_report_tg_invite": "Ссылка для нового получателя отчётов в Telegram",
     # М19
     "voice_enroll": "Образец голоса сотрудника", "voice_delete": "Удаление образца голоса",
     "local_ai_install": "Установка ИИ на компьютер", "local_ai_pull": "Скачивание модели ИИ",

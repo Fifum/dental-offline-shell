@@ -1903,7 +1903,7 @@ class Api:
         out = self._fin.shift_close(f, self._who())
         import daily
         s = daily.settings()
-        if s["enabled"] and s["on_close"]:  # 2.14: the day report goes to the owner when the shift is closed
+        if daily.channels(s) and s["on_close"]:  # 2.14: the day report goes to the owner when the shift is closed (3.21.3: Telegram too)
             day = date.today().isoformat()
             threading.Thread(target=self._send_day_quiet, args=(day,), name="day-report", daemon=True).start()
             out["report_sending"] = True
@@ -1966,16 +1966,30 @@ class Api:
 
     def day_report_settings_save(self, f):
         import daily
-        return daily.save_settings(f if isinstance(f, dict) else {})
+        return daily.save_settings(f if isinstance(f, dict) else {}, self._who())
 
     # 2.14.1: the day report in Telegram through the clinic's own bot
     @staticmethod
     def _tg_token(token=""):
         import daily
-        token = "".join(str(token or "").split()) or config.unprotect(daily.settings()["tg_token_enc"] or "")
+        s = daily.settings()
+        token = "".join(str(token or "").split()) or daily.secret(s, "tg_token_enc")
         if not token:
-            raise ValueError("Вставьте токен бота от @BotFather")
+            raise ValueError("Токен бота сохранён на другом компьютере и здесь не читается — вставьте его заново"
+                             if s["tg_token_enc"] else "Вставьте токен бота от @BotFather")
         return token
+
+    def day_report_tg_invite(self, token=""):
+        """3.21.3: a link t.me/<bot>?start=<code> and its QR — one more recipient opens it and presses «Старт»."""
+        import daily
+        return daily.tg_invite(token, self._who())
+
+    def day_report_tg_wait(self, code=""):
+        """3.21.3: the window with the link asks every few seconds whether the person has pressed «Старт»."""
+        import daily
+        added = daily.tg_poll(self._who())
+        open_ = str(code or "") in daily._invites()
+        return {"added": added, "waiting": open_, "settings": daily.public_settings()}
 
     def day_report_tg_check(self, token=""):
         """The bot behind the token (and its link for the owner to press «Старт»)."""

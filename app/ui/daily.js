@@ -68,21 +68,26 @@ async function loadDaySettings() {
   try { s = await api.day_report_settings(); } catch (e) { box.innerHTML = `<div class="warn-line bad">${esc(errText(e))}</div>`; return; }
   const PRESET = {"smtp.yandex.ru": "Яндекс", "smtp.mail.ru": "Mail.ru", "smtp.gmail.com": "Gmail"};
   let chats = (s.tg_chats || []).map(c => ({...c, on: true})), bot = s.tg_bot || "";
-  const drawChats = () => {
-    $("#tgChats", box).innerHTML = chats.length ? chats.map((c, i) => `<label class="dr-chat"><input type="checkbox" data-ci="${i}" ${c.on ? "checked" : ""}>${esc(c.name || c.id)}</label>`).join("")
-      : `<span class="muted">Пока никто не выбран.</span>`;
+  const drawChats = () => {  // 3.21.3: who gets the reports, since when and how they joined
+    $("#tgChats", box).innerHTML = chats.length ? chats.map((c, i) => `<label class="dr-chat"><input type="checkbox" data-ci="${i}" ${c.on ? "checked" : ""}>${esc(c.name || c.id)}${
+      c.at ? `<span class="muted">${c.how === "link" ? " — по ссылке" : ""}, с ${esc(fmtDate(c.at.slice(0, 10)))}</span>` : ""}</label>`).join("")
+      : `<span class="muted">Пока никого нет — нажмите «Добавить получателя».</span>`;
     $$("[data-ci]", box).forEach(x => x.onchange = () => { chats[+x.dataset.ci].on = x.checked; });
   };
+  const who = s.sends_here ? "этот компьютер" : `основной компьютер клиники${s.sender ? ` («${esc(s.sender)}»)` : ""}`;
   box.innerHTML = `<div class="dr-ch">
       <label class="switch-row"><input type="checkbox" id="tgOn" ${s.tg_on ? "checked" : ""}><span class="sw"></span><b>Telegram</b> — отправлять отчёт владельцу в Telegram</label>
       <ol class="dr-steps">
         <li>В Telegram откройте <b>@BotFather</b>, отправьте <code>/newbot</code>, придумайте имя бота (например «Отчёты клиники») — BotFather пришлёт токен.</li>
         <li>Вставьте токен сюда и нажмите «Проверить бота».
           <div class="row dr-row"><input class="input" id="tgToken" type="password" autocomplete="new-password" placeholder="${s.has_tg_token ? "сохранён — оставьте пустым" : "1234567890:AA…"}">
-            <button class="btn ghost small" id="tgCheck">Проверить бота</button><span class="muted" id="tgBot">${bot ? `бот <b>@${esc(bot)}</b>` : ""}</span></div></li>
-        <li>Владелец открывает бота${bot ? ` — <a href="https://t.me/${esc(bot)}" id="tgLink">t.me/${esc(bot)}</a> —` : ""} и нажимает «Старт» (или пишет боту любое сообщение).</li>
-        <li><button class="btn ghost small" id="tgFind">Найти, кто написал боту</button> и отметьте, кому отправлять отчёт:
-          <div class="dr-chats" id="tgChats"></div></li>
+            <button class="btn ghost small" id="tgCheck">Проверить бота</button><span class="muted" id="tgBot">${bot ? `бот <b>@${esc(bot)}</b>` : ""}</span></div>
+          ${s.token_here === false ? `<div class="warn-line">Токен бота сохранён на компьютере не из сети клиники — вставьте его здесь заново.</div>` : ""}</li>
+        <li>Получатели отчёта — владелец, директор, администратор (до 10 человек):
+          <div class="dr-chats" id="tgChats"></div>
+          <div class="row dr-row"><button class="btn small" id="tgInvite">Добавить получателя</button>
+            <button class="btn ghost small" id="tgFind">Найти, кто написал боту</button></div>
+          <div class="dr-invite" id="tgInv" hidden></div></li>
       </ol></div>
     <div class="dr-ch">
       <label class="switch-row"><input type="checkbox" id="drOn" ${s.enabled ? "checked" : ""}><span class="sw"></span><b>Почта</b> — отправлять отчёт на электронную почту</label>
@@ -99,7 +104,7 @@ async function loadDaySettings() {
     <label class="switch-row"><input type="checkbox" id="drClose" ${s.on_close ? "checked" : ""}><span class="sw"></span>Отправлять сразу при закрытии кассовой смены</label>
     <label class="switch-row"><input type="checkbox" id="drWeek" ${s.week_on !== false ? "checked" : ""}><span class="sw"></span>Отчёт за неделю — по понедельникам: деньги, расходы, приёмы, табель${typeof openPeriodReport === "function" && can("accounting") ? ` <button class="linkbtn" type="button" id="drWeekSee">посмотреть</button>` : ""}</label>
     <label class="switch-row"><input type="checkbox" id="drMonth" ${s.month_on !== false ? "checked" : ""}><span class="sw"></span>Отчёт за месяц — 1-го числа: прибыль и убытки, движение денег, зарплата и мотивация, табель${typeof openPeriodReport === "function" && can("accounting") ? ` <button class="linkbtn" type="button" id="drMonthSee">посмотреть</button>` : ""}</label>
-    <p class="hint">Отчёт: поступления по способам оплаты, все расходы дня (с документами и без), кассовая смена и файл Excel. Без интернета отчёт подождёт и уйдёт, когда связь появится. Отправляет компьютер, на котором включена эта настройка (обычно ресепшен). Токен бота и пароль почты хранятся зашифрованными на этом компьютере.</p>
+    <p class="hint">Отчёт: поступления по способам оплаты, все расходы дня (с документами и без), кассовая смена и файл Excel. Без интернета отчёт подождёт и уйдёт, когда связь появится. Настройки общие для всех компьютеров клиники; отчёты сам отправляет ${who}. Токен бота и пароль почты хранятся в зашифрованном виде.</p>
     <div class="row"><button class="btn" id="drSave">Сохранить</button><button class="btn ghost" id="drTest">Сохранить и отправить отчёт за сегодня</button><span class="msg" id="drMsg"></span></div>`;
   drawChats();
   const lk = $("#tgLink", box);  // the program's window must not leave for t.me: open it in the browser
@@ -111,6 +116,39 @@ async function loadDaySettings() {
     try { const b = await api.day_report_tg_check(tok()); bot = b.username; $("#tgBot").innerHTML = `бот <b>@${esc(bot)}</b> — работает`;
       toast(`Бот @${bot} на связи. Теперь владелец открывает t.me/${bot} и нажимает «Старт».`); }
     catch (e) { $("#tgBot").innerHTML = `<span class="bad-t">${esc(errText(e))}</span>`; }
+  };
+  // 3.21.3: the person opens the link (or the QR) on their phone and presses «Старт» — the program finds them by the code
+  let invTimer = null;
+  const stopInv = () => { if (invTimer) clearInterval(invTimer); invTimer = null; };
+  $("#tgInvite").onclick = async () => {
+    const b = $("#tgInvite"); b.disabled = true;
+    let r;
+    try { r = await api.day_report_tg_invite(tok()); } catch (e) { b.disabled = false; return toast(errText(e), true); }
+    b.disabled = false; bot = r.bot; $("#tgToken").value = ""; $("#tgBot").innerHTML = `бот <b>@${esc(bot)}</b> — работает`;
+    const inv = $("#tgInv", box); inv.hidden = false;
+    inv.innerHTML = `${r.qr ? `<img class="dr-qr" src="${r.qr}" alt="QR-код ссылки">` : ""}<div class="dr-inv-b"><b>Ссылка для нового получателя</b>
+      <div class="row dr-row"><input class="input" id="tgInvLink" readonly value="${esc(r.link)}"><button class="btn ghost small" id="tgInvCopy">Копировать</button></div>
+      <p class="hint">Получатель наводит камеру телефона на QR-код или открывает ссылку (её можно переслать в мессенджере) и нажимает «Старт» в боте. Он появится в списке сам, бот ответит ему «Готово». Ссылка действует сутки.</p>
+      <div class="muted" id="tgInvSt">Жду, когда получатель нажмёт «Старт»…</div></div>`;
+    $("#tgInvCopy", inv).onclick = async () => toast((await dpClip(r.link)) ? "Ссылка скопирована — отправьте её получателю" : "Не удалось скопировать", false);
+    stopInv();
+    let n = 0;
+    invTimer = setInterval(async () => {
+      if (!document.body.contains(inv) || ++n > 200) {  // about 10 minutes; later the program adds the person by itself
+        stopInv();
+        const st = $("#tgInvSt", inv); if (st) st.textContent = "Окно больше не ждёт, но ссылка действует сутки — получатель добавится сам.";
+        return;
+      }
+      try {
+        const w = await api.day_report_tg_wait(r.code);
+        const add = (w.added || []).filter(a => !chats.some(c => c.id === a.id));
+        if (add.length) {
+          chats.push(...add.map(a => ({...a, on: true}))); drawChats(); $("#tgOn").checked = true;
+          toast(`Добавлен получатель: ${add.map(a => a.name).join(", ")}`);
+        }
+        if (!w.waiting) { stopInv(); $("#tgInvSt", inv).textContent = add.length ? `Готово: ${add.map(a => a.name).join(", ")} получает отчёты.` : "Ссылка использована."; }
+      } catch (e) { /* no connection for a moment: asked again in 3 seconds */ }
+    }, 3000);
   };
   $("#tgFind").onclick = async () => {
     try {
@@ -124,7 +162,8 @@ async function loadDaySettings() {
     const r = await api.day_report_settings_save({enabled: $("#drOn").checked, to: $("#drTo").value, host: $("#drHost").value, port: $("#drPort").value,
       login: $("#drLogin").value, password: $("#drPass").value, time: $("#drTime").value, on_close: $("#drClose").checked, security: "ssl",
       week_on: $("#drWeek").checked, month_on: $("#drMonth").checked,
-      tg_on: $("#tgOn").checked, tg_token: tok(), tg_bot: bot, tg_chats: chats.filter(c => c.on).map(c => ({id: c.id, name: c.name}))});
+      tg_on: $("#tgOn").checked, tg_token: tok(), tg_bot: bot, tg_chats: chats.filter(c => c.on).map(c => ({id: c.id, name: c.name})),
+      tg_known: chats.map(c => c.id)});  // 3.21.3: only the unticked go — a person who joined by the link meanwhile stays
     $("#drPass").value = ""; $("#tgToken").value = "";
     return r;
   };

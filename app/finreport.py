@@ -440,10 +440,10 @@ class PeriodReports:
                         msg.add_attachment(data, maintype="application", subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=fname)
                         daily.Daily._smtp(s, msg)
                         where["mail"] = ", ".join(to)
-                    else:
-                        token = config.unprotect(s["tg_token_enc"] or "")
-                        names = daily.tg_send(token, [c["id"] for c in s["tg_chats"]], f"{subject}\n\n{text}", data, fname)
-                        where["tg"] = ", ".join(n or str(c["id"]) for n, c in zip(names, s["tg_chats"]))
+                    else:  # 3.21.3: a retry goes only to the recipients who did not get it
+                        err = daily.deliver_tg(s, f"{subject}\n\n{text}", data, fname, done, where, force)
+                        if err:
+                            raise daily.TgError(err)
                     done[ch] = "sent"
                 except (OSError, smtplib.SMTPException, daily.TgError, ValueError) as e:
                     done[ch] = "error"
@@ -492,7 +492,8 @@ class PeriodReports:
         if time.time() - self._last_tick < 300:
             return
         self._last_tick = time.time()
-        todo = self.due()
+        import daily  # noqa: PLC0415
+        todo = self.due() if daily.sends_here(self.db) else []  # 3.21.3: one computer of the clinic sends
         if not todo:
             return
 
