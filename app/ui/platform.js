@@ -238,7 +238,7 @@ function updateBanner(u) {
   const pct = Math.max(0, Math.min(100, +u.progress || 0));
   if (UPD.drawn !== state + u.latest) {
     UPD.drawn = state + u.latest;
-    el.innerHTML = state === "new" ? `<span>Вышла новая версия <b>${esc(u.latest)}</b>${updMay() ? "" : " — обновит директор в окне программы на этом компьютере"}</span>${updMay() ? `<button class="btn small" id="updGo">Обновить</button>` : ""}<button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`
+    el.innerHTML = state === "new" ? `<span>Вышла новая версия <b>${esc(u.latest)}</b>${updMay() ? "" : updLocal() ? " — обновить может директор: меню с именем → «Сменить сотрудника», вход директора, «Обновить»" : " — обновит директор в окне программы на этом компьютере"}</span>${updMay() ? `<button class="btn small" id="updGo">Обновить</button>` : ""}<button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`
       : state === "dl" ? `<div class="upd-dl"><span>Скачиваем версию <b>${esc(u.latest)}</b>… <b id="updPct">${pct}%</b></span><div class="pl-prog"><i id="updBar" style="width:${pct}%"></i></div><div class="upd-note muted" id="updNote">${esc(u.note || "")}</div></div>`
       : state === "go" ? `<span>Устанавливаем версию <b>${esc(u.latest)}</b> — программа сейчас закроется и откроется снова</span>`
       : `<span class="bad-t">${esc(u.error)}</span><button class="btn small" id="updGo">Повторить</button><button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`;

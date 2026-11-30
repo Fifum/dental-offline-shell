@@ -371,9 +371,15 @@ async function refreshStatus() {
     banner.hidden = false;
     banner.innerHTML = `<svg viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M3 3l18 18"/></svg>Нет интернета — показаны сохранённые данные, актуальные на <b>&nbsp;${esc(fmtDT(st.last_ok))}</b>. Как только связь появится, всё обновится само.`;
   } else if (st.last_error) {
-    dot.classList.add("err"); title.textContent = "Ошибка обновления"; sub.textContent = st.last_error;
+    // 3.20.2: «Ошибка обновления» was read as a failed update of the program; a computer that takes Dentist Plus from the
+    // main one says that the main one is not in the network, and what to check
+    const mainOff = st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false;
+    dot.classList.add("err"); title.textContent = mainOff ? "Основной компьютер не в сети" : "Ошибка обмена данными";
+    sub.textContent = mainOff ? `Данные Dentist Plus приходят через «${st.dp_main.name}»` : st.last_error;
     banner.hidden = false; banner.classList.add("err");
-    banner.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>${esc(st.last_error)} · сохранённые данные на ${esc(fmtDT(st.last_ok))}`;
+    banner.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>${esc(st.last_error)}`
+      + (mainOff ? ` Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники».` : "")
+      + (st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "");
   } else { dot.classList.add("on"); title.textContent = "Онлайн";
     sub.textContent = `Обновлено ${ago(st.last_ok)}` + (st.dp_main && st.dp_main.role === "follower" ? ` · через «${st.dp_main.name}»` : ""); }
   $("#syncBtn").disabled = !!st.running;
@@ -473,7 +479,12 @@ async function loadDay() {
   $("#dayEmpty b").textContent = allHidden ? "Не выбрано ни одного доктора" : v.length ? "На этот день только отменённые записи" : "На этот день записей нет";
   $("#dayEmptySub").textContent = allHidden ? "Отметьте врачей в списке «Выбрано докторов»" : v.length ? "Их можно показать: «показать отменённые» над расписанием"
     : st.counts && st.counts.range && st.counts.range[0]
-    ? `В локальной базе — записи с ${fmtDate(st.counts.range[0])} по ${fmtDate(st.counts.range[1])}` : "Локальная база пока пуста — дождитесь первой синхронизации";
+    ? `В локальной базе — записи с ${fmtDate(st.counts.range[0])} по ${fmtDate(st.counts.range[1])}`
+    // 3.20.2: a computer that takes Dentist Plus from the main one gets the schedule only from it
+    : st.dp_main && st.dp_main.role === "follower" ? (st.dp_main.online === false
+      ? `Расписание придёт с основного компьютера «${st.dp_main.name}», когда он будет в сети клиники — сейчас он недоступен`
+      : `Расписание придёт с основного компьютера «${st.dp_main.name}» в течение минуты`)
+    : "Локальная база пока пуста — дождитесь первой синхронизации";
   $("#grid").hidden = empty || S.mode !== "grid";
   $("#list").hidden = empty || S.mode !== "list";
   const drawn = showCancel ? res : {...res, visits: res.visits.filter(live), perDay: res.perDay.map(p => ({...p, visits: p.visits.filter(live)}))};

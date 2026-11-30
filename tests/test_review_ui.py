@@ -134,6 +134,25 @@ check("dirty mark on input and change", re.search(r'modalBox"\)\.addEventListene
       and re.search(r'modalBox"\)\.addEventListener\("change"', js))
 check("new dialog starts clean", "box._dirty = false" in js[js.index("function modal("):js.index("function closeModal(")])
 
+# 3.20.2: a video of the clinic — a doctor in a cabinet read «Ошибка обновления» as a failed update of the program; it was the
+# main computer of the clinic network (the one that talks to Dentist Plus) being offline, and the update waited for the director
+rs = js[js.index("async function refreshStatus("):js.index("function ", js.index("async function refreshStatus(") + 30)]
+check("no «Ошибка обновления» for the data", 'textContent = "Ошибка обновления"' not in js)
+check("a follower whose main computer is offline says so",
+      'const mainOff = st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false;' in rs
+      and 'title.textContent = mainOff ? "Основной компьютер не в сети" : "Ошибка обмена данными"' in rs
+      and "Данные Dentist Plus приходят через «${st.dp_main.name}»" in rs)
+check("…and what to check, without «данные на —» when nothing came yet",
+      "Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники»." in rs
+      and '(st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "")' in rs)
+check("an empty schedule of a follower: it comes from the main computer",
+      "Расписание придёт с основного компьютера «${st.dp_main.name}», когда он будет в сети клиники — сейчас он недоступен" in js
+      and "Расписание придёт с основного компьютера «${st.dp_main.name}» в течение минуты" in js)
+plat = (UI / "platform.js").read_text(encoding="utf-8")
+check("a new version under a doctor: how the director updates this computer",
+      "обновить может директор: меню с именем → «Сменить сотрудника», вход директора, «Обновить»" in plat
+      and "«Сменить сотрудника»" in (UI / "index.html").read_text(encoding="utf-8").replace('<button id="ucSwitch">Сменить сотрудника', "«Сменить сотрудника»"))
+
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:
     print("  FAIL", f)
