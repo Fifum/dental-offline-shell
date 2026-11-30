@@ -139,10 +139,15 @@ class Api:
             import logging
             logging.getLogger("demo").warning("demo sandbox", exc_info=True)
         if demo_on:
-            import demo
-            demo.ensure_stock(self._stock)
-            demo.ensure_stock_lots(self._stock)
-            self._stock.fill_numbers()  # 3.14: the demo puts its materials in directly
+            self._demo_stock()
+
+    def _demo_stock(self):
+        """The demo's materials, lots and equipment — at the start of a demo program and (3.21.4) at once when the demo
+        mode is turned on, not only after the program is opened again."""
+        import demo
+        demo.ensure_stock(self._stock)
+        demo.ensure_stock_lots(self._stock)
+        self._stock.fill_numbers()  # 3.14: the demo puts its materials in directly
 
     # ------------------------------------------------- stock and equipment --
     @staticmethod
@@ -3306,6 +3311,8 @@ class Api:
             import catalog
             catalog.seed(self._db, demo=bool(upd.get("demo")))
         config.save_settings(upd)
+        if upd.get("demo") and not old.get("demo") and not self._db.has_real_data():
+            self._demo_stock()  # 3.21.4: the stock and equipment of the demo are there at once (were after a restart only)
         if "autostart" in new:
             self._autostart_set(bool(new["autostart"]))
         self._worker.trigger()

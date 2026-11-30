@@ -307,6 +307,23 @@ check("…and that the stock comes back", js.count("Склад и оборудо
 guide = (ROOT / "docs" / "Руководство Dental Desk.md").read_text(encoding="utf-8")
 check("the guide says so", "Всё, что сделано в демо-режиме, удаляется, когда его выключают" in guide)
 
+# 3.21.4: a clinic just made on a new computer («Создать клинику на этом компьютере» turns the demo off) — the demo turned on
+# in Settings has its stock and equipment at once, not only after the program is opened again
+import p2p  # noqa: E402
+d4 = dbm.DB(Path(tempfile.mkdtemp()) / "home.db")
+config.save_settings({"demo": True, "clinic_key": "", "cloud_key": ""})  # a just-installed program: no clinic yet
+a4 = Api(d4, W())  # the program opens (a fresh install starts in the demo), then the first-run screen
+p2p.create_clinic(db=d4, fresh=True)
+check("a new clinic leaves the demo, its stock too", not config.load_settings().get("demo")
+      and not d4.one("SELECT 1 AS x FROM materials LIMIT 1"), d4.one("SELECT COUNT(*) AS n FROM materials")["n"])
+a4.save_settings({"demo": True})
+n_mat = d4.one("SELECT COUNT(*) AS n FROM materials")["n"]
+n_eq = d4.one("SELECT COUNT(*) AS n FROM equipment")["n"]
+check("the demo turned on: its stock is there at once", n_mat >= 10 and d4.one("SELECT 1 AS x FROM materials WHERE id='demo_m1'"), n_mat)
+check("…its equipment and lots too", n_eq >= 5 and d4.one("SELECT 1 AS x FROM stock_docs WHERE id='demo_r2'"), n_eq)
+check("…with numbers МТ-…", all(r["number"] for r in d4.q("SELECT number FROM materials")))
+check("…and only once (another start adds nothing)", (Api(d4, W()) and d4.one("SELECT COUNT(*) AS n FROM materials")["n"]) == n_mat)
+
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:
     print("  ✗", f)
