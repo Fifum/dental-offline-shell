@@ -299,6 +299,22 @@ h4 .cnt{margin-left:6px}
 .sn-rc-f{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .sn-rc-f label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--muted)}
 .sn-rc-f .input{height:30px;font-size:12.5px;padding:0 7px;width:100%;min-width:0}
+/* 3.20 «Завести карточку»: next to the scanner, in «Ничего не найдено», and the equipment put on the books in this delivery */
+.sn-newcard{height:42px;flex:none;gap:7px;padding:0 14px;white-space:nowrap}
+.sn-newcard svg,.sn-pick .empty .btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;flex:none}
+.sn-pick .empty>span{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;font-size:13px}
+.sn-pick .empty .btn{gap:6px}
+.sn-nc-menu{width:340px;padding:6px}
+.sn-nc-menu button{display:flex;align-items:flex-start;gap:11px;padding:10px 12px}
+.sn-nc-menu button>i{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--accent-soft);color:var(--accent)}
+.sn-nc-menu button>i svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7}
+.sn-nc-menu button>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sn-nc-menu b{font-weight:600;font-size:14px}
+.sn-nc-menu small{color:var(--muted);font-size:12px;line-height:1.35;white-space:normal}
+.sn-nc-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.sn-rc-eqh{margin:10px 0 2px;padding-top:10px;border-top:1px solid var(--line2);font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--muted);text-transform:uppercase}
+#rcCart>.sn-rc-eqh:first-child{margin-top:0;padding-top:0;border-top:0}
+.sn-rc-eq{border-top:0;padding:6px 0}
 
 /* cards of a material / a piece of equipment: the photo; depreciation */
 .sn-card-top{display:flex;gap:16px;align-items:flex-start}

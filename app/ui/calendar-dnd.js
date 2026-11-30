@@ -1,6 +1,6 @@
 "use strict";
 /* Calendar grid: move a visit by dragging it to another time, doctor (or chair) and day column.
-   A drag starts after the pointer moves a few pixels, so a plain click still opens the visit. */
+   A drag starts after the pointer moves a few pixels, so a plain click still opens the menu of the visit (3.20; its panel before). */
 const DND_MIN_MOVE = 6;
 
 function enableDragMove(grid) {

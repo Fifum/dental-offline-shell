@@ -350,6 +350,7 @@ $$(".nav").forEach(b => b.onclick = () => show(b.dataset.view));
 function applyBrand(b) {
   if (!b) return;
   S.brandSet = true; document.title = b.name;
+  document.documentElement.dataset.brandmark = b.mark || "";  // 3.20: brand.json → "mark": "sans" — the mark of the build's logo (styles-type.css)
   $(".rail .brandmark b").textContent = b.short; $(".rail .brandmark small").textContent = b.sub; $(".rail .logo").title = b.name;
 }
 async function refreshStatus() {
@@ -617,9 +618,12 @@ function renderGrid(res) {
   }
   grid.innerHTML = html;
   const menu = (e, id) => { e.preventDefault(); e.stopPropagation(); if (typeof calVisitMenu === "function") calVisitMenu(id, e); };
+  // 3.20: a click opens the menu of the visit, as in Dentist Plus (the same as the right button and «⋮»); its first item
+  // «Открыть запись» — or a double click — opens the visit panel. A drag (calendar-dnd.js) is not a click.
   $$(".ev", grid).forEach(el => {
-    el.onclick = e => { e.stopPropagation(); if (e.target.closest(".ev-k")) return menu(e, el.dataset.id); openVisit(el.dataset.id); };
+    el.onclick = e => menu(e, el.dataset.id);
     el.oncontextmenu = e => menu(e, el.dataset.id);
+    el.ondblclick = e => { e.preventDefault(); e.stopPropagation(); if (typeof calMenuClose === "function") calMenuClose(); openVisit(el.dataset.id); };
   });
   $$(".gh-band", grid).forEach(b => b.onclick = e => { e.stopPropagation(); if (typeof calDoctorMonth === "function") calDoctorMonth(b); });
   if (typeof enableDragMove === "function") enableDragMove(grid);
@@ -643,7 +647,12 @@ function renderList(visits) {
       <td>${v.local ? '<i class="lc"></i>' : ""}<b>${esc(v.patient_name || "Пациент #" + (v.patient_id || "?"))}</b><small class="muted" style="display:block">${esc(v.patient_phone || "")}</small></td>
       <td><span class="dc-dot" style="background:${docColor(v.doctor_id)}"></span>${esc(v.doctor_name || "—")}</td><td>${esc(v.chair || "")}</td><td>${esc(v.title || "")}</td>
       <td><span class="pill ${stClass(v.status)}">${esc(v.status || "—")}</span></td></tr>`).join("")}</tbody></table>`;
-  $$("#list tr[data-id]").forEach(el => el.onclick = () => openVisit(el.dataset.id));
+  // 3.20: the list of visits as the grid — a click or the right button opens the menu, a double click the visit panel
+  $$("#list tr[data-id]").forEach(el => {
+    const menu = e => { e.preventDefault(); e.stopPropagation(); if (typeof calVisitMenu === "function") calVisitMenu(el.dataset.id, e); else openVisit(el.dataset.id); };
+    el.onclick = menu; el.oncontextmenu = menu;
+    el.ondblclick = e => { e.preventDefault(); if (typeof calMenuClose === "function") calMenuClose(); openVisit(el.dataset.id); };
+  });
 }
 /* dropdowns */
 /** Opens a «.dd» dropdown (the others close) with its menu pinned to the button, or closes it. */
@@ -1607,6 +1616,7 @@ let AUTH_STATE = null;
 async function showLogin(note) { try { AUTH_STATE = await authApi.state(); } catch (e) {} renderAuth("login", note); }
 function brandHead() {
   const b = (S.status && S.status.brand) || {short: "DD", sub: "offline", name: "Dental Desk"};
+  document.documentElement.dataset.brandmark = b.mark || "";
   return `<div class="auth-brand"><span class="brandmark"><b>${esc(b.short)}</b><i></i><small>${esc(b.sub)}</small></span>
     <div><div class="ab-t">${esc(b.name)}</div><div class="ab-s">Программа для клиники</div></div></div>`;
 }

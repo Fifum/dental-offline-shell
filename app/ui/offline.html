@@ -110,6 +110,7 @@ async function init() {
     $(a).textContent = info.brand.short; $(b).textContent = info.brand.sub; if (c) $(c).textContent = info.brand.name;
   }
   $("#login").dataset.mark = info.brand.short;
+  document.documentElement.dataset.brandmark = info.brand.mark || "";  // 3.20: the build's style of its mark (styles-type.css)
   document.title = info.brand.name + " — сохранённая копия";
   const list = await api.offline_available();
   $("#lList").innerHTML = list.length ? "Копии на этом компьютере: " + list.map(x => `<button data-l="${esc(x.login)}">${esc(x.login)}</button> <span class="muted">(${esc(x.saved_at)})</span>`).join(", ")

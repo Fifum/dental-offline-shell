@@ -322,7 +322,8 @@ METHOD_PERMS = {
     "equipment_service_log": ("equipment", "stock_view"),
     "equipment_doc_add": "equipment", "equipment_doc_delete": "equipment", "equipment_doc_open": ("equipment", "stock_view"),
     # 3.16: the photo gallery of the card
-    "equipment_photo_upload": "equipment", "equipment_photo_add": "equipment", "equipment_photo_main": "equipment",
+    # 3.20: the photos of a new material card are stored the same way, before the card exists
+    "equipment_photo_upload": ("equipment", "stock_edit"), "equipment_photo_add": "equipment", "equipment_photo_main": "equipment",
     "equipment_photo_delete": "equipment",
     "equipment_settings_save": "accounting", "equipment_qr": ("equipment", "stock_view"),
     # 3.10: the nurse's stock — requests, consumption waiting for approval, photos, depreciation of equipment.

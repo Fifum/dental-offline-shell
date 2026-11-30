@@ -25,6 +25,8 @@ const SN_ICON = {
   camera: '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.6-2.5h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5.5 8.5 12l6.5 6.5"/></svg>',
   ok: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  tool: '<svg viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12" rx="2.5"/><path d="M9 6.5V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v1.5M3.5 11.5h17M10.5 11.5v2h3v-2"/></svg>',
 };
 const snCan = () => (SN.home && SN.home.can) || {};
 const snPlaces = () => (STK.locations || []);
@@ -372,15 +374,17 @@ function snScreen(icon, title, sub, inner) {
   $("#stockBody").scrollTop = 0;
 }
 const snStep = (n, t) => `<h4 class="sn-num"><i>${n}</i>${t}</h4>`;
-/** The material picker of every screen: search (a scanner too), categories, the table with − qty +. */
-function pickerHtml(title, qtyTitle = "Кол-во", extraChip = "") {
+/** The material picker of every screen: search (a scanner too), categories, the table with − qty +. `tools` — buttons after the
+    scanner's (3.20: «Завести карточку» of «Принять поставку»). */
+function pickerHtml(title, qtyTitle = "Кол-во", extraChip = "", tools = "") {
   return `<section class="sn-card sn-pick">${title}
     <div class="sn-search"><label class="sn-q">${SN_ICON.search}<input id="pkQ" placeholder="Найти материал (название, артикул) или сканируйте штрихкод" autocomplete="off"></label>
-      <button class="icon-btn sn-scan" id="pkScan" title="Сканер штрихкода">${SN_ICON.scan}</button></div>
+      <button class="icon-btn sn-scan" id="pkScan" title="Сканер штрихкода">${SN_ICON.scan}</button>${tools}</div>
     <div class="sn-chips" id="pkCats"></div><div class="muted sn-scanmsg" id="pkMsg"></div>
     <div class="sn-pick-tbl"><table class="tbl sn-tbl"><thead><tr><th style="width:30px"></th><th>Материал</th><th>Остаток</th><th class="sn-qty-h">${qtyTitle}</th><th></th></tr></thead><tbody id="pkRows"></tbody></table></div>${extraChip}</section>`;
 }
-/** st.rows — the materials with the balance to show; o.qty(mid) / o.set(mid, qty) / o.chips — extra filters; o.onScan(material, parsed). */
+/** st.rows — the materials with the balance to show; o.qty(mid) / o.set(mid, qty) / o.chips — extra filters; o.onScan(material, parsed);
+    o.empty(q) — more of «Ничего не найдено» (3.20: «Завести карточку» with what was typed). Returns {draw, setCat, setQ}. */
 function bindPicker(st, o) {
   let cat = o.cat || "", q = "";
   const draw = () => {
@@ -395,7 +399,7 @@ function bindPicker(st, o) {
         <td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${esc(m.name)}</b><small>${m.code ? "Арт. " + esc(m.code) : esc(m.category || "")}</small></span></div></td>
         <td>${balPill(m, o.balance ? o.balance(m) : m.balance)}</td>
         <td><div class="sn-step"><button data-d="-1" ${n > 0 ? "" : "disabled"}>−</button><input class="num" value="${n || 0}" inputmode="decimal" data-q><button data-d="1">+</button></div></td>
-        <td class="muted sn-unit">${esc(m.unit || "")}</td></tr>`; }).join("") : `<tr><td colspan="5"><div class="empty"><b>Ничего не найдено</b></div></td></tr>`;
+        <td class="muted sn-unit">${esc(m.unit || "")}</td></tr>`; }).join("") : `<tr><td colspan="5"><div class="empty"><b>Ничего не найдено</b>${o.empty ? o.empty(q) : ""}</div></td></tr>`;
     $$("#pkRows tr[data-pk]").forEach(tr => {
       const mid = tr.dataset.pk;
       $$("[data-d]", tr).forEach(b => b.onclick = () => { o.set(mid, Math.max(0, snNum(o.qty(mid) + +b.dataset.d))); draw(); });
@@ -429,7 +433,7 @@ function bindPicker(st, o) {
   $("#pkScan").onclick = () => { inp.focus(); inp.select(); const m = $("#pkMsg"); if (m) { m.textContent = "Наведите сканер на штрихкод — материал добавится сам"; m.className = "sn-scanmsg muted"; } };
   setTimeout(() => inp.focus(), 50);
   draw();
-  return {draw, setCat: c => { cat = c; draw(); }};
+  return {draw, setCat: c => { cat = c; draw(); }, setQ: v => { clearTimeout(t); inp.value = v; q = String(v || "").trim(); cat = ""; draw(); }};
 }
 const linesOf = obj => Object.entries(obj).filter(([, q]) => q > 0).map(([material_id, qty]) => ({material_id, qty}));
 function cartHtml(lines, byId, {qtyCls = "", removable = true} = {}) {
@@ -687,7 +691,10 @@ async function openIssueScreen(preset = {}) {
 /* ---------------------------------------------------- «Принять поставку» */
 async function openReceiveScreen() {
   await ensureStk();
-  const st = {lines: [], rows: [], to: hasPlaces() ? "" : null};
+  const st = {lines: [], rows: [], to: hasPlaces() ? "" : null, eqs: []};
+  // 3.20: «Завести карточку» — a new material (or a piece of equipment) right from here, with its photos and the other fields of its card
+  const nc = {mat: can("stock_edit"), eq: can("equipment")};
+  const ncBtn = nc.mat || nc.eq ? `<button type="button" class="btn ghost sn-newcard" id="rcNew" title="Нет в справочнике? Заведите карточку — она сразу появится здесь">${SN_ICON.plus}<span>Завести карточку</span></button>` : "";
   const [sups] = await Promise.all([api.suppliers()]);
   const load = async () => { st.rows = await api.materials("", false, false, st.to); st.byId = Object.fromEntries(st.rows.map(m => [m.id, m])); };
   await load();
@@ -705,21 +712,62 @@ async function openReceiveScreen() {
       ${hasPlaces() ? `<label class="fl">Куда оприходовать<select class="input" id="rcTo">${placeOptions("")}</select></label>` : ""}
       <label class="dx-doc"><input type="checkbox" id="rcNodoc">Без накладной (без документов)</label>
       ${canAny("expenses_day", "accounting") ? `<label class="fl">Записать в расходы за день<select class="input" id="rcPay"><option value="">— не записывать —</option>${["Наличные из кассы", "Карта клиники", "Перевод", "Свои деньги сотрудника"].map(m => `<option>${m}</option>`).join("")}</select></label>` : ""}</section></div>
-    <div class="sn-c2">${pickerHtml(snStep(2, "Что пришло"), "Пришло")}</div>
+    <div class="sn-c2">${pickerHtml(snStep(2, "Что пришло"), "Пришло", "", ncBtn)}</div>
     <div class="sn-c3"><section class="sn-card">${snStep(3, "Состав поставки")}<div id="rcCart"></div><div class="sn-total"><span>На сумму:</span><b id="rcSum">0 ₽</b></div></section>
       <div class="sn-acts"><button class="btn sn-big" id="rcOk">${SN_ICON.ok}Оприходовать</button><button class="btn ghost" id="rcCancel">Отмена</button></div><div class="auth-err" id="rcErr"></div></div></div>`);
   const cartDraw = () => {
-    $("#rcCart").innerHTML = st.lines.length ? st.lines.map((l, i) => { const m = st.byId[l.material_id] || {};
+    $("#rcCart").innerHTML = (st.lines.length ? st.lines.map((l, i) => { const m = st.byId[l.material_id] || {};
       return `<div class="sn-rc">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<div><b>${esc(m.name)}</b><div class="sn-rc-f"><label>Кол-во<input class="input num" data-i="${i}" data-f="qty" value="${esc(l.qty)}"></label>
         <label>Цена, ₽<input class="input num" data-i="${i}" data-f="price" value="${esc(l.price)}"></label><label>Партия<input class="input" data-i="${i}" data-f="lot" value="${esc(l.lot)}"></label>
         <label>Годен до<input class="input" type="date" data-i="${i}" data-f="expires" value="${esc(l.expires)}"></label></div></div><button class="x" data-rmi="${i}" title="Убрать">×</button></div>`; }).join("")
-      : `<div class="muted sn-none">Сканируйте штрихкоды или отметьте материалы — партия и срок годности с кода «Честный знак» заполнятся сами</div>`;
-    $("#rcSum").textContent = money(st.lines.reduce((a, l) => a + (+l.qty || 0) * (+l.price || 0), 0));
+      : st.eqs.length ? "" : `<div class="muted sn-none">Сканируйте штрихкоды или отметьте материалы — партия и срок годности с кода «Честный знак» заполнятся сами</div>`)
+      + (st.eqs.length ? `<div class="sn-rc-eqh" title="Карточки заведены — оборудование уже на учёте">Оборудование · на учёте</div>${st.eqs.map(x => `<div class="sn-ci sn-rc-eq">${phHtml(x.photo_id, "", eqPic(x.name, x.category))}<span><b>${esc(x.name)}</b>
+        <small>${x.inv_number ? "Инв. № " + esc(x.inv_number) : ""}${x.qty > 1 ? ` · ${x.qty} шт.` : ""}${x.price ? " · " + money(x.price * (x.qty || 1)) : ""}</small></span></div>`).join("")}` : "");
+    $$("#pkRows [data-nc]").forEach(b => b.onclick = e => ncPick(e.currentTarget, $("#pkQ").value.trim()));
+    $("#rcSum").textContent = money(st.lines.reduce((a, l) => a + (+l.qty || 0) * (+l.price || 0), 0) + st.eqs.reduce((a, x) => a + (+x.price || 0) * (+x.qty || 1), 0));
     $$("#rcCart [data-f]").forEach(el => el.onchange = () => { const l = st.lines[+el.dataset.i]; l[el.dataset.f] = el.dataset.f === "qty" ? snNum(el.value) : el.value; if (l.qty <= 0) st.lines.splice(+el.dataset.i, 1); pk.draw(); });
     $$("#rcCart [data-rmi]").forEach(b => b.onclick = () => { st.lines.splice(+b.dataset.rmi, 1); pk.draw(); });
     loadThumbs($("#rcCart"));
   };
+  /** «Завести карточку»: a menu of two when both are allowed, else that one form at once. `name` — what was typed in the search. */
+  function ncPick(btn, name = "") {
+    if (!(nc.mat && nc.eq)) return newCard(nc.mat ? "mat" : "eq", name);
+    document.querySelectorAll(".sn-menu").forEach(x => x.remove());
+    const menu = document.createElement("div");
+    menu.className = "sn-menu sn-nc-menu";
+    menu.innerHTML = [["mat", SN_ICON.stack, "Материал", "Салфетки, перчатки, композит — с фото, артикулом и ценой; сразу попадёт в поставку"],
+      ["eq", SN_ICON.tool, "Оборудование", "Аппарат, инструмент, мебель — карточка с инвентарным номером, фото и стоимостью"]]
+      .map(([k, ic, t, s]) => `<button type="button" data-k="${k}"><i>${ic}</i><span><b>${t}</b><small>${s}</small></span></button>`).join("");
+    document.body.appendChild(menu);
+    popOpen(menu, btn, {align: "end", gap: 4});
+    const close = () => { menu.remove(); document.removeEventListener("mousedown", out, true); document.removeEventListener("keydown", key, true); };
+    const out = e => { if (!menu.contains(e.target)) close(); };
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    setTimeout(() => { document.addEventListener("mousedown", out, true); document.addEventListener("keydown", key, true); $("button", menu).focus(); }, 0);
+    menu.onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; close(); newCard(b.dataset.k, name); };
+  }
+  function newCard(kind, name = "") {
+    const msg = s => { const m = $("#pkMsg"); if (m) { m.textContent = s; m.className = "sn-scanmsg ok-t"; } };
+    if (kind === "mat") return editMaterial({name, supplier_id: $("#rcSup").value}, {receive: true, onSaved: async id => {
+      await load();
+      const m = st.byId[id] || {name};
+      if (!qtyOf(id)) st.lines.push({material_id: id, qty: 1, price: m.price || "", lot: "", expires: ""});
+      pk.setQ(m.name || name);
+      msg(`✓ Карточка «${m.name}» заведена и добавлена в поставку — укажите, сколько пришло`);
+    }});
+    // equipment is not a quantity of the stock: its card is its receipt — the day of the invoice and where it came from go into it
+    const sup = $("#rcSup").selectedOptions[0], num = $("#rcNum").value.trim();
+    const from = sup && sup.value || num ? `Поставка${sup && sup.value ? " от " + sup.textContent.trim() : ""}${num ? ", накладная № " + num : ""}` : "";
+    return editEquipment({name, purchase_date: $("#rcDate").value || iso(new Date()), comment: from},
+      {hint: "После сохранения оборудование появится в составе поставки", onSaved: async (id, f) => {
+        let x = null; try { x = await api.equipment(id); } catch (e) { /* the form's own values are enough to show it */ }
+        st.eqs.push(x ? {id, name: x.name, inv_number: x.inv_number, photo_id: x.photo_id, category: x.category, qty: x.qty, price: x.price}
+          : {id, name: f.name, category: f.category, qty: +f.qty || 1, price: +f.price || 0});
+        cartDraw(); msg(`✓ Оборудование «${(x || f).name}» поставлено на учёт`);
+      }});
+  }
   const pk = bindPicker(st, {qty: qtyOf, set: setQty, after: cartDraw,
+    empty: q => nc.mat || nc.eq ? `<span>Нет в справочнике? <button type="button" class="btn small" data-nc>${SN_ICON.plus}Завести карточку${q ? ` «${esc(q.length > 40 ? q.slice(0, 40) + "…" : q)}»` : ""}</button></span>` : "",
     onScan: (m, p) => {  // a GS1 code brings its lot and expiry: that lot gets its own line
       const same = st.lines.find(l => l.material_id === m.id && (l.lot || "") === (p.lot || "") && (l.expires || "") === (p.expires || ""));
       if (same) same.qty = snNum(+same.qty + 1); else st.lines.push({material_id: m.id, qty: 1, price: m.price || "", lot: p.lot || "", expires: p.expires || ""});
@@ -734,12 +782,15 @@ async function openReceiveScreen() {
         st.lines.push({material_id: id, qty: 1, price: v[2] || "", lot: p.lot || "", expires: p.expires || ""}); $("#pkQ").value = ""; draw(); msg("✓ " + v[0]); } catch (e) { msg(errText(e), true); }
     }});
   const to = $("#rcTo"); if (to) to.onchange = async () => { st.to = to.value; await load(); pk.draw(); };
+  const nb = $("#rcNew"); if (nb) nb.onclick = () => ncPick(nb);
   $("#rcCancel").onclick = () => stockHome();
   $("#rcOk").onclick = e => busy(e.currentTarget, async () => {
     const f = {supplier_id: $("#rcSup").value, number: $("#rcNum").value, date: $("#rcDate").value, nodoc: $("#rcNodoc").checked, pay: $("#rcPay") ? $("#rcPay").value : "",
       lines: st.lines.filter(l => l.qty > 0)};
     if (to) f.location_id = to.value;
-    try { await api.stock_receive(f); toast("Поставка принята" + (f.nodoc ? " — без документов" : "")); stockHome(); } catch (err) { $("#rcErr").textContent = errText(err); }
+    const eqs = st.eqs.length ? ` · оборудование: ${st.eqs.length} ${plural(st.eqs.length, "карточка", "карточки", "карточек")}` : "";
+    if (!f.lines.length && st.eqs.length) { toast("Поставка принята" + eqs); return stockHome(); }  // only equipment: its cards are its receipt
+    try { await api.stock_receive(f); toast("Поставка принята" + (f.nodoc ? " — без документов" : "") + eqs); stockHome(); } catch (err) { $("#rcErr").textContent = errText(err); }
   });
 }
 

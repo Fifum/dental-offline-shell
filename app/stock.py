@@ -1091,6 +1091,11 @@ class Stock:
             # 3.13: a new material «от поставщика» — the starting stock is that supplier's receipt, so the card shows who it was
             self.receive({"supplier_id": sup, "number": f.get("doc_number"), "lines": [{"material_id": mid, "qty": f["start_qty"], "price": f.get("price")}],
                           "comment": "Начальный остаток"}, f.get("_user", ""))
+        if not old and isinstance(f.get("photos"), list):
+            # 3.20: the photos of a new card (stored before it existed, like those of a new piece of equipment): the first is
+            # the main one, every one is in the card's gallery
+            for fid in self.stock_photo_ids(f["photos"]):
+                self.material_doc_add(mid, "photo", "", fid, f.get("_user", ""))
         return mid
 
     _MAT_SET = {"min_qty": "Минимальный остаток", "opt_qty": "Оптимальный остаток", "lead_days": "Срок поставки",

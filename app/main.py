@@ -3832,12 +3832,31 @@ def _allow_microphone():
     ec.EdgeChrome.on_webview_ready = on_ready
 
 
+def _rename_shortcuts_once():
+    """3.20: a renamed build (brand.json → "was") updated «только изменения» ran no installer — its shortcuts on the desktop
+    and in «Пуск» still have the earlier name. Once per name, in the background: those of this exe get the new one."""
+    import installer  # noqa: PLC0415
+    name = config.BRAND["name"]
+    if (not config.EARLIER_NAMES or os.name != "nt" or not getattr(sys, "frozen", False) or not installer.is_onedir()
+            or config.load_settings().get("shortcuts_name") == name):
+        return
+
+    def run():
+        try:
+            installer.make_shortcuts(sys.executable, only_renamed=True)
+            config.save_settings({"shortcuts_name": name})
+            log.info("shortcuts: the earlier names %s → %s", config.EARLIER_NAMES, name)
+        except Exception as e:  # noqa: BLE001 — the next start tries again
+            log.warning("shortcuts not renamed: %s", e)
+    threading.Thread(target=run, name="shortcuts", daemon=True).start()
+
+
 def _focus_running() -> bool:
     """Second start: bring the open window to the front instead of a «already open» message box."""
     try:
         import ctypes  # noqa: PLC0415
         u = ctypes.windll.user32
-        hwnd = u.FindWindowW(None, config.APP_TITLE)
+        hwnd = next((h for h in (u.FindWindowW(None, t) for t in config.WINDOW_TITLES) if h), 0)  # 3.20: or its earlier name
         if not hwnd:
             return False
         u.ShowWindow(hwnd, 9)  # SW_RESTORE
@@ -3862,6 +3881,7 @@ def main():
         if not _focus_running():
             ctypes_msg(f"{config.BRAND['name']} уже открыта — посмотрите в панели задач.")
         return
+    _rename_shortcuts_once()
     _allow_microphone()
     host = Host()
     setup = Setup(host)

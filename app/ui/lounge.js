@@ -100,7 +100,8 @@
 
   /* -------------------------------------------------------- views and hints */
   const HINTS = {
-    schedule: {at: () => $("#nextCard"), text: "Расписание устроено как в Dentist Plus. Щёлкните по записи: справа откроется панель, где можно отметить приход, принять оплату и заполнить медкарту. Правая кнопка мыши или <b>⋮</b> на записи — быстрые действия: статус, перенос, отмена. Чтобы записать пациента, щёлкните по свободному времени или нажмите <b>F2</b>. Щелчок по имени врача над колонкой покажет его рабочие дни."},
+    // 3.20: a click on a visit opens its menu, as in Dentist Plus; the key is new, so everyone sees the changed hint once more
+    schedule: {key: "schedule.320", at: () => $("#nextCard"), text: "Расписание устроено как в Dentist Plus. Щёлкните по записи — откроется меню: статус, перенос, счёт и оплата, медкарта, отмена (то же меню — по правой кнопке мыши или <b>⋮</b>). Панель записи справа — приход, оплата, медкарта — открывает пункт <b>«Открыть запись»</b> или двойной щелчок по записи. Чтобы записать пациента, щёлкните по свободному времени или нажмите <b>F2</b>. Щелчок по имени врача над колонкой покажет его рабочие дни."},
     patients: {at: () => $("#view-patients .search-row"), text: "Найдите пациента по фамилии, телефону или номеру карты. Поиск в верхней строке (<b>Ctrl+K</b>) работает из любого раздела и понимает действия: «записать», «оплата», «новый пациент»."},
     cash: {at: () => $("#cashBody"), text: "Здесь оплаты за день и кассовая смена. Оплату удобнее принимать прямо из записи («Счёт и оплата») или из карточки пациента («Принять оплату»)."},
     settings: {at: () => $("#view-settings .set-wrap"), text: "Разделы настроек слева. Не знаете, где нужная настройка? Начните вводить слово в поиске справа вверху: «касса», «пароль», «планшет»."},
@@ -109,12 +110,12 @@
   function showHint(view) {
     $$(".hint-bar").forEach(h => h.remove());
     const h = HINTS[view];
-    if (!h || store.get("dd.hint." + view)) return;
+    if (!h || store.get("dd.hint." + (h.key || view))) return;
     const at = h.at(); if (!at || !at.parentNode) return;
     const bar = document.createElement("div");
     bar.className = "hint-bar";
     bar.innerHTML = `${SVG.tip}<span>${h.text}</span><button class="hb-x" title="Больше не показывать">Понятно</button>`;
-    $(".hb-x", bar).onclick = () => { store.set("dd.hint." + view, "1"); bar.remove(); };
+    $(".hb-x", bar).onclick = () => { store.set("dd.hint." + (h.key || view), "1"); bar.remove(); };
     at.parentNode.insertBefore(bar, h.after ? at.nextSibling : at);
   }
   const _show = window.show;
@@ -127,7 +128,7 @@
   const _renderPatient = window.renderPatient;
   window.renderPatient = function () { const r = _renderPatient.apply(this, arguments); showHint("patient"); return r; };
   const resetHints = () => {
-    Object.keys(HINTS).forEach(k => store.del("dd.hint." + k)); store.del("dd.nextHide");
+    Object.entries(HINTS).forEach(([k, h]) => store.del("dd.hint." + (h.key || k))); store.del("dd.nextHide");
     showHint(S.view); renderNext();
     const m = $("#hintsMsg"); if (m) { m.className = "msg ok"; m.textContent = "Подсказки снова включены"; }
   };

@@ -14,6 +14,7 @@ import base64
 import os
 import subprocess
 import sys
+import time
 import zipfile
 
 import config
@@ -33,18 +34,33 @@ def target_exe() -> str:
     return os.path.join(install_dir(), config.BRAND["exe"] + ".exe")
 
 
-def make_shortcuts(target):
-    """Desktop + Start menu shortcuts via PowerShell (no extra dependencies)."""
+def _ps(s) -> str:
+    """A text inside single quotes of PowerShell."""
+    return str(s).replace("'", "''")
+
+
+def make_shortcuts(target, only_renamed=False):
+    """Desktop + Start menu shortcuts via PowerShell (no extra dependencies).
+
+    3.20: the shortcuts of this exe under an earlier name of the build (brand.json → "was") go, the new name stays.
+    `only_renamed` — after an update «только изменения» (no installer ran): a shortcut is made only where one with an earlier
+    name was, so a shortcut the person deleted does not come back."""
     desktop = os.environ.get("APP_DESKTOP")
-    desk_expr = f"'{desktop}'" if desktop else "[Environment]::GetFolderPath('Desktop')"
-    progs_expr = f"'{desktop}'" if desktop else "[Environment]::GetFolderPath('Programs')"
+    desk_expr = f"'{_ps(desktop)}'" if desktop else "[Environment]::GetFolderPath('Desktop')"
+    progs_expr = f"'{_ps(desktop)}'" if desktop else "[Environment]::GetFolderPath('Programs')"
+    name = _ps(config.BRAND["name"])
+    olds = ", ".join(f"'{_ps(n)}.lnk'" for n in config.EARLIER_NAMES)
     ps = f"""
-$t = '{target}'
+$t = '{_ps(target)}'
 $sh = New-Object -ComObject WScript.Shell
 foreach ($d in @({desk_expr}, {progs_expr})) {{
-  $l = $sh.CreateShortcut((Join-Path $d '{config.BRAND["name"]}.lnk'))
-  $l.TargetPath = $t; $l.WorkingDirectory = (Split-Path $t); $l.IconLocation = "$t,0"
-  $l.Description = '{config.BRAND["name"]} — расписание и медкарты'; $l.Save()
+  $olds = @(foreach ($o in @({olds})) {{ $p = Join-Path $d $o; if ((Test-Path -LiteralPath $p) -and ($sh.CreateShortcut($p).TargetPath -ieq $t)) {{ $p }} }})
+  if ({'$olds.Count' if only_renamed else '$true'}) {{
+    $l = $sh.CreateShortcut((Join-Path $d '{name}.lnk'))
+    $l.TargetPath = $t; $l.WorkingDirectory = (Split-Path $t); $l.IconLocation = "$t,0"
+    $l.Description = '{name} — расписание и медкарты'; $l.Save()
+  }}
+  foreach ($p in $olds) {{ Remove-Item -LiteralPath $p -Force }}
 }}"""
     enc = base64.b64encode(ps.encode("utf-16-le")).decode()
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc],
@@ -61,13 +77,29 @@ def _locked(path) -> bool:
 
 
 def _ask_close():
-    swap.ask_close(config.APP_TITLE)
+    for title in config.WINDOW_TITLES:  # 3.20: the open older version may have an earlier name in its title
+        swap.ask_close(title)
 
 
 def close_running(target, seconds=CLOSE_WAIT_S) -> bool:
     """Ask an open copy of the program to close (it saves everything and makes a backup on close) and wait until it
-    is gone (swap.close_running: М17, wait long and ask again every few seconds)."""
-    return swap.close_running(target, config.APP_TITLE, seconds)
+    is gone (swap.close_running: М17, wait long and ask again every few seconds). 3.20: a renamed build asks the window
+    of each of its names — the version being replaced still has the old one."""
+    if len(config.WINDOW_TITLES) == 1:
+        return swap.close_running(target, config.APP_TITLE, seconds)
+    if not swap.locked(target):
+        return True
+    _ask_close()
+    end, again = time.time() + seconds, time.time() + 10
+    while time.time() < end:
+        time.sleep(0.25)
+        if not swap.locked(target):
+            time.sleep(0.5)  # let the old process finish writing its last backup and exit
+            return True
+        if time.time() >= again:
+            _ask_close()
+            again = time.time() + 10
+    return False
 
 
 def ask_retry(text) -> bool:
@@ -107,8 +139,13 @@ HTTPS_PORT = 8767                  # 3.19: the stock app of the phones with the 
 TCP_PORTS = f"{TCP_PORT},{HTTPS_PORT}"
 
 
-def firewall_rule_name() -> str:
-    return f"{config.BRAND['name']} — сеть клиники"
+def firewall_rule_name(name=None) -> str:
+    return f"{name or config.BRAND['name']} — сеть клиники"
+
+
+def firewall_rule_names() -> list[str]:
+    """3.20: the rule of this name and those made under the earlier names of the build (brand.json → "was")."""
+    return [firewall_rule_name()] + [firewall_rule_name(n) for n in config.EARLIER_NAMES]
 
 
 def firewall_commands(exe, tcp=TCP_PORTS, udp=UDP_PORT) -> list[str]:
@@ -118,21 +155,25 @@ def firewall_commands(exe, tcp=TCP_PORTS, udp=UDP_PORT) -> list[str]:
     each other (3.7.2+: only the main one talks to Dentist Plus). Sign-in attempts are limited atomically instead."""
     name = firewall_rule_name()
     base = f'netsh advfirewall firewall add rule name="{name}" dir=in action=allow program="{exe}" profile=private,public,domain enable=yes'
-    return [f'netsh advfirewall firewall delete rule name="{name}"',
+    return [*(f'netsh advfirewall firewall delete rule name="{n}"' for n in firewall_rule_names()),
             f"{base} protocol=TCP localport={tcp}",
             f"{base} protocol=UDP localport={udp}"]
 
 
 def firewall_ok(exe) -> bool:
-    """The rule is there for this exe (reading rules needs no administrator rights)."""
-    try:
-        r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={firewall_rule_name()}", "verbose"],
-                           capture_output=True, timeout=20, creationflags=NO_WINDOW, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    out = (r.stdout or b"").decode("cp866", "replace").lower()
-    return (r.returncode == 0 and os.path.normcase(exe).lower() in out and str(TCP_PORT) in out and str(UDP_PORT) in out
-            and str(HTTPS_PORT) in out)  # 3.19: an older rule without the phones' https → the program offers to update it
+    """The rule is there for this exe (reading rules needs no administrator rights). 3.20: one made under an earlier name
+    of the build counts — a renamed build asks for no administrator rights again."""
+    for name in firewall_rule_names():
+        try:
+            r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}", "verbose"],
+                               capture_output=True, timeout=20, creationflags=NO_WINDOW, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        out = (r.stdout or b"").decode("cp866", "replace").lower()
+        if (r.returncode == 0 and os.path.normcase(exe).lower() in out and str(TCP_PORT) in out and str(UDP_PORT) in out
+                and str(HTTPS_PORT) in out):  # 3.19: an older rule without the phones' https → the program offers to update it
+            return True
+    return False
 
 
 def add_firewall_rule(exe, tcp=TCP_PORTS, udp=UDP_PORT, wait=True) -> bool:

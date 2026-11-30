@@ -367,7 +367,8 @@ function eqMoreMenu(btn, e, r) {
 }
 
 /* ------------------------------------------------------------ the form «Карточка оборудования» */
-async function editEquipment(e) {
+/** o.onSaved(id) (3.20, «Принять поставку → Завести карточку»): instead of opening the new card, back to that screen. */
+async function editEquipment(e, {onSaved, hint} = {}) {
   const isNew = !e.id;
   const withMoney = isNew ? !!STK.eq_money : !!e.money;
   let places = [], nextInv = "";
@@ -414,7 +415,7 @@ async function editEquipment(e) {
       ${isNew ? `<div class="grid3"><label class="fl" style="grid-column:span 2" title="Расход запишется датой покупки в статью «Покупка оборудования»: в движении денег он есть, а в прибыль оборудование идёт амортизацией">Записать оплату в расходы<select class="input" id="ePay"><option value="">— не записывать (оплата уже внесена или будет позже) —</option>${["Безналичный перевод", "Наличные", "Карта"].map(m => `<option>${m}</option>`).join("")}</select></label></div>` : ""}` : `<div class="muted">Стоимость и амортизацию вносит директор (право «Бухгалтерия»).</div>`}
       ${isNew ? `<div class="fl eqp-fl"><span>Фото</span><div id="ePh"></div></div>` : ""}
       <label class="fl">Комментарий<input class="input" id="eCom" value="${esc(e.comment || "")}"></label><div class="auth-err" id="eErr"></div></div>
-    <div class="m-f"><span class="muted">${isNew ? "После сохранения откроется карточка: документы и QR-этикетка" : ""}</span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="eOk">${isNew ? "Создать карточку" : "Сохранить"}</button></div>`, {wide: true});
+    <div class="m-f"><span class="muted">${isNew ? esc(hint || "После сохранения откроется карточка: документы и QR-этикетка") : ""}</span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="eOk">${isNew ? "Создать карточку" : "Сохранить"}</button></div>`, {wide: true});
   const syncLoc = () => { $("#eLW", box).style.visibility = $("#eLoc", box).value ? "hidden" : ""; }; $("#eLoc", box).onchange = syncLoc; syncLoc();
   const syncOwn = () => { $("#eThird", box).hidden = ($("#eOwn", box).value || "own") === "own"; }; $("#eOwn", box).onchange = syncOwn; syncOwn();
   let newPh = [];  // 3.16: the photos of a new piece are stored at once; the card gets them when it is created
@@ -429,7 +430,7 @@ async function editEquipment(e) {
     if (withMoney) Object.assign(f, {price: $("#ePr").value, useful_months: $("#eLife").value, salvage: $("#eSalv").value});
     const pay = $("#ePay"); if (pay && pay.value) f.pay = pay.value;  // 3.14: «Покупка оборудования»
     if (isNew && newPh.length) f.photos = newPh;
-    try { const id = await api.save_equipment(f); closeModal(); toast(isNew ? "Карточка создана" : "Сохранено"); openEquipment(id); }
+    try { const id = await api.save_equipment(f); closeModal(); toast(isNew ? "Карточка создана" : "Сохранено"); if (onSaved) onSaved(id, f); else openEquipment(id); }
     catch (err) { $("#eErr").textContent = errText(err); }
   };
   if (withMoney) {

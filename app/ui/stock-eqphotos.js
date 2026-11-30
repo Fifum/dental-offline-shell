@@ -122,7 +122,8 @@ async function eqPhViewer(e, start) {
 
 /* ------------------------------------------------------------ a strip of photos (new piece, a line of a receipt) */
 /** Draws into `el` the photos `ids` (the first is the main one) with «+» and the drop of files; every change goes to onChange.
-    opts.small — the compact strip of a table row; opts.ask — a removal is asked first (the photos already saved). */
+    opts.small — the compact strip of a table row; opts.ask — a removal is asked first (the photos already saved); opts.where —
+    where the main photo shows (3.20: a new material card has the strip too). */
 function eqPhStrip(el, ids, onChange, opts = {}) {
   if (!el) return;
   let list = [...(ids || [])];
@@ -130,7 +131,7 @@ function eqPhStrip(el, ids, onChange, opts = {}) {
     el.className = `eqp-strip ${opts.small ? "sm" : ""}`;
     el.innerHTML = list.map((id, k) => `<span class="eqp-sp ${k === 0 ? "main" : ""}" title="${k === 0 ? "Главное фото — видно в реестре" : "Сделать главным"}" data-pk="${k}">${phHtml(id)}${k === 0 && list.length > 1 ? `<i>${EQP_I.star}</i>` : ""}<button type="button" class="eqp-x" data-x="${k}" title="Убрать фото">×</button></span>`).join("")
       + (list.length < EQP_STRIP_MAX ? `<button type="button" class="eqp-sp add" title="Добавить фото — или перетащите файлы сюда">${EQP_I.plus}${opts.small || list.length ? "" : "<span>Добавить фото</span>"}</button>` : "")
-      + (!opts.small && !list.length ? `<small class="muted">или перетащите файлы сюда · первое фото — главное, оно видно в реестре</small>` : "");
+      + (!opts.small && !list.length ? `<small class="muted">или перетащите файлы сюда · первое фото — главное, ${opts.where || "оно видно в реестре"}</small>` : "");
     loadThumbs(el);
     $$("[data-pk]", el).forEach(s => s.onclick = ev => { if (ev.target.closest("[data-x]")) return; const k = +s.dataset.pk; if (!k) return;
       list = [list[k], ...list.filter((_, j) => j !== k)]; onChange(list); draw(); });

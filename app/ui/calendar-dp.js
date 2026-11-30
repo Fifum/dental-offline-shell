@@ -1,7 +1,8 @@
 "use strict";
 /* 3.11: what the calendar of Dentist Plus does besides showing the grid, so staff working in both programs find it in
    the same place:
-   - «⋮» on a visit card or the right mouse button: the actions of the visit (status, move, invoice, record, cancel)
+   - a click on a visit card (3.20, as in Dentist Plus), «⋮» or the right mouse button: the actions of the visit (status, move,
+     invoice, record, cancel); «Открыть запись» or a double click: the visit panel
    - the right mouse button on free time: «Новый визит в 10:30», the waiting list
    - a click on the doctor's band: the doctor's month, working days in green; a click on a day opens it
    - the gear «Настройки календаря»: colours of doctors and of statuses, the legend, the scale of the grid
@@ -21,6 +22,8 @@ const CAL_MI = {
 
 /* ---------------------------------------------------------------- the menu */
 let calMenuEl = null;
+// 3.20: a click opens the menu right under the pointer, so the second click of a double click lands on it — no item runs that soon
+const CAL_MENU_GUARD_MS = 350;
 function calMenuClose() {
   if (!calMenuEl) return;
   calMenuEl.remove(); calMenuEl = null;
@@ -48,10 +51,13 @@ function calMenu(items, x, y, title) {
     : it.head ? `<div class="cm-head">${esc(it.head)}</div>`
     : `<button type="button" role="menuitem" data-i="${i}" class="${it.danger ? "danger" : ""} ${it.st ? "cm-st " + it.st : ""}">${it.ic || ""}<span>${esc(it.t)}</span>${it.kb ? `<kbd>${esc(it.kb)}</kbd>` : ""}</button>`).join("");
   document.body.appendChild(el);
+  const t0 = performance.now();
   const r = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
   el.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
-  $$("button[data-i]", el).forEach(b => b.onclick = e => { e.stopPropagation(); const it = items[+b.dataset.i]; calMenuClose(); if (it && it.run) it.run(); });
+  $$("button[data-i]", el).forEach(b => b.onclick = e => { e.stopPropagation();
+    if (e.detail > 0 && performance.now() - t0 < CAL_MENU_GUARD_MS) return;  // a mouse click that soon is the end of a double click
+    const it = items[+b.dataset.i]; calMenuClose(); if (it && it.run) it.run(); });
   calMenuEl = el;
   setTimeout(() => {
     document.addEventListener("mousedown", calMenuOutside, true);
@@ -62,7 +68,7 @@ function calMenu(items, x, y, title) {
   }, 0);
 }
 
-/* ------------------------------------------------------- a visit: «⋮» / right click */
+/* ------------------------------------------------------- a visit: a click, «⋮» or the right click */
 async function calSetStatus(v, st) {
   if (st === "Отменён" && !(await ask("Отменить запись?", {danger: true, ok: "Отменить запись", cancel: "Не отменять", text: `${v.patient_name || "Пациент"}, ${fmtDT(v.start)}`}))) return;
   try { await api.set_visit_status(v.id, st); } catch (e) { return toast(errText(e), true); }
@@ -97,6 +103,8 @@ function calVisitMenu(id, e) {
   const title = `<b>${esc(v.patient_name || "Пациент")}</b><small>${hm(v.start)} - ${hm(v.end)}${v.doctor_name ? " · " + esc(v.doctor_name) : ""} · <span class="pill ${sc}">${esc(v.status || "Записан")}</span></small>`;
   const r = e.target.closest(".ev-k") ? e.target.closest(".ev-k").getBoundingClientRect() : null;
   calMenu(items, r ? r.left : e.clientX, r ? r.bottom + 2 : e.clientY, title);
+  // 3.20: a double click on a visit opens its panel; its second click lands on this menu
+  if (calMenuEl) calMenuEl.ondblclick = ev => { ev.preventDefault(); calMenuClose(); openVisit(v.id); };
 }
 /* ------------------------------------------------------------ free time: right click */
 function calSlotMenu(col, m, e) {

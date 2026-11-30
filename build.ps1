@@ -43,11 +43,18 @@ $guide = "build\guide"
 & $py tools\build_guide.py --app $guide
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$guide\guide.pdf")) { throw "guide build failed" }
 
+# 0c. 3.20: the name of the build in the exe files' version information («Описание файла», «Название продукта»): Windows shows
+#     it in the Task Manager and the file's properties instead of the exe's name, which stays the same for the updates.
+$verFile = "$PSScriptRoot\build\version-info.txt"
+& $py tools\make_version_file.py $verFile
+if ($LASTEXITCODE -ne 0) { throw "version info failed" }
+
 # 1. The program as a folder (exe + _internal): installed once, it starts without unpacking anything.
 #    A single-file build unpacked ~300 MB into a temporary folder on every start (and the antivirus re-checked it).
 & $py -m PyInstaller --noconfirm --clean --onedir --windowed --noupx `
   --name $name `
   --icon $icon `
+  --version-file $verFile `
   --add-data "app\ui;ui" --add-data "$phone;phone" --add-data "$guide;guide" @extra `
   --paths app `
   --hidden-import webview.platforms.edgechromium `
@@ -89,6 +96,7 @@ if ($LASTEXITCODE -ne 0) { throw "packing failed" }
 & $py -m PyInstaller --noconfirm --clean --onefile --windowed --noupx `
   --name $name `
   --icon "$PSScriptRoot\$icon" `
+  --version-file $verFile `
   --specpath build\setup --workpath build\setup --distpath build\setup\dist `
   --add-data "$PSScriptRoot\build\app.zip;." @(if ($extra.Count) { "--add-data", "$PSScriptRoot\app\brand.json;." }) `
   --paths "$PSScriptRoot\app" `

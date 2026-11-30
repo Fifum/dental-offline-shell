@@ -179,7 +179,8 @@ async function stockBalance() {
   loadThumbs(body);
 }
 
-function editMaterial(m, {onSaved} = {}) {
+/** o.receive (3.20, «Принять поставку → Завести карточку»): the quantity comes from that delivery — no starting stock here. */
+function editMaterial(m, {onSaved, receive} = {}) {
   const box = modal(`<div class="m-h"><h3>${m.id ? "Редактировать: " + esc(m.name) : "Карточка материала"}</h3><button class="x" data-close>×</button></div>
     <div class="m-b">
       <label class="fl">Название*<input class="input" id="mName" value="${esc(m.name || "")}" autofocus></label>
@@ -198,26 +199,30 @@ function editMaterial(m, {onSaved} = {}) {
       <div class="grid3"><label class="fl">Цена за единицу, ₽<input class="input" id="mPrice" type="number" step="any" min="0" value="${m.price ?? ""}"></label>
         <label class="fl">Штрихкод<input class="input" id="mBar" value="${esc(m.barcode || "")}"></label>
         <label class="fl" title="${m.id ? "У него «Заказ поставщикам» заказывает этот материал" : "Основной поставщик; начальный остаток запишется приходом от него — он появится в истории поставок"}">${m.id ? "Основной поставщик" : "Поставщик"}<select class="input" id="mSup"><option value="">— не выбран —</option></select></label></div>
-      ${m.id ? "" : `<div class="grid2"><label class="fl">Начальный остаток<input class="input" id="mStart" type="number" step="any" min="0"></label>
+      ${m.id || receive ? "" : `<div class="grid2"><label class="fl">Начальный остаток<input class="input" id="mStart" type="number" step="any" min="0"></label>
         <label class="fl">Номер накладной начального остатка<input class="input" id="mDoc" placeholder="если есть"></label></div>`}
+      ${m.id ? "" : `<div class="fl eqp-fl"><span>Фото</span><div id="mPh"></div></div>`}
       <label class="fl">Комментарий<input class="input" id="mCom" value="${esc(m.comment || "")}"></label>
       <datalist id="mUnits">${STK.units.map(u => `<option value="${esc(u)}">`).join("")}</datalist>
       <datalist id="mCats">${[...new Set([...MAT_CATS, ...(S.stockRows || []).map(r => r.category).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join("")}</datalist>
       <div class="auth-err" id="mErr"></div></div>
-    <div class="m-f">${m.id ? `<button class="btn ghost small danger" id="mDel">Убрать из справочника</button>` : ""}<span class="muted">Когда остаток опустится до минимума, материал попадёт в «Заканчиваются»</span>
+    <div class="m-f">${m.id ? `<button class="btn ghost small danger" id="mDel">Убрать из справочника</button>` : ""}<span class="muted">${receive ? "После сохранения материал появится в «Что пришло» и сразу попадёт в эту поставку" : "Когда остаток опустится до минимума, материал попадёт в «Заканчиваются»"}</span>
       <button class="btn ghost" data-close>Отмена</button><button class="btn" id="mOk">Сохранить</button></div>`, {wide: true});
   $("#mOk", box).onclick = async () => {
     try {
       const id = await api.save_material({id: m.id, name: $("#mName").value, number: $("#mNum").value, code: $("#mCode").value, category: $("#mCat").value, unit: $("#mUnit").value,
         manufacturer: $("#mMan").value, description: $("#mDesc").value, form: $("#mForm").value, shelf_life: $("#mLife").value, storage: $("#mStore").value,
         min_qty: $("#mMin").value, opt_qty: $("#mOpt").value, lead_days: $("#mLead").value, price: $("#mPrice").value, barcode: $("#mBar").value,
-        comment: $("#mCom").value, supplier_id: $("#mSup").value, start_qty: m.id ? null : $("#mStart").value, doc_number: m.id ? null : $("#mDoc").value});
+        comment: $("#mCom").value, supplier_id: $("#mSup").value, start_qty: m.id || receive ? null : $("#mStart").value, doc_number: m.id || receive ? null : $("#mDoc").value,
+        ...(m.id ? {} : {photos: newPh})});
       closeModal(); toast(m.id ? "Сохранено" : "Карточка создана");
       if (onSaved) onSaved(id);
       else if (!m.id && ["home", "balance"].includes(S.stockTab)) openMaterial(id);  // 3.13: like equipment, the new card opens
       else loadStock();
     } catch (e) { $("#mErr").textContent = errText(e); }
   };
+  let newPh = [];  // 3.20: the photos of a new card are stored at once (as for a new piece of equipment); the card gets them when it is made
+  if (!m.id && typeof eqPhStrip === "function") eqPhStrip($("#mPh", box), newPh, v => { newPh = v; box._dirty = true; }, {where: "оно видно в остатках и в поставках"});
   const del = $("#mDel", box);
   if (del) del.onclick = async () => { if (await ask(`Убрать «${m.name}» из справочника?`, {danger: true, ok: "Убрать", text: "История движения сохранится, нормы списания по услугам удалятся."})) { await api.delete_material(m.id); closeModal(); S.matOpen = null; loadStock(); } };
   const ms = $("#mSup", box);

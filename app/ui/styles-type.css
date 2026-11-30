@@ -23,6 +23,30 @@ h1,h2,.m-h h3,.panel h3,.phead2 h2,.ph-main h2,.sub-h,.cal-sub h1,.g-day,.doc-ca
 
 /* the brand mark and printed documents keep the clinic's serif */
 .brandmark b,.brand b{font-family:var(--font-brand)}
+/* 3.20: brand.json → "mark": "sans" — a mark drawn like a logo of plain letters: the letters, a red line as wide as they are and
+   the word under it in wide spacing (the page sets <html data-brandmark>; printed documents keep their serif) */
+:root[data-brandmark="sans"] .brandmark{width:max-content;margin-inline:auto;gap:0;align-items:stretch}
+:root[data-brandmark="sans"] .brandmark b{font-family:var(--font);font-weight:500;letter-spacing:.03em;font-size:27px;line-height:.78;
+  text-align:center;color:#3C3D40;padding-top:2px}
+:root[data-theme="dark"][data-brandmark="sans"] .brandmark b{color:var(--ink)}
+:root[data-brandmark="sans"] .brandmark i{width:auto;height:2.5px;border-radius:2px;background:#E3061A;margin:5px 0 5px}
+:root[data-brandmark="sans"] .brandmark small{font-family:var(--font);font-weight:400;font-size:7.2px;line-height:1;letter-spacing:.56em;
+  margin:0 -.56em 0 0;text-align:center;text-transform:uppercase;color:var(--ink2)}
+:root[data-brandmark="sans"] .auth-brand .brandmark b{font-size:31px}
+:root[data-brandmark="sans"] .auth-brand .brandmark small{font-size:8.2px}
+:root[data-brandmark="sans"] .auth-screen::before{font-family:var(--font);font-weight:600;letter-spacing:-.02em}
+/* the menu folded to icons (64 px, styles-lounge.css): the letters and the line only */
+:root[data-brandmark="sans"] .app.rail-mini .rail .brandmark b{font-size:17px}
+:root[data-brandmark="sans"] .app.rail-mini .rail .brandmark i{height:2px;margin:4px 0 0}
+@media (max-width:1560px){
+  :root[data-brandmark="sans"] .app.insp-docked .rail .brandmark b{font-size:17px}
+  :root[data-brandmark="sans"] .app.insp-docked .rail .brandmark i{height:2px;margin:4px 0 0}
+}
+@media (max-width:1180px){
+  :root[data-brandmark="sans"] .rail .brandmark b{font-size:17px}
+  :root[data-brandmark="sans"] .rail .brandmark i{height:2px;margin:4px 0 0}
+}
+:root[data-theme="dark"][data-brandmark="sans"] .brandmark i{background:#F0323F}
 :is(.doc-page,#printArea) :is(h1,h2,h3){font-family:var(--font-brand);font-variant:small-caps;letter-spacing:.02em;font-weight:500}
 
 /* --------------------------------------------- the whole program in red and white (3.18; teal 3.13–3.17) */

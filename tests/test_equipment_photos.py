@@ -179,7 +179,9 @@ check("the card of a piece that is gone keeps its photos", a.equipment(e3)["phot
 
 # ------------------------------------------------------- rights and the journal --
 NEW = ("equipment_photo_upload", "equipment_photo_add", "equipment_photo_main", "equipment_photo_delete")
-check("every new method needs «Оборудование»", all(auth.METHOD_PERMS.get(k) == "equipment" for k in NEW), {k: auth.METHOD_PERMS.get(k) for k in NEW})
+check("every new method needs «Оборудование»", all(auth.METHOD_PERMS.get(k) == "equipment" for k in NEW[1:]), {k: auth.METHOD_PERMS.get(k) for k in NEW})
+# 3.20: a new material card has its photos too — the storekeeper uploads them before the card exists
+check("an upload: «Оборудование» or «Склад: приход, списание»", auth.METHOD_PERMS.get(NEW[0]) == ("equipment", "stock_edit"), auth.METHOD_PERMS.get(NEW[0]))
 check("changes of the gallery in the journal", all(k in auth.AUDITED for k in NEW[1:]))
 check("an upload alone is not a change", "equipment_photo_upload" not in auth.AUDITED)
 

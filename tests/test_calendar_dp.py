@@ -93,8 +93,28 @@ check("card keeps the double booking and local marks", "${v.conflict ? \"is-conf
       and ".ev.is-conflict .ev-t::after" in ui("styles-motion.css"))
 check("short visits on one line", "is-short" in rg and "#grid .ev.is-short{display:flex" in css)
 check("status colours of the legend on the cards", all(f"#grid .ev.{k}{{border-color:var(--{k})" in css for k in ("st-ok", "st-come", "st-done", "st-cancel")))
-check("click opens the visit, «⋮» and the right click open the menu",
-      'if (e.target.closest(".ev-k")) return menu(e, el.dataset.id); openVisit(el.dataset.id);' in rg and "el.oncontextmenu = e => menu(e, el.dataset.id);" in rg)
+# 3.20: a click on a visit opens its menu, as in Dentist Plus — the same menu as the right button and «⋮»; the panel of the visit
+# is «Открыть запись» of that menu or a double click
+check("click, «⋮» and the right click open the menu", "el.onclick = e => menu(e, el.dataset.id);" in rg and "el.oncontextmenu = e => menu(e, el.dataset.id);" in rg
+      and "openVisit(el.dataset.id); };" not in rg.split("el.ondblclick")[0])
+check("double click on a visit opens its panel (and closes the menu)",
+      re.search(r"el\.ondblclick = e => \{[^}]*calMenuClose\(\);[^}]*openVisit\(el\.dataset\.id\)", rg) is not None)
+lst = body(app, "function renderList")
+check("the list of visits: click and right click open the menu, double click the panel",
+      "calVisitMenu(el.dataset.id, e)" in lst and "el.onclick = menu; el.oncontextmenu = menu;" in lst and "el.ondblclick" in lst and "openVisit(el.dataset.id)" in lst)
+vm0 = body(dp, "function calVisitMenu")
+check("«Открыть запись» is the first item of the visit menu", re.search(r'const items = \[\{t: "Открыть запись", ic: CAL_MI\.open, run: \(\) => openVisit\(v\.id\)\}\];', vm0) is not None)
+check("the second click of a double click lands on the menu: it opens the panel", "calMenuEl.ondblclick = ev => { ev.preventDefault(); calMenuClose(); openVisit(v.id); };" in vm0)
+cm = body(dp, "function calMenu(")
+check("no menu item runs from the second click of a double click", "const CAL_MENU_GUARD_MS = 350;" in dp
+      and "if (e.detail > 0 && performance.now() - t0 < CAL_MENU_GUARD_MS) return;" in cm and cm.index("const t0 = performance.now();") < cm.index("CAL_MENU_GUARD_MS"))
+check("a drag is not a click: the click after a drop is swallowed", "if (S.dndJustDropped) { e.stopPropagation(); e.preventDefault();" in dnd
+      and "if (Math.hypot(ev.clientX - st.x, ev.clientY - st.y) < DND_MIN_MOVE) return;" in dnd)
+hint = lounge[lounge.index("schedule: {"):lounge.index("patients: {")]
+check("the schedule hint says a click opens the menu, «Открыть запись» or a double click the panel",
+      "Щёлкните по записи — откроется меню" in hint and "«Открыть запись»" in hint and "двойной щелчок" in hint and "справа откроется панель" not in hint)
+check("the changed hint shows once more (a new key), «Показать подсказки» resets it", 'key: "schedule.320"' in hint
+      and 'store.get("dd.hint." + (h.key || view))' in lounge and 'store.del("dd.hint." + (h.key || k))' in lounge)
 check("free time: click books, right click opens the menu", "openBooking({doctor_id: col.dataset.doc, chair: col.dataset.chair" in rg
       and "calSlotMenu(col, minuteAt(col, e), e)" in rg and 'if (can("schedule_edit")) $$(".g-col", grid)' in rg)
 check("dragging still wired", "enableDragMove(grid)" in rg and "PX" in dnd and "let PX = calPx();" in app and "PX = calPx();" in rg)

@@ -35,7 +35,15 @@ def _load_brand() -> dict:
 
 BRAND = _load_brand()
 APP_NAME = BRAND["folder"]
-APP_TITLE = f"{BRAND['name']} — программа клиники"
+TITLE_SUFFIX = " — программа клиники"
+APP_TITLE = f"{BRAND['name']}{TITLE_SUFFIX}"
+# 3.20: a build may be renamed (brand.json → "name") while its data folder, exe and update feed stay. brand.json → "was"
+# lists the names it had: the installer still finds the open older version by its window title, the shortcuts and the
+# firewall rule made under an earlier name are taken over instead of being made a second time.
+_was = BRAND.get("was")
+EARLIER_NAMES = [n for n in dict.fromkeys([_was] if isinstance(_was, str) else _was if isinstance(_was, list) else [])
+                 if isinstance(n, str) and n.strip() and n != BRAND["name"]]
+WINDOW_TITLES = [APP_TITLE] + [f"{n}{TITLE_SUFFIX}" for n in EARLIER_NAMES]
 UPDATE_KEY = str(BRAND.get("update_key") or "")  # hex AES-256 key of this build's updates; never in git
 
 
