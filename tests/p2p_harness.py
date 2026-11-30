@@ -1,4 +1,4 @@
-"""Helpers shared by the clinic-network tests (test_dp_main.py): a computer in miniature (tests/p2p_node.py in its
+"""Helpers shared by the clinic-network tests (test_dp_main.py, test_dp_failover.py): a computer in miniature (tests/p2p_node.py in its
 own process, data folder and port), check() and wait(). Copied from test_p2p.py."""
 import json
 import os
@@ -48,10 +48,19 @@ class Node:
         self.name, self.port = name, PORTS[name]
         self.dir = BASE / name
         self.dir.mkdir()
+        self.node = self._spawn()
+
+    def _spawn(self, env=None):
         self.p = subprocess.Popen([sys.executable, str(ROOT / "tests" / "p2p_node.py"), str(self.dir), str(self.port)],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ENV, text=True, encoding="utf-8")
-        hello = json.loads(self.p.stdout.readline())
-        self.node = hello["node"]
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**ENV, **(env or {})}, text=True,
+                                  encoding="utf-8")
+        return json.loads(self.p.stdout.readline())["node"]
+
+    def restart(self, env=None):
+        """The computer is switched off and on again: the same data folder, port and node id, a new process."""
+        self.stop()
+        node = self._spawn(env)
+        assert node == self.node, (node, self.node)
 
     def run(self, code, quiet=False):
         self.p.stdin.write(json.dumps({"code": code}) + "\n")

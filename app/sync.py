@@ -12,7 +12,7 @@ import json
 
 import config
 import dp_main  # noqa: F401 — imported at start: dp_main._STARTED is the start of the program (push_wait)
-from api_client import ApiError, DentistPlusClient, OfflineError
+from api_client import ApiError, DentistPlusClient, KickedOut, OfflineError
 from normalize import as_id, get, utcnow, visit_fields
 
 log = logging.getLogger("sync")
@@ -28,6 +28,7 @@ NEAR_DAYS = 62
 FAR_CHUNK_DAYS = 31
 FAR_EVERY = 30 * 60
 SCHEDULE_FAR_EVERY = 24 * 60 * 60   # the doctors' schedule beyond NEAR_DAYS: once a day
+TICK_S = 60   # 3.21: between syncs dp_main.tick() renews this computer's mark and checks the main computer
 
 
 def _card_reason(e) -> str:
@@ -102,8 +103,22 @@ class SyncWorker(threading.Thread):
                 log.exception("sync loop")
                 self._set(running=False, phase="", last_error=f"Ошибка синхронизации: {e}")
                 wait = 60
-            self.wake.wait(wait)
+            end = time.time() + wait
+            while not self.stop_flag:  # 3.21: a tick every minute — the role may move here before the next sync
+                left = end - time.time()
+                if left <= 0 or self.wake.wait(min(left, TICK_S)):
+                    break
+                if self._tick():
+                    break
             self.wake.clear()
+
+    def _tick(self) -> bool:
+        try:
+            import dp_main
+            return dp_main.tick(self.db)
+        except Exception:  # noqa: BLE001 — never stops the sync
+            log.exception("dp_main tick")
+            return False
 
     def sync_once(self, s=None) -> bool:
         s = s or config.load_settings()
@@ -126,6 +141,10 @@ class SyncWorker(threading.Thread):
             self._set(online=None, phase="Демо-режим", running=False, last_ok=self.db.meta_get("last_ok"))
             return True
         import dp_main
+        try:
+            dp_main.tick(self.db, s)  # 3.21: the mark of this computer; a follower may take the role here
+        except Exception:  # noqa: BLE001
+            log.exception("dp_main tick")
         role = dp_main.role(self.db)
         self.follower = role == "follower"
         if self.follower:  # 3.7.2: another computer of the clinic talks to Dentist Plus — take the copy from it
@@ -136,10 +155,20 @@ class SyncWorker(threading.Thread):
             return True
         if role == "solo" and dp_main._in_network():
             dp_main.claim(self.db)  # the first computer of the clinic network with a login talks to Dentist Plus
+        kick = dp_main.kick_note(self.db)
+        if kick:  # 3.21: Dentist Plus logged this computer out right after its login — no war of logins
+            self.db.meta_set("last_error", kick["text"])
+            self._set(running=False, online=None, phase=kick["text"], last_error=kick["text"])
+            return True
+        hold = dp_main.start_wait(self.db)
+        if hold:  # 3.21: the role may have moved while this computer was off — the clinic's rows first
+            self._set(running=False, phase=hold)
+            return False
 
         started = utcnow()
         self._set(running=True, phase="Проверка связи…", progress=0, last_attempt=started)
         client = DentistPlusClient(s["base_url"], s["login"], password)
+        client.guard = dp_main.guarded()
         counts = {}
         try:
             if not client.is_online():
@@ -158,8 +187,12 @@ class SyncWorker(threading.Thread):
                 self._set(phase="Отправка изменений в Dentist Plus…", progress=2)
                 pushed = Pusher(self.db, client, s).run()
                 counts["pushed"] = pushed
+            if client.kicked:
+                raise client.kicked
             self._pull(client, s, counts)
             self._pull_more(client, s, counts)
+            if client.kicked:  # the threads of the cards count errors one by one: the kick is said once, here
+                raise client.kicked
             from pusher import apply_patient_edits
             apply_patient_edits(self.db)
             self.db.purge(int(s["days_back"]))
@@ -175,12 +208,17 @@ class SyncWorker(threading.Thread):
                        (f", проверить вручную: {p['unknown'] + p['warnings']}" if p["unknown"] or p["warnings"] else "")
             if counts.get("push_waiting"):
                 note += " · отправка в DP ждёт обмена с компьютерами клиники"
+            if p.get("held"):
+                note += f" · ждут прежний основной компьютер: {p['held']}"
             self.db.log_sync(started, True, "Успешно" + note, counts)
             self._set(running=False, phase="Готово", progress=100, last_ok=utcnow(), last_error="")
             return True
         except OfflineError as e:
             self._set(running=False, online=False, phase="Офлайн — работаем с сохранёнными данными", last_error=str(e))
             return False
+        except KickedOut:
+            self._fail(started, dp_main.note_kick(self.db), counts)
+            return True
         except ApiError as e:
             msg = f"Ошибка API: {e}"
             self._fail(started, msg, counts)

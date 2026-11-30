@@ -438,6 +438,7 @@ METHOD_PERMS = {
     "stock_cloud_pair": ("settings", "stock_view", "stock_edit", "stock_ops", "stock_approve", "equipment"),
     # 3.0: the clinic network (accepting a computer and merging laptops are checked for the director in Api)
     "dp_main_status": ANY_USER, "dp_main_claim": "settings",
+    "dp_main_failover": "settings", "dp_main_resume": "settings", "dp_main_release": "settings",  # 3.21
     "p2p_status": "settings", "p2p_accept": "settings", "p2p_reject": "settings", "p2p_sync": ANY_USER,
     "p2p_join_other": "settings",
     "update_status": ANY_USER, "update_check": ANY_USER, "update_download": ANY_USER, "update_install": "settings",  # М20: and only in this computer's window
@@ -462,6 +463,8 @@ AUDITED = {
     "waitlist_save": "Лист ожидания", "waitlist_done": "Запись из листа ожидания", "waitlist_remove": "Удаление из листа ожидания",
     "reminder_template_save": "Текст напоминания о визите",
     "dp_main_claim": "Обмен с Dentist Plus перенесён на этот компьютер",
+    "dp_main_failover": "Автоматический переход обмена с Dentist Plus", "dp_main_resume": "Возобновлён вход в Dentist Plus",
+    "dp_main_release": "Отправка в Dentist Plus без ожидания прежнего основного компьютера",
     "create_patient": "Новый пациент", "patient_edit": "Изменение карточки пациента", "add_note": "Примечание", "delete_note": "Удаление примечания",
     "save_record": "Лечение в медкарте", "delete_record": "Удаление лечения",
     "save_template": "Шаблон", "delete_template": "Удаление шаблона", "reset_template": "Сброс шаблона",

@@ -21,6 +21,7 @@ from normalize import get
 
 MAX_PER_PAGE = 200      # documented maximum of ?per_page
 TOKEN_MARGIN = 120      # seconds: a token this close to expires_at is renewed before the call
+KICK_S = 15 * 60        # 3.21: a 401 this soon after our own login, for a token far from its end: another login
 
 
 class ApiError(Exception):
@@ -35,6 +36,15 @@ class OfflineError(ApiError):
 
 class AuthError(ApiError):
     """POST /auth answered an error (or no token): a write that needed the login was never sent."""
+
+
+class KickedOut(AuthError):
+    """3.21: Dentist Plus dropped the token right after our own login — another computer (or program) logged in with
+    the same login. A guarded client (several computers of the clinic hold the login) never logs in again then: a
+    new login would log the other one out, and so on («война входов»). Nothing was written (401)."""
+
+    def __init__(self):
+        super().__init__("Dentist Plus отключил этот компьютер: тем же логином API вошли с другого компьютера", 401)
 
 
 def connect_failed(e) -> bool:
@@ -73,6 +83,9 @@ class DentistPlusClient:
         # the token (Dentist Plus keeps only the newest token, so parallel logins log each other out)
         self._auth_lock = threading.Lock()
         self.token_gen = 0
+        self.guard = False       # 3.21: other computers of the clinic hold the login — no re-login after a kick
+        self.auth_at = 0.0
+        self.kicked: KickedOut | None = None
         self.s = requests.Session()
         self.s.headers.update({"Accept": "application/json", "User-Agent": "DentistPlus-offline-shell/1.3"})
 
@@ -100,6 +113,7 @@ class DentistPlusClient:
         self.token_exp = self._exp(data.get("expires_at") if isinstance(data, dict) else None)
         self.s.headers["Authorization"] = f"Bearer {token}"
         self.token_gen += 1
+        self.auth_at = time.time()
         return data
 
     @staticmethod
@@ -124,6 +138,16 @@ class DentistPlusClient:
                     self.token = None
                     self.auth()
 
+    def _kick(self, gen):
+        """A 401 for the token of generation `gen`. Guarded and the token is ours, fresh and far from its end: another
+        login took it — raise KickedOut (and every later call of this client raises it at once, without the network)."""
+        if self.kicked:
+            raise self.kicked
+        if (self.guard and gen == self.token_gen and self.token and time.time() - self.auth_at < KICK_S
+                and not self._stale()):
+            self.kicked = KickedOut()
+            raise self.kicked
+
     def _reauth(self, gen):
         """401 for a request sent with token generation `gen`: log in again, unless another thread already did."""
         with self._auth_lock:
@@ -132,6 +156,8 @@ class DentistPlusClient:
                 self.auth()
 
     def request(self, path: str, params=None, _retry=2):
+        if self.kicked:
+            raise self.kicked
         self._ensure_token()
         if params and "per_page" in params:
             params = {**params, "per_page": min(MAX_PER_PAGE, max(1, int(params["per_page"])))}
@@ -148,6 +174,7 @@ class DentistPlusClient:
             if r.status_code == 401 and _retry:
                 # the token was dropped (another login with the same account, or the server's own limit):
                 # a fresh token, twice at most, the second time after a pause
+                self._kick(gen)
                 if _retry < 2:
                     time.sleep(3)
                 self._reauth(gen)
@@ -171,6 +198,8 @@ class DentistPlusClient:
         dropped later may come after the server did the write: the result is unknown (ApiError, status None).
         401 (token expired) and 429 (too many requests) mean the server did not do the write, so those are repeated.
         A failed login on the way (AuthError) also means nothing was written: the caller may send again later."""
+        if self.kicked:
+            raise self.kicked
         self._ensure_token()
         url = f"{self.base}/{path.lstrip('/')}"
         reauth = True
@@ -186,6 +215,7 @@ class DentistPlusClient:
                 raise ApiError("Связь прервалась во время отправки — результат неизвестен, проверьте в Dentist Plus", None)
             if r.status_code == 401 and reauth:
                 reauth = False
+                self._kick(gen)
                 self._reauth(gen)
                 continue
             if r.status_code == 429 and attempt < 3:

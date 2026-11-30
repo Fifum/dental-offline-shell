@@ -29,6 +29,7 @@ import replica
 log = logging.getLogger("cloud")
 CODE_PREFIX = "DD1-"
 TIMEOUT = 20
+LAST_OK = 0.0   # 3.21: time of the last whole sync with the cloud (dp_main: is the cloud link of this computer alive)
 
 
 class CloudError(Exception):
@@ -369,6 +370,8 @@ class Cloud:
             except CloudError:
                 pass
             new_conf = self.db.one("SELECT COUNT(*) AS n FROM sync_conflicts")["n"] - conflicts0
+            global LAST_OK
+            LAST_OK = time.time()
             self.state.update(last_ok=time.strftime("%Y-%m-%d %H:%M:%S"), error="", offline=False, pushed=pushed,
                               pulled=pulled, conflicts_new=new_conf)
             return {"ok": True, "pushed": pushed, "pulled": pulled, "conflicts": new_conf}

@@ -122,18 +122,25 @@ class Pusher:
         self.wm = wm
         self.s = settings
         self.p_from, self.p_to = settings.get("visit_from_param", "date_from"), settings.get("visit_to_param", "date_to")
-        self.counts = {"sent": 0, "errors": 0, "unknown": 0, "warnings": 0, "conflicts": 0}
+        self.counts = {"sent": 0, "errors": 0, "unknown": 0, "warnings": 0, "conflicts": 0, "held": 0}
 
     # ------------------------------------------------------------ helpers
     def _own(self, rows, table):
         """With the clinic network or the cloud, every computer sends to Dentist Plus only what was created on it —
         never twice (3.0: «created on it» = the node id in the row's first version). 3.7.2: in the clinic network
-        only the computer that talks to Dentist Plus sends, and it sends everything (dp_main.py)."""
+        only the computer that talks to Dentist Plus sends, and it sends everything (dp_main.py).
+        3.21: after the role moved from a computer that is out of reach, a new patient or visit made before it was last
+        heard of may be in Dentist Plus already (its marks have not come here) — it waits for that computer's rows."""
         import config
         import dp_main
         import replica
         if dp_main.role(self.db) == "main":
-            return list(rows)  # 3.7.2: this computer sends for the whole clinic — the others never call the API
+            border = dp_main.hold_border(self.db)
+            if not border:
+                return list(rows)  # 3.7.2: this computer sends for the whole clinic — the others never call the API
+            keep = [r for r in rows if not dp_main.held(table, r, border)]
+            self.counts["held"] += len(rows) - len(keep)
+            return keep
         dev = config.node_id()
         foreign = replica.foreign_ids(self.db, table, dev) if dev else set()
         return [r for r in rows if r["id"] not in foreign]
