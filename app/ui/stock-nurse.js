@@ -237,7 +237,7 @@ function snMoreMenu(btn, m) {
   const items = [["open", "Карточка материала"], c.request && ["req", "В заявку"], c.use && ["use", "Зафиксировать расход"],
     c.issue && hasPlaces() && ["issue", "Выдать в кабинет"], (c.edit || c.use) && ["photo", m.photo_id ? "Заменить фото" : "Добавить фото"]].filter(Boolean);
   const menu = document.createElement("div");
-  menu.className = "sn-menu dd-menu";
+  menu.className = "sn-menu";  // 3.20.1: not «dd-menu» — styles-motion.css hides that one everywhere but inside an open «.dd»
   menu.innerHTML = items.map(([k, t]) => `<button data-a="${k}">${t}</button>`).join("");
   document.body.appendChild(menu);
   popOpen(menu, btn, {align: "end", gap: 4});

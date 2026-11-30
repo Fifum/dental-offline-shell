@@ -77,6 +77,14 @@ check("the «⋮» menus: a second click on the icon inside the button closes th
       all("!btn.contains(ev.target)" in body(src[f], h) for f, h in [("stock-eqcard.js", "function eqMoreMenu("),
                                                                       ("stock-matcard.js", "function mtCodesMenu("),
                                                                       ("stock-matcard.js", "function mtMoreMenu(")]))
+# 3.20.1: a menu made by a script is never «dd-menu» — styles-motion.css keeps «.dd-menu» hidden (visibility, opacity) except
+# inside an open «.dd», so the «⋮» of a material on «Склад → Главная» opened invisible from 3.10.0 to 3.20.0
+made_dd = re.findall(r'className\s*=\s*["\'`][^"\'`]*\bdd-menu\b', allsrc) + re.findall(r'classList\.add\([^)]*["\']dd-menu["\']', allsrc)
+check("no menu made by a script is a hidden «dd-menu»", not made_dd, made_dd)
+check("the «⋮» of a material: a menu of its own", 'menu.className = "sn-menu";' in body(src["stock-nurse.js"], "function snMoreMenu("))
+motion = (UI / "styles-motion.css").read_text(encoding="utf-8")
+check("…and «.sn-menu» is not hidden like «.dd-menu»", ".dd-menu,.user-menu{display:block;visibility:hidden" in motion
+      and not re.search(r"\.sn-menu[^{]*\{[^}]*visibility:hidden", motion))
 dd_openers = re.findall(r'\bdd\w*\.classList\.(?:add|toggle)\("open"\)', allsrc)
 check("every «.dd» opens through ddToggle", not dd_openers and app.count("ddToggle(dd)") >= 2
       and "ddToggle(ddT)" in src["tpl-editor.js"], dd_openers)
