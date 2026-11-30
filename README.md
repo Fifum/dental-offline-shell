@@ -195,6 +195,12 @@ and opens the new version. Laptops of a clinic work on their own, so any employe
 * **Publishing.** `tools\update_sign.py feed --github <repo>` once (address and key into brand.json, a DPAPI copy of
   the key), then after each build `.\publish-update.ps1`: signs, encrypts and uploads a draft release, adds
   `latest.json` last and only then marks the release latest.
+* **Installing by itself (3.21).** «Устанавливать обновления сами» — one setting for the whole clinic, replicated, on
+  by default: every computer downloads a new version as soon as it is out and installs it the same way as «Обновить»,
+  right after the program opened or when nobody has touched the mouse or keyboard for 10–60 minutes (Windows
+  `GetLastInputInfo`). A minute's warning with «Не сейчас» comes first; someone at the computer or an edited dialog of
+  the window stops it; the program opens again minimized if it was; three failed attempts of a version fall back to
+  the director's button.
 
 ## Add-on over Dentist Plus (3.2)
 

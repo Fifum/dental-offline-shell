@@ -145,11 +145,35 @@ async function loadUpdatePanel(check) {
   const may = !client && updMay();  // М20: «Настройки» and the program's own window on this computer
   const btn = !st.available ? "" : st.ready ? `<button class="btn" id="upInstall" ${may ? "" : "disabled"}>Обновить сейчас</button>`
     : `<button class="btn" id="upGet" ${may && !st.downloading ? "" : "disabled"}>Скачать обновление</button>`;
-  box.innerHTML = `${head}${err}${notes}${prog}
+  // 3.21: «Устанавливать обновления сами» — one setting for every computer of the clinic, and what it does now
+  const a = st.auto || {}, setOk = can("settings");
+  const autoNow = !st.available ? ""
+    : a.phase === "failed" && a.on ? `<div class="warn-line">Версия ${esc(st.latest)} не установилась сама — нажмите «Обновить сейчас»</div>`
+    : !updAuto(st) ? ""
+    : a.phase === "countdown" ? `<div class="warn-line">Сейчас программа закроется, сохранит резервную копию и откроется уже версией ${esc(st.latest)} — отсчёт внизу справа, там же «Не сейчас»</div>`
+    : a.phase === "installing" ? `<div class="bk-state">Устанавливаем версию ${esc(st.latest)} — программа сейчас закроется и откроется снова</div>`
+    : a.phase === "wait" ? `<div class="bk-state">Обновление скачано и проверено — ${updWhen(a)}</div>`
+    : `<div class="bk-state">Обновление скачивается само — затем ${updWhen(a)}</div>`;
+  const autoSet = !st.configured || client ? "" : `<div class="upd-auto">
+      <label class="switch-row"><input type="checkbox" id="upAuto" ${a.on ? "checked" : ""} ${setOk ? "" : "disabled"}><span class="sw"></span>Устанавливать обновления сами</label>
+      <label class="upd-idle">когда компьютером никто не пользуется
+        <select class="input" id="upIdle" ${setOk && a.on ? "" : "disabled"}>${UPD_IDLE.map(m => `<option value="${m}" ${m === a.idle_min ? "selected" : ""}>${m} минут</option>`).join("")}</select></label>
+      <p class="hint">Для всех компьютеров клиники. Новая версия скачивается сама и ставится, когда компьютером никто не пользуется выбранное время, или сразу после запуска программы. За минуту появляется предупреждение с кнопкой «Не сейчас»; пока в окне программы открыта несохранённая форма, обновление ждёт.${setOk ? "" : " Изменить может директор."}</p></div>`;
+  box.innerHTML = `${head}${err}${autoNow}${notes}${prog}
     <div class="row">${btn}${st.configured ? `<button class="btn ghost" id="upCheck">Проверить сейчас</button>` : ""}<span class="msg" id="upMsg"></span></div>
+    ${autoSet}
     <p class="hint">${client ? "Этот компьютер подключён к серверу клиники: обновите программу на компьютере-сервере, а здесь — установщиком."
       : !updLocal() ? "Обновление ставится в окне программы на том компьютере, где она установлена: так программа не закроется посреди чужого приёма."
       : "Программа сама проверяет новую версию раз в минуту. Файл обновления подписан разработчиком: программа проверяет подпись и контрольную сумму и не запустит чужой файл. Перед обновлением программа закроется и сохранит резервную копию."}</p>`;
+  const saveAuto = async () => {
+    try {
+      await api.update_auto_save({auto: $("#upAuto").checked, idle_min: +$("#upIdle").value});
+      toast($("#upAuto").checked ? "Обновления будут ставиться сами — на всех компьютерах клиники" : "Обновления ставит директор кнопкой «Обновить»");
+    } catch (e) { toast(errText(e), true); }
+    loadUpdatePanel();
+  };
+  const au = $("#upAuto"); if (au) au.onchange = saveAuto;
+  const ai = $("#upIdle"); if (ai) ai.onchange = saveAuto;
   const c = $("#upCheck"); if (c) c.onclick = () => loadUpdatePanel(true);
   const g = $("#upGet");
   if (g) g.onclick = async () => {
@@ -217,6 +241,7 @@ function platformStatus(st) {
   if (clk && S.clockWarned !== clk) { S.clockWarned = clk; toast(clk + ". Пока часы не исправлены, обмен с этим компьютером может не идти.", true); }
   const u = st.update;
   if (u && u.available) updateBanner(u);
+  if (u && updAuto(u) && updLocal()) updDirty();
   const c = st.cloud;
   if (c && isDirector()) {
     const warn = c.state === "expired" ? "Подписка на облако закончилась: компьютеры клиники перестали обмениваться данными. Работа на каждом компьютере продолжается."
@@ -227,26 +252,58 @@ function platformStatus(st) {
 }
 /* 3.1: «Вышла новая версия X.Y.Z» bottom right for every employee; «Обновить» downloads, checks and installs.
    Redrawn only when its state changes; the download progress is updated in place from the 3-second status. */
-const UPD = {hidden: "", want: false, busy: false, drawn: ""};
+const UPD = {hidden: "", want: false, busy: false, drawn: "", dirty: null, dirtyAt: 0, left: 0, leftAt: 0, tick: null};
 const updLocal = () => /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
 const updMay = () => updLocal() && can("settings");  // М20: the same rule as the server's update_install
+/* 3.21: «Устанавливать обновления сами» (the clinic's setting): the update downloads and installs by itself on every computer —
+   right after the program opened, or when nobody has used the computer for the chosen minutes, after a minute's warning.
+   «failed» — it did not take three times: «Обновить», as without the setting. */
+const UPD_IDLE = [10, 15, 30, 60];
+const updAuto = u => !!(u && u.auto && u.auto.on && u.auto.can && u.auto.phase && u.auto.phase !== "failed");
+const updWhen = a => `установится сама, когда компьютером ${a.idle_min} минут никто не пользуется, или при следующем запуске программы`;
+/* an edited dialog in this window: the update waits for it (said again every 30 s while it lasts — the program forgets it after 3 min) */
+function updDirty() {
+  const w = $("#modal"), b = $("#modalBox"), d = !!(w && !w.hidden && b && b._dirty);
+  if (d === UPD.dirty && (!d || Date.now() - UPD.dirtyAt < 30000)) return;
+  UPD.dirty = d; UPD.dirtyAt = Date.now();
+  api.update_auto(d ? "dirty" : "clean").catch(() => { UPD.dirty = null; });
+}
 function updateBanner(u) {
-  if (UPD.hidden === u.latest && !UPD.want) return;
+  const a = u.auto || {}, auto = updAuto(u), cd = auto && a.phase === "countdown" && updLocal();
+  if (UPD.hidden === u.latest && !UPD.want && !cd && !(u.installing && updLocal())) {  // hidden by «×» / «Не сейчас»
+    const h = $("#updBanner"); if (h && !h.hidden) { h.hidden = true; UPD.drawn = ""; }
+    return;
+  }
   let el = $("#updBanner");
   if (!el) { el = document.createElement("div"); el.id = "updBanner"; el.className = "upd-banner"; el.setAttribute("role", "status"); document.body.appendChild(el); }
-  const state = !UPD.want ? "new" : u.error ? "err" : u.ready ? "go" : "dl";
+  const state = cd ? "cd" : !UPD.want ? (u.installing ? "inst" : "new") : u.error ? "err" : u.ready ? "go" : "dl";
   const pct = Math.max(0, Math.min(100, +u.progress || 0));
-  if (UPD.drawn !== state + u.latest) {
-    UPD.drawn = state + u.latest;
-    el.innerHTML = state === "new" ? `<span>Вышла новая версия <b>${esc(u.latest)}</b>${updMay() ? "" : updLocal() ? " — обновить может директор: меню с именем → «Сменить сотрудника», вход директора, «Обновить»" : " — обновит директор в окне программы на этом компьютере"}</span>${updMay() ? `<button class="btn small" id="updGo">Обновить</button>` : ""}<button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`
+  const key = state + u.latest + (auto ? "a" + a.idle_min : "");
+  if (UPD.drawn !== key) {
+    UPD.drawn = key;
+    el.innerHTML = state === "cd" ? `<span>Через <b id="updLeft">${a.left}</b> с программа обновится до версии <b>${esc(u.latest)}</b>: закроется, сохранит резервную копию и откроется снова</span><button class="btn small" id="updNow">Обновить сейчас</button><button class="btn small ghost" id="updLater">Не сейчас</button>`
+      : state === "new" && auto ? `<span>Вышла новая версия <b>${esc(u.latest)}</b> — ${updLocal() ? updWhen(a) : "программа обновится сама на компьютере, где она установлена"}</span>${updMay() ? `<button class="btn small" id="updGo">Обновить</button>` : ""}<button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`
+      : state === "new" ? `<span>Вышла новая версия <b>${esc(u.latest)}</b>${updMay() ? "" : updLocal() ? " — обновить может директор: меню с именем → «Сменить сотрудника», вход директора, «Обновить»" : " — обновит директор в окне программы на этом компьютере"}</span>${updMay() ? `<button class="btn small" id="updGo">Обновить</button>` : ""}<button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`
       : state === "dl" ? `<div class="upd-dl"><span>Скачиваем версию <b>${esc(u.latest)}</b>… <b id="updPct">${pct}%</b></span><div class="pl-prog"><i id="updBar" style="width:${pct}%"></i></div><div class="upd-note muted" id="updNote">${esc(u.note || "")}</div></div>`
-      : state === "go" ? `<span>Устанавливаем версию <b>${esc(u.latest)}</b> — программа сейчас закроется и откроется снова</span>`
+      : state === "go" || state === "inst" ? `<span>Устанавливаем версию <b>${esc(u.latest)}</b> — программа сейчас закроется и откроется снова</span>`
       : `<span class="bad-t">${esc(u.error)}</span><button class="btn small" id="updGo">Повторить</button><button class="x" id="updClose" title="Скрыть" aria-label="Скрыть">×</button>`;
     const go = $("#updGo", el); if (go) go.onclick = () => updateStart(u.latest);
     const x = $("#updClose", el); if (x) x.onclick = () => { UPD.hidden = u.latest; UPD.want = false; UPD.drawn = ""; el.hidden = true; };
+    const now = $("#updNow", el);
+    if (now) now.onclick = () => { now.disabled = true; api.update_auto("now").then(() => toast("Устанавливаем обновление — программа сейчас закроется")).catch(e => { now.disabled = false; toast(errText(e), true); }); };
+    const later = $("#updLater", el);
+    if (later) later.onclick = () => { UPD.hidden = u.latest; UPD.drawn = ""; el.hidden = true; api.update_auto("later").catch(e => toast(errText(e), true)); };
   } else if (state === "dl") {
     const b = $("#updBar", el), t = $("#updPct", el), n = $("#updNote", el);
     if (b) b.style.width = pct + "%"; if (t) t.textContent = pct + "%"; if (n) n.textContent = u.note || "";
+  }
+  if (state === "cd") {  // the seconds go down between the 3-second statuses
+    UPD.left = +a.left || 0; UPD.leftAt = Date.now();
+    if (!UPD.tick) UPD.tick = setInterval(() => {
+      const l = $("#updLeft");
+      if (!l) { clearInterval(UPD.tick); UPD.tick = null; return; }
+      l.textContent = Math.max(1, UPD.left - Math.floor((Date.now() - UPD.leftAt) / 1000));
+    }, 1000);
   }
   el.hidden = false;
   if (state === "go" && !UPD.busy) {

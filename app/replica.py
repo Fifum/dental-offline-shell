@@ -123,6 +123,7 @@ TABLES = [
     # 3.6: the history of plan statuses (automatic rows have the same id on every computer) and their settings
     T("plan_status_log", title="Статус плана лечения"),
     T("plan_settings", key=("k",), title="Настройка статусов планов"),
+    T("update_settings", key=("k",), title="Настройка обновлений программы"),  # 3.21: «Устанавливать обновления сами»
     T("audit", intpk=True, refs={"user_id": "users"}, title="Журнал действий"),
 ]
 BY_NAME = {t.name: t for t in TABLES}
@@ -218,7 +219,7 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.18"
+CATCHUP = "3.21"  # 3.21: update_settings — a computer still on 3.20 skipped the director's «Устанавливать обновления сами»
 CATCHUP_COLS = {"materials": ["photo_id",
                               # 3.14: the material card
                               "number", "manufacturer", "description", "form", "shelf_life", "storage", "opt_qty", "lead_days",

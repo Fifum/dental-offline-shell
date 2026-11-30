@@ -116,6 +116,8 @@ class Api:
         from plan_status import PlanStatus
         self._pst = PlanStatus(db, self._local, self._crm, self._mk, self._sauto)
         self._crm.plan_hook = self._pst.after_task
+        import updates  # 3.21: «Устанавливать обновления сами» — one setting of the clinic (replicated)
+        updates.auto_schema(db)
         # 3.6.1: staff in the schedules, pay schemes and payouts by login, not by the local account id
         import staffref
         try:
@@ -2380,7 +2382,8 @@ class Api:
             st["update"] = {"available": us["available"], "latest": us["latest"], "downloading": us["downloading"],
                             "progress": us["progress"], "ready": bool(us["ready"]), "error": us["error"] if us["available"] else "",
                             "note": us.get("note") or "", "delta": bool(us.get("delta")),  # 3.12: what and from where
-                            "dl_size": us.get("dl_size") or 0}
+                            "dl_size": us.get("dl_size") or 0,
+                            "installing": bool(us.get("installing")), "auto": us.get("auto")}  # 3.21: by itself
         except Exception:  # noqa: BLE001
             pass
         try:  # 2.14: the employee's rights now (the director may change a position while the employee works)
@@ -3062,6 +3065,24 @@ class Api:
         updates.UPDATER.install()
         return True
 
+    def update_auto(self, action):
+        """3.21, the program's window on this computer: «Не сейчас» / «Обновить сейчас» of the warning before an update
+        installs by itself (anyone at the computer — it was going to happen in a minute anyway), and whether an edited
+        dialog is open («dirty» / «clean»: the update waits for it)."""
+        _local_only("Обновление программы")
+        import updates
+        if action in ("dirty", "clean"):
+            updates.UPDATER.window(action == "dirty")
+            return True
+        return updates.UPDATER.auto_action(action)
+
+    def update_auto_save(self, f):
+        """3.21: «Устанавливать обновления сами» and after how many quiet minutes — for every computer of the clinic."""
+        import updates
+        updates.save_auto_conf(self._db, f)
+        updates.UPDATER.conf(fresh=True)
+        return self.update_status()
+
     def import_preview(self, name, data_b64, mapping=None):
         import files
         from importer import Importer
@@ -3371,6 +3392,7 @@ def start_platform(api, db, holder=None):
     sw = StockCloudWorker(db, files=api._files, stock=api._stock)  # 3.16: photos of equipment from the phones
     api._stock_cloud, api._stock_cloud_worker = sw.cloud, sw
     sw.start()
+    updates.UPDATER.db = db  # 3.21: the clinic's «Устанавливать обновления сами»
     updates.UpdateWorker().start()
     if holder is not None:
         holder.cloud = w

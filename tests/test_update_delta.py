@@ -166,7 +166,7 @@ real_popen = updates.subprocess.Popen
 updates.subprocess.Popen = lambda args, **kw: started.append(args)
 os.environ["DD_UPDATE_RUN"] = "1"
 try:
-    u.install()
+    u.install(["--minimized"])  # 3.21: installed by itself while the window was minimized
 finally:
     updates.subprocess.Popen = real_popen
 check("install: the helper is started with a job", started and started[0][0].endswith("dd-update-helper.exe")
@@ -174,9 +174,10 @@ check("install: the helper is started with a job", started and started[0][0].end
 job = json.loads(Path(started[0][1]).read_text(encoding="utf-8"))
 check("install: the job names the folder, the program and its window", job["stage"] == str(stage) and job["target"] == str(PROG)
       and job["exe"] == EXE and job["title"] == config.APP_TITLE, job)
-launched, said = [], []
+check("install: the job says how the program opens again", job["args"] == ["--minimized"], job)
+launched, said, how = [], [], []
 real_launch, real_message = swap.launch, swap.message
-swap.launch = lambda exe, args: launched.append(exe)
+swap.launch = lambda exe, args: (launched.append(exe), how.append(args))
 swap.message = lambda text, title: said.append(text)
 try:
     rc = update_helper.main([started[0][1]])
@@ -186,6 +187,7 @@ check("helper: the new version is in place", rc == 0 and manifest.check(PROG, m2
 check("helper: the removed file is gone", not (PROG / "_internal" / "old_only.pyd").exists())
 check("helper: no leftovers", not [n for n in os.listdir(PROG) if n.startswith((".new-", ".old-"))], os.listdir(PROG))
 check("helper: the program opened again", launched == [str(PROG / EXE)] and not said, (launched, said))
+check("helper: …minimized, as it was", how == [["--minimized"]], how)
 u.state["installing"] = False
 
 # a stage that changed after the check is not installed

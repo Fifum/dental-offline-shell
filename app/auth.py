@@ -441,6 +441,7 @@ METHOD_PERMS = {
     "p2p_status": "settings", "p2p_accept": "settings", "p2p_reject": "settings", "p2p_sync": ANY_USER,
     "p2p_join_other": "settings",
     "update_status": ANY_USER, "update_check": ANY_USER, "update_download": ANY_USER, "update_install": "settings",  # М20: and only in this computer's window
+    "update_auto": ANY_USER, "update_auto_save": "settings",  # 3.21: the warning of an update by itself (this window only); the setting
     "import_preview": "settings", "import_run": "settings", "import_dp_all": "settings",
 }
 
@@ -535,7 +536,8 @@ AUDITED = {
     "cloud_join": "Подключение к облаку клиники", "cloud_code": "Показан код подключения к облаку",
     "cloud_leave": "Отключение от облака", "cloud_revoke": "Отключение компьютера клиники от облака",
     "cloud_conflict_restore": "Возврат значения после синхронизации", "update_download": "Скачивание обновления",
-    "update_install": "Установка обновления программы", "import_run": "Перенос пациентов из файла",
+    "update_install": "Установка обновления программы", "update_auto_save": "Настройка «Устанавливать обновления сами»",
+    "import_run": "Перенос пациентов из файла",
     "import_dp_all": "Загрузка всех пациентов из Dentist Plus",
     "kpi_save": "План на месяц", "director_settings_save": "Число кресел для загрузки",
     "crm_task_save": "Задача CRM", "crm_task_done": "Задача CRM выполнена", "crm_task_reopen": "Задача CRM снова открыта",

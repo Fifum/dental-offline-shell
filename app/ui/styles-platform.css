@@ -27,6 +27,12 @@
 .upd-banner .upd-dl .pl-prog{margin:6px 0 0}
 .upd-banner .upd-note{margin-top:5px;font-size:12px;max-width:340px;overflow-wrap:anywhere}  /* 3.12: «только изменения», «по сети клиники» */
 .upd-banner .upd-note:empty{display:none}
+/* 3.21: «Устанавливать обновления сами» — the clinic's setting under the update's buttons */
+.upd-auto{margin:14px 0 12px;padding:12px 0 0;border-top:1px solid var(--line)}
+.upd-auto .switch-row{margin:0 0 8px}
+.upd-idle{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;color:var(--ink2)}
+.upd-idle select{width:auto;min-width:120px}
+.upd-auto .hint{margin:8px 0 0}
 
 .pin-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:4px 0 10px;max-height:46vh;overflow:auto}
 .pin-tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px 12px;border:1px solid var(--line);border-radius:8px;

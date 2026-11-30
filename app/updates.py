@@ -28,6 +28,13 @@ makes a backup on exit), puts the new version in place and opens it again.
   downloading the same file right now instead of downloading it a second time. Every file is checked against the
   SHA-256 of the signed latest.json, wherever it came from.
 - a download that broke off continues where it stopped (HTTP Range), from the internet and from the clinic network.
+
+3.21 — installing by itself («Устанавливать обновления сами», one setting for the whole clinic, update_settings is
+replicated; on by default): every computer downloads a new version as soon as it is out and installs it the same way as
+«Обновить» (the installer or update_helper.py: close, backup, the program opens again) — when nobody has used this
+computer's mouse or keyboard for the chosen minutes, or right after the program opened. A minute's warning with
+«Не сейчас» comes first; an edited dialog of the program's window, or someone at the computer, stops it. Doctors no
+longer wait for the director to sign in on their computer.
 """
 from __future__ import annotations
 
@@ -68,6 +75,16 @@ LAN_STALL_S = float(os.environ.get("DD_UPDATE_LAN_STALL", "45"))  # a computer t
 LAN_WAIT_MAX_S = 40 * 60
 FILE_RE = r"[\w .()\-]+\.(exe|bin|zip)"
 MANIFEST_AAD = b"dd-manifest"  # manifest-<version>.bin in the feed: the next release builds its delta from it
+# 3.21: installing by itself
+TICK_S = float(os.environ.get("DD_UPDATE_TICK", "2"))             # how often the worker looks at the computer
+COUNTDOWN_S = float(os.environ.get("DD_AUTO_COUNTDOWN", "60"))    # the warning before the program closes
+START_WINDOW_S = 10 * 60      # «при запуске»: an update ready this soon after the program opened installs at once
+AUTO_TRIES = 3                # installs by itself of one version; then only «Обновить» (it did not take)
+AUTO_DL_RETRY_S = 10 * 60     # a download by itself that failed is tried again after this
+DIRTY_S = 180                 # the window says «a dialog is being filled» at least this often while it is
+IDLE_CHOICES = (10, 15, 30, 60)
+AUTO_DEFAULTS = {"auto": True, "idle_min": 15}
+AUTO_SCHEMA = "CREATE TABLE IF NOT EXISTS update_settings(k TEXT PRIMARY KEY, v TEXT, updated_at TEXT);"
 
 
 def vtuple(v) -> tuple:
@@ -503,17 +520,150 @@ class NotModified(Exception):
     pass
 
 
+# ------------------------------------------------------------------ 3.21: installing by itself
+def auto_schema(db):
+    """The clinic's setting «Устанавливать обновления сами» (replica.TABLES: the same on every computer)."""
+    with db._lock:
+        db.conn.executescript(AUTO_SCHEMA)
+        db.conn.commit()
+
+
+def auto_conf(db) -> dict:
+    """{auto, idle_min} of the clinic; the defaults until the director changes them (or without a database)."""
+    out = dict(AUTO_DEFAULTS)
+    if db is None:
+        return out
+    try:
+        for r in db.q("SELECT k, v FROM update_settings"):
+            try:
+                out[r["k"]] = json.loads(r["v"])
+            except (TypeError, ValueError):
+                pass
+    except Exception:  # noqa: BLE001 — no table yet: the defaults
+        return dict(AUTO_DEFAULTS)
+    out["auto"] = bool(out.get("auto"))
+    try:
+        m = int(out.get("idle_min"))
+    except (TypeError, ValueError):
+        m = 0
+    out["idle_min"] = m if m in IDLE_CHOICES else AUTO_DEFAULTS["idle_min"]
+    return {"auto": out["auto"], "idle_min": out["idle_min"]}
+
+
+def save_auto_conf(db, f) -> dict:
+    f = f if isinstance(f, dict) else {}
+    put = {}
+    if "auto" in f:
+        put["auto"] = bool(f["auto"])
+    if "idle_min" in f:
+        try:
+            m = int(f["idle_min"])
+        except (TypeError, ValueError):
+            m = 0
+        if m not in IDLE_CHOICES:
+            raise ValueError("Выберите 10, 15, 30 или 60 минут")
+        put["idle_min"] = m
+    at = time.strftime("%Y-%m-%d %H:%M:%S")
+    with db.tx() as c:
+        for k, v in put.items():
+            c.execute("""INSERT INTO update_settings(k, v, updated_at) VALUES(?,?,?)
+                         ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=excluded.updated_at""", (k, json.dumps(v), at))
+    return auto_conf(db)
+
+
+def can_install() -> bool:
+    """An installed program (a run from the sources cannot replace itself)."""
+    return bool(getattr(sys, "frozen", False) or os.environ.get("DD_UPDATE_RUN"))
+
+
+def idle_seconds() -> float | None:
+    """How long nobody has touched this computer's mouse or keyboard (Windows counts it for the whole session, so work
+    in another program counts too); None when it cannot be told."""
+    fake = os.environ.get("DD_IDLE_S")
+    if fake:
+        try:
+            return float(fake)
+        except ValueError:
+            return None
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes  # noqa: PLC0415
+
+        class _LastInput(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+        li = _LastInput()
+        li.cbSize = ctypes.sizeof(_LastInput)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
+            return None
+        return ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0  # the tick wraps after 49 days
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _relaunch_args() -> list:
+    """The program opens again as it was: minimized when its window is (started with Windows, nobody opened it)."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes  # noqa: PLC0415
+        u = ctypes.windll.user32
+        hwnd = next((h for h in (u.FindWindowW(None, t) for t in getattr(config, "WINDOW_TITLES", [config.APP_TITLE])) if h), 0)
+        return ["--minimized"] if hwnd and u.IsIconic(hwnd) else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _tries_file() -> Path:
+    return updates_dir() / "auto-tries.json"
+
+
+def auto_tries(version) -> int:
+    try:
+        d = json.loads(_tries_file().read_text(encoding="utf-8"))
+        return int(d.get(str(version)) or 0) if isinstance(d, dict) else 0
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+def _auto_tried(version):
+    """One more install by itself of `version` (kept on the disk: a failed install opens the old version again)."""
+    try:
+        d = json.loads(_tries_file().read_text(encoding="utf-8"))
+        d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        d = {}
+    d = {k: v for k, v in d.items() if vtuple(k) > vtuple(config.VERSION)}  # the versions already here are done
+    d[str(version)] = int(d.get(str(version)) or 0) + 1
+    try:
+        _tries_file().write_text(json.dumps(d), encoding="utf-8")
+    except OSError as e:
+        log.info("auto-update tries not saved: %s", e)
+
+
 class Updater:
     def __init__(self):
         self.state = {"configured": bool(source()), "current": config.VERSION, "latest": None, "available": False,
                       "notes": "", "size": 0, "date": "", "checked_at": None, "error": "", "downloading": False,
                       "progress": 0, "ready": "", "installing": False, "unpublished": False,
-                      "dl_size": 0, "delta": False, "note": "", "mode": "", "via": ""}  # 3.12: what, how, from where
+                      "dl_size": 0, "delta": False, "note": "", "mode": "", "via": "",  # 3.12: what, how, from where
+                      # 3.21: installing by itself — phase: download / wait / countdown (left s) / installing / failed
+                      "auto": {"on": AUTO_DEFAULTS["auto"], "idle_min": AUTO_DEFAULTS["idle_min"], "phase": "", "left": 0,
+                               "reason": "", "can": can_install()}}
         self._doc = None
         self._etag = ("", "")  # (address, ETag) of the last latest.json read
         self._lock = threading.Lock()
         self._last_logged = ""
         self.fetching = None  # 3.12: {sha, got, size} while this computer downloads that file from the internet
+        # 3.21
+        self.db = None                  # start_platform: where the clinic's setting is
+        self.started = time.time()      # «при запуске»
+        self._conf = (0.0, dict(AUTO_DEFAULTS))
+        self._alock = threading.Lock()
+        self._auto = {"until": 0.0, "began": 0.0, "idle0": 0.0, "reason": "", "start_done": False, "next_dl": 0.0,
+                      "hold": 0.0, "now": False}
+        self._dirty_at = 0.0            # the program's window: an edited dialog is open (reported by the window)
 
     def _fetch(self, src) -> bytes:
         etag = self._etag[1] if self._etag[0] == src and self._doc else ""
@@ -895,13 +1045,15 @@ class Updater:
         threading.Thread(target=run, name="update-download", daemon=True).start()
         return self.state
 
-    def install(self):
+    def install(self, args=None):
+        """`args` go to the program that opens after the update (3.21: «--minimized» when its window was)."""
         path = self.state.get("ready")
         if not path or not os.path.exists(path):
             raise ValueError("Сначала скачайте обновление")
         doc = self._doc or {}
+        args = [str(a) for a in args or []]
         if self.state.get("mode") == "delta":
-            return self._install_delta(Path(path), doc)
+            return self._install_delta(Path(path), doc, args)
         want = str(doc.get("plain_sha256") if doc.get("enc") else doc.get("sha256", "")).lower()
         if _sha256(path) != want:  # checked again right before starting it
             raise ValueError("Файл обновления изменился после скачивания — скачайте заново")
@@ -910,14 +1062,14 @@ class Updater:
         self.state.update(installing=True, error="")
         self._installing_at = time.time()
         try:
-            subprocess.Popen([path], close_fds=True, creationflags=0x00000008 | 0x00000200)  # noqa: S603 — signed file
+            subprocess.Popen([path, *args], close_fds=True, creationflags=0x00000008 | 0x00000200)  # noqa: S603 — signed file
         except OSError as e:
             self.state["installing"] = False
             raise ValueError(f"Не удалось запустить установку обновления: {e}") from None
         log.info("update %s started: %s", doc.get("version"), path)
         return True
 
-    def _install_delta(self, stage: Path, doc):
+    def _install_delta(self, stage: Path, doc, args=()):
         """3.12: the assembled folder is checked once more, then the helper (update_helper.py) closes the program
         (it saves and backs up on exit), puts the folder in place and opens the new version."""
         m = manifest.load(stage)
@@ -935,7 +1087,7 @@ class Updater:
         if _sha256(helper) != m["files"][manifest.HELPER][1]:
             raise ValueError("Помощник установки обновления повреждён — нажмите «Обновить» ещё раз")
         job = {"stage": str(stage), "target": str(stage.parent), "exe": m["exe"], "title": config.APP_TITLE,
-               "name": config.BRAND["name"], "failed": str(_failed_mark(doc.get("version"))), "args": []}
+               "name": config.BRAND["name"], "failed": str(_failed_mark(doc.get("version"))), "args": list(args)}
         jp = updates_dir() / "apply.json"
         jp.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
         self.state.update(installing=True, error="")
@@ -956,6 +1108,122 @@ class Updater:
             log.warning("update: the installer did not close the program, giving up")
         return self.state["installing"]
 
+    # -------------------------------------------------------------- 3.21: installing by itself
+    def conf(self, fresh=False) -> dict:
+        """The clinic's setting, read again at most every 20 s (it may come from another computer of the clinic)."""
+        t, c = self._conf
+        if fresh or time.time() - t > 20:
+            c = auto_conf(self.db)
+            self._conf = (time.time(), c)
+            self.state["auto"].update(on=c["auto"], idle_min=c["idle_min"])
+        return c
+
+    def window(self, dirty: bool):
+        """The program's window on this computer: an edited dialog is open (True) or not — not now, it would lose it."""
+        self._dirty_at = time.time() if dirty else 0.0
+
+    def dirty(self) -> bool:
+        return bool(self._dirty_at and time.time() - self._dirty_at < DIRTY_S)
+
+    def auto_action(self, what):
+        """«Не сейчас» / «Обновить сейчас» of the warning before an install by itself."""
+        with self._alock:
+            a = self._auto
+            if what == "later":
+                if a["until"]:
+                    a["hold"] = time.time() + self.conf()["idle_min"] * 60  # the next quiet spell, not in a moment
+                    log.info("update %s by itself: «Не сейчас»", self.state.get("latest"))
+                a.update(until=0.0, now=False)
+                self.state["auto"].update(phase="wait", left=0)
+            elif what == "now":
+                if not a["until"]:
+                    raise ValueError("Обновление сейчас не устанавливается")
+                a["now"] = True
+            else:
+                raise ValueError("Неизвестное действие")
+        if what == "now":
+            self.auto_tick()
+        return self.state["auto"]
+
+    def auto_tick(self, now=None):
+        """Called every few seconds by UpdateWorker: downloads a new version by itself, then installs it — right after
+        the program opened, or when nobody has used this computer for the chosen minutes — after a minute's warning."""
+        with self._alock:
+            now = time.time() if now is None else now
+            conf, st, a = self.conf(), self.state, self._auto
+            phase, left = "", 0
+            ver = st.get("latest")
+            if conf["auto"] and st["available"] and can_install() and not self.installing():
+                if auto_tries(ver) >= AUTO_TRIES:
+                    phase = "failed"  # it did not take: «Обновить» by the director, as before
+                elif st["downloading"]:
+                    phase = "download"
+                elif not st["ready"] or not os.path.exists(st["ready"]):
+                    phase = "download"
+                    if now >= a["next_dl"]:
+                        a["next_dl"] = now + AUTO_DL_RETRY_S
+                        try:
+                            self.start_download()
+                            log.info("update %s: downloading by itself", ver)
+                        except (OSError, ValueError) as e:
+                            log.info("update %s: no download by itself (%s)", ver, e)
+                else:
+                    phase, left = self._auto_ready(now, conf)
+            elif st["installing"]:
+                phase = "installing"
+            if phase != "countdown":
+                a.update(until=0.0, now=False)
+            st["auto"] = {"on": conf["auto"], "idle_min": conf["idle_min"], "phase": phase, "left": left,
+                          "reason": a["reason"] if phase == "countdown" else "", "can": can_install()}
+            return st["auto"]
+
+    def _auto_ready(self, now, conf):
+        a = self._auto
+        idle = idle_seconds()
+        if a["until"]:
+            if a["now"]:  # «Обновить сейчас» of the warning
+                return self._auto_install(a["reason"])
+            if self.dirty():
+                log.info("update %s by itself: not now, a dialog is being filled", self.state.get("latest"))
+                return "wait", 0
+            # someone came back to the computer during the warning: not now (right after the start it goes on — the
+            # program has only just opened, nobody is in the middle of work; «Не сейчас» stops it then)
+            if a["reason"] == "idle" and (idle is None or idle < a["idle0"] + (now - a["began"]) - TICK_S - 3):
+                a["hold"] = now + conf["idle_min"] * 60
+                log.info("update %s by itself: not now, the computer is used", self.state.get("latest"))
+                return "wait", 0
+            if now >= a["until"]:
+                return self._auto_install(a["reason"])
+            return "countdown", max(1, int(a["until"] - now + 0.999))
+        if self.dirty():
+            return "wait", 0
+        reason = ""
+        if not a["start_done"]:
+            a["start_done"] = True
+            if now - self.started <= START_WINDOW_S:
+                reason = "start"
+        if not reason and now >= a["hold"] and idle is not None and idle >= conf["idle_min"] * 60:
+            reason = "idle"
+        if not reason:
+            return "wait", 0
+        a.update(until=now + COUNTDOWN_S, began=now, reason=reason, now=False, idle0=idle or 0.0)
+        log.info("update %s by itself: in %d s (%s)", self.state.get("latest"), COUNTDOWN_S,
+                 "the program has just opened" if reason == "start" else f"nobody at the computer for {int(idle // 60)} min")
+        return "countdown", max(1, int(COUNTDOWN_S))
+
+    def _auto_install(self, reason):
+        ver = self.state.get("latest")
+        self._auto.update(until=0.0, now=False)
+        _auto_tried(ver)
+        try:
+            self.install(_relaunch_args())
+        except (OSError, ValueError) as e:
+            self.state["error"] = str(e)
+            log.warning("update %s by itself (%s) did not start: %s", ver, reason, e)
+            return "wait", 0
+        log.info("update %s installs by itself (%s)", ver, reason)
+        return "installing", 0
+
 
 def _sha256(path) -> str:
     h = hashlib.sha256()
@@ -969,7 +1237,8 @@ UPDATER = Updater()
 
 
 class UpdateWorker(threading.Thread):
-    """Looks for a new version half a minute after start and then once a minute (quietly when offline)."""
+    """Looks for a new version half a minute after start and then once a minute (quietly when offline);
+    3.21: every few seconds in between it downloads and installs a new version by itself (Updater.auto_tick)."""
 
     def __init__(self):
         super().__init__(name="updates", daemon=True)
@@ -977,10 +1246,17 @@ class UpdateWorker(threading.Thread):
 
     def run(self):
         time.sleep(float(os.environ.get("DD_UPDATE_DELAY", FIRST_CHECK_S)))
+        next_check = 0.0
         while not self.stop_flag:
-            if source() and not UPDATER.state["downloading"] and not UPDATER.installing():
-                try:
-                    UPDATER.check()
-                except Exception:  # noqa: BLE001 — never let the worker die
-                    log.exception("update check")
-            time.sleep(float(os.environ.get("DD_UPDATE_EVERY", CHECK_EVERY_S)))
+            if time.time() >= next_check:
+                next_check = time.time() + float(os.environ.get("DD_UPDATE_EVERY", CHECK_EVERY_S))
+                if source() and not UPDATER.state["downloading"] and not UPDATER.installing():
+                    try:
+                        UPDATER.check()
+                    except Exception:  # noqa: BLE001 — never let the worker die
+                        log.exception("update check")
+            try:
+                UPDATER.auto_tick()
+            except Exception:  # noqa: BLE001
+                log.exception("update by itself")
+            time.sleep(min(TICK_S, max(0.05, next_check - time.time())))

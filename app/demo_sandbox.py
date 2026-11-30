@@ -38,7 +38,7 @@ log = logging.getLogger("demo")
 # replicated tables whose rows made in the demo stay: accounts and positions, document templates, the price list (the demo's own
 # services go by their source in DB.wipe), settings, the journal of actions
 KEEP = {"users", "staff_roles", "templates", "services", "audit", "stock_settings", "crm_settings", "plan_settings",
-        "staff_settings", "dp_settings"}
+        "staff_settings", "dp_settings", "update_settings"}
 # emptied by DB.wipe() on the way in and out anyway: the copy of Dentist Plus and what was already sent there
 WIPED = {"patients", "patient_edits", "local_visits", "records", "documents", "invoices", "payments", "notes"}
 SANDBOX = [t.name for t in replica.TABLES if t.name not in KEEP | WIPED]
