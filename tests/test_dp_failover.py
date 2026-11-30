@@ -28,7 +28,7 @@ sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
 import p2p_harness as H  # noqa: E402
 
 T = date.today()
-DP = {"auth": 0, "token": "", "patients": [], "steal": False, "pid": 900}
+DP = {"auth": 0, "token": "", "patients": [], "steal": False, "pid": 900, "deny": False}
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -70,8 +70,8 @@ class Fake(BaseHTTPRequestHandler):
         if DP["steal"] and p == "branches":  # another computer logs in with the same login right now
             DP["steal"] = False
             DP["token"] = "OTHER"
-        if self.headers.get("Authorization") != f"Bearer {DP['token']}":
-            return self.send(401, {"error": "Авторизация не успешна"})
+        if self.headers.get("Authorization") != f"Bearer {DP['token']}" or (DP["deny"] and p == "payments"):
+            return self.send(401, {"error": "Авторизация не успешна"})  # deny: a 401 about one list only, the token lives
         page = {"meta": {"current_page": 1, "last_page": 1, "per_page": int(q.get("per_page", 20)), "total": 1}}
         if p == "branches":
             return self.send(200, {**page, "data": [{"id": 1, "title": "Филиал №1"}]})
@@ -210,9 +210,18 @@ try:
     check("the sync log counts what waits", (last.get("pushed") or {}).get("held") == 1, last)
     st = M.run("r = dp_main.status(db)")
     check("the status names the computer it waits for", (st.get("handover") or {}).get("held") == 1, st)
+    DP["deny"] = True
+    n = DP["auth"]
+    rm = M.run(SYNC)
+    DP["deny"] = False
+    check("a 401 about one list with the token alive is no kick, and no new login", DP["auth"] == n + 1
+          and "приостановлен" not in (rm["err"] or "") and not M.run("r = dp_main.kick_note(db)"), (rm, DP["auth"]))
+    last = json.loads(M.one("SELECT counts FROM sync_log ORDER BY id DESC LIMIT 1")["counts"])
+    check("…the list that answered 401 is logged as its own error", "401" in str(last.get("payments_error")), last)
+    n_auth = DP["auth"]
     rf = F.run(SYNC)
     check("the other follower takes the data from the new main computer, no login",
-          rf["ok"] and not rf["err"] and DP["auth"] == n_auth + 1, (rf, DP["auth"]))
+          rf["ok"] and not rf["err"] and DP["auth"] == n_auth, (rf, DP["auth"]))
 
     # ------------------------------------------------------------ A comes back: no login before the clinic's rows, then a follower
     heal(B)

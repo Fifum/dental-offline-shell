@@ -138,15 +138,24 @@ class DentistPlusClient:
                     self.token = None
                     self.auth()
 
-    def _kick(self, gen):
-        """A 401 for the token of generation `gen`. Guarded and the token is ours, fresh and far from its end: another
-        login took it — raise KickedOut (and every later call of this client raises it at once, without the network)."""
+    def _kick(self, gen, path):
+        """A 401 for the token of generation `gen`. Guarded and the token is ours, fresh and far from its end: the same
+        token is tried on a plain list (branches). Dead there too — another login took it: raise KickedOut (and every
+        later call of this client raises it at once, without the network). Alive — the 401 is about this call only: an
+        AuthError (nothing was written), and no new login either (it would log the other computers out for nothing)."""
         if self.kicked:
             raise self.kicked
-        if (self.guard and gen == self.token_gen and self.token and time.time() - self.auth_at < KICK_S
+        if not (self.guard and gen == self.token_gen and self.token and time.time() - self.auth_at < KICK_S
                 and not self._stale()):
-            self.kicked = KickedOut()
-            raise self.kicked
+            return
+        try:
+            alive = self.s.get(f"{self.base}/branches", params={"page": 1, "per_page": 1}, timeout=self.timeout).status_code != 401
+        except requests.RequestException:
+            alive = False
+        if alive:
+            raise AuthError(f"HTTP 401 для {path}", 401)
+        self.kicked = KickedOut()
+        raise self.kicked
 
     def _reauth(self, gen):
         """401 for a request sent with token generation `gen`: log in again, unless another thread already did."""
@@ -174,7 +183,7 @@ class DentistPlusClient:
             if r.status_code == 401 and _retry:
                 # the token was dropped (another login with the same account, or the server's own limit):
                 # a fresh token, twice at most, the second time after a pause
-                self._kick(gen)
+                self._kick(gen, path)
                 if _retry < 2:
                     time.sleep(3)
                 self._reauth(gen)
@@ -215,7 +224,7 @@ class DentistPlusClient:
                 raise ApiError("Связь прервалась во время отправки — результат неизвестен, проверьте в Dentist Plus", None)
             if r.status_code == 401 and reauth:
                 reauth = False
-                self._kick(gen)
+                self._kick(gen, path)
                 self._reauth(gen)
                 continue
             if r.status_code == 429 and attempt < 3:

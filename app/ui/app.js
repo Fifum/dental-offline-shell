@@ -370,21 +370,27 @@ async function refreshStatus() {
     dot.classList.add("off"); title.textContent = "Офлайн"; sub.textContent = `${fresh}. Проверяем связь каждые 30 с.`;
     banner.hidden = false;
     banner.innerHTML = `<svg viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M3 3l18 18"/></svg>Нет интернета — показаны сохранённые данные, актуальные на <b>&nbsp;${esc(fmtDT(st.last_ok))}</b>. Как только связь появится, всё обновится само.`;
-  } else if (st.last_error) {
+  } else if (st.last_error || dpMainOff(st)) {
     // 3.20.2: «Ошибка обновления» was read as a failed update of the program; a computer that takes Dentist Plus from the
     // main one says that the main one is not in the network, and what to check
     const mainOff = st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false;
     // 3.20.3: the main computer works but this one does not see it over the clinic network (only through the cloud);
     // the main computer that Dentist Plus logged out right after its own login stops logging in
     const netOnly = mainOff && st.dp_main.note && st.dp_main.note.kind === "network", kicked = !!(st.dp_main && st.dp_main.kicked);
+    const msg = st.last_error || (mainOff && st.dp_main.note && st.dp_main.note.text) || `Основной компьютер «${mainOff ? st.dp_main.name : ""}» недоступен — данные Dentist Plus здесь не обновляются.`;
     dot.classList.add("err");
     title.textContent = netOnly ? "Основной компьютер не виден по сети" : mainOff ? "Основной компьютер не в сети"
       : kicked ? "Вход в Dentist Plus приостановлен" : "Ошибка обмена данными";
-    sub.textContent = mainOff ? `Данные Dentist Plus приходят через «${st.dp_main.name}»` : st.last_error;
+    sub.textContent = mainOff ? `Данные Dentist Plus приходят через «${st.dp_main.name}»` : msg;
     banner.hidden = false; banner.classList.add("err");
-    banner.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>${esc(st.last_error)}`
+    const html = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><span>${esc(msg)}`
       + (mainOff && !netOnly ? ` Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники».` : "")
-      + (st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "");
+      + (st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "") + "</span>"
+      + (mainOff ? dpClaimBanner(st.dp_main, netOnly) : "");
+    // the button is not redrawn under the mouse every few seconds; another branch's text replaces the nodes, then it is drawn anew
+    if (banner._dpHtml !== html || !banner._dpNode || !banner.contains(banner._dpNode)) {
+      banner.innerHTML = html; banner._dpHtml = html; banner._dpNode = banner.firstElementChild;
+    }
   } else { dot.classList.add("on"); title.textContent = "Онлайн";
     const dm = st.dp_main || {};  // 3.20.3: the role that moved by itself is said in the status for a while
     sub.textContent = `Обновлено ${ago(st.last_ok)}` + (dm.role === "follower" ? ` · через «${dm.name}»` : "")
@@ -1372,6 +1378,28 @@ async function loadSettings() {
 /* 3.7.2: only one computer of the clinic talks to Dentist Plus (one API login: a new login logs the other one out);
    3.20.3: it moves to another computer by itself when the main one is gone for long (dp_main.py «the role moves by itself») */
 const dpMin = n => `${n} ${plural(n, "минуту", "минуты", "минут")}`;
+/* 3.20.3: the main computer is out of reach — the banner at the top has «Сделать этот компьютер основным» (the same as the
+   button in Settings: the same question, the right «settings» and the director, as the server checks); others read the text */
+function dpMainOff(st) { return !!(st && st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false); }
+function dpMayClaim() { return !ME || (ME.role === "director" && can("settings")); }
+function dpClaimBanner(m, netOnly) {
+  const risk = netOnly ? ` Если сделать основным этот компьютер, он войдёт в Dentist Plus тем же логином, и второй вход выкинет «${esc(m.name)}» из Dentist Plus.` : "";
+  return dpMayClaim() ? `<span class="dp-claim">${risk} <button class="btn small" id="dpBannerClaim" type="button">Сделать этот компьютер основным</button></span>`
+    : `<span class="dp-claim">${risk} Сделать этот компьютер основным может директор.</span>`;
+}
+async function dpClaim(m) {
+  const net = m.note && m.note.kind === "network";
+  if (!(await ask("Перенести обмен с Dentist Plus на этот компьютер?", {ok: "Перенести", icon: net ? "warn" : "question",
+    text: (net ? `«${m.name}» работает — его видно через облако или другие компьютеры, но не по сети клиники. Второй вход тем же логином выкинет «${m.name}» из Dentist Plus: обмен оттуда остановится, данные Dentist Plus остальные будут получать отсюда. Лучше сначала наладить сеть.\n\n` : "")
+      + `Компьютер «${m.name}» перестанет подключаться к Dentist Plus, а этот начнёт и будет передавать данные остальным. Выбирайте компьютер, который включён весь рабочий день. На этом компьютере должны быть указаны логин и пароль API.`}))) return false;
+  try { await api.dp_main_claim(); toast("Обмен с Dentist Plus теперь ведёт этот компьютер"); }
+  catch (e) { toast(e.message || String(e), "bad"); return false; }
+  loadDpMain(); refreshStatus();
+  return true;
+}
+$("#banner").addEventListener("click", e => {
+  if (e.target.closest("#dpBannerClaim") && S.status && S.status.dp_main) dpClaim(S.status.dp_main);
+});
 async function loadDpMain() {
   const box = $("#dpMainBox"); if (!box) return;
   let m; try { m = await api.dp_main_status(); } catch (e) { box.innerHTML = ""; return; }
@@ -1388,18 +1416,14 @@ async function loadDpMain() {
     <div class="row"><button class="btn ghost" id="dpResume"${dir ? "" : " disabled"}>Войти в Dentist Plus сейчас</button></div>`;
   if (m.handover && m.handover.held) html += `<div class="warn-line" id="dpHeld">${m.handover.held} ${plural(m.handover.held, "новая запись или пациент ждёт", "новые записи или пациента ждут", "новых записей и пациентов ждут")} компьютер «${esc(m.handover.name)}»: обмен перешёл с него, когда он был недоступен, и он мог успеть отправить их в Dentist Plus сам. Отправка продолжится, как только «${esc(m.handover.name)}» снова будет в сети. Если он выключен надолго, проверьте эти записи в Dentist Plus и нажмите «Отправлять без ожидания».</div>
     <div class="row"><button class="btn ghost" id="dpRelease"${dir ? "" : " disabled"}>Отправлять без ожидания</button></div>`;
-  if (m.role === "follower") html += `<div class="row"><button class="btn ghost" id="dpMainClaim">Обмен с Dentist Plus ведёт этот компьютер</button></div>`;
+  if (m.role === "follower") html += dpMayClaim() ? `<div class="row"><button class="btn ghost" id="dpMainClaim">Обмен с Dentist Plus ведёт этот компьютер</button></div>`
+    : `<div class="hint">Перенести обмен на этот компьютер может директор.</div>`;
   html += `<label class="switch-row dp-fo"><input type="checkbox" id="dpFoOn"${fo.on ? " checked" : ""}${dir ? "" : " disabled"}><span class="sw"></span><span>Переносить обмен сам, если основной компьютер недоступен дольше
     <select class="input sm-sel" id="dpFoMin" title="Через сколько минут" style="width:auto;display:inline-block;margin-left:4px"${dir && fo.on ? "" : " disabled"}>${(fo.choices || [15, 30, 60, 120]).map(n => `<option value="${n}"${n === fo.minutes ? " selected" : ""}>${n} мин</option>`).join("")}</select></span></label>
     <div class="hint">Обмен возьмёт один компьютер клиники — первый по очереди из включённых, на которых указан логин API. Если основной компьютер виден только через облако или другие компьютеры, обмен не переносится: сначала нужно наладить сеть.</div>`;
   box.innerHTML = html;
   const b = $("#dpMainClaim");
-  if (b) b.onclick = async () => {
-    if (!(await ask("Перенести обмен с Dentist Plus на этот компьютер?", {ok: "Перенести",
-      text: `Компьютер «${m.name}» перестанет подключаться к Dentist Plus, а этот начнёт и будет передавать данные остальным. Выбирайте компьютер, который включён весь рабочий день. На этом компьютере должны быть указаны логин и пароль API.`}))) return;
-    try { await api.dp_main_claim(); toast("Обмен с Dentist Plus теперь ведёт этот компьютер"); } catch (e) { toast(e.message || String(e), "bad"); }
-    loadDpMain(); refreshStatus();
-  };
+  if (b) b.onclick = () => dpClaim(m);
   const saveFo = async () => {
     try { await api.dp_main_failover($("#dpFoOn").checked, +$("#dpFoMin").value); toast($("#dpFoOn").checked ? "Обмен с Dentist Plus будет переходить сам" : "Автоматический переход обмена выключен"); }
     catch (e) { toast(e.message || String(e), "bad"); }

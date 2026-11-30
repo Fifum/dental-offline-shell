@@ -140,7 +140,7 @@ rs = js[js.index("async function refreshStatus("):js.index("function ", js.index
 check("no «Ошибка обновления» for the data", 'textContent = "Ошибка обновления"' not in js)
 check("a follower whose main computer is offline says so",
       'const mainOff = st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false;' in rs
-      and 'title.textContent = mainOff ? "Основной компьютер не в сети" : "Ошибка обмена данными"' in rs
+      and ': mainOff ? "Основной компьютер не в сети"' in rs and '"Ошибка обмена данными"' in rs
       and "Данные Dentist Plus приходят через «${st.dp_main.name}»" in rs)
 check("…and what to check, without «данные на —» when nothing came yet",
       "Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники»." in rs

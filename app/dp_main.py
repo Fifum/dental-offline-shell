@@ -173,6 +173,11 @@ def status(db) -> dict:
     return out
 
 
+def main_visible(db) -> bool:
+    """The main computer answers over the clinic network right now (a follower takes its data at once then)."""
+    return _peer(info(db).get("node")) is not None
+
+
 def blocked_reason(db) -> str:
     """Why this computer must not call the Dentist Plus API now ("" when it may)."""
     if role(db) == "follower":

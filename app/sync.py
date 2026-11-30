@@ -103,14 +103,25 @@ class SyncWorker(threading.Thread):
                 log.exception("sync loop")
                 self._set(running=False, phase="", last_error=f"Ошибка синхронизации: {e}")
                 wait = 60
-            end = time.time() + wait
+            end, next_tick = time.time() + wait, time.time() + TICK_S
+            away = self.follower and not self._main_visible()  # the main computer out of reach: watch for it closely
             while not self.stop_flag:  # 3.20.3: a tick every minute — the role may move here before the next sync
                 left = end - time.time()
-                if left <= 0 or self.wake.wait(min(left, TICK_S)):
+                if left <= 0 or self.wake.wait(min(left, 5 if away else TICK_S)):
                     break
-                if self._tick():
-                    break
+                if away and self._main_visible():
+                    break  # the main computer is back: its data (and no warning at the top) right away, not in a minute
+                if time.time() >= next_tick:
+                    next_tick = time.time() + TICK_S
+                    if self._tick():
+                        break
             self.wake.clear()
+
+    def _main_visible(self) -> bool:
+        try:
+            return dp_main.main_visible(self.db)
+        except Exception:  # noqa: BLE001
+            return True
 
     def _tick(self) -> bool:
         try:
