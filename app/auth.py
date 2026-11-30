@@ -438,7 +438,7 @@ METHOD_PERMS = {
     "stock_cloud_pair": ("settings", "stock_view", "stock_edit", "stock_ops", "stock_approve", "equipment"),
     # 3.0: the clinic network (accepting a computer and merging laptops are checked for the director in Api)
     "dp_main_status": ANY_USER, "dp_main_claim": "settings",
-    "dp_main_failover": "settings", "dp_main_resume": "settings", "dp_main_release": "settings",  # 3.21
+    "dp_main_failover": "settings", "dp_main_resume": "settings", "dp_main_release": "settings",  # 3.20.3
     "p2p_status": "settings", "p2p_accept": "settings", "p2p_reject": "settings", "p2p_sync": ANY_USER,
     "p2p_join_other": "settings",
     "update_status": ANY_USER, "update_check": ANY_USER, "update_download": ANY_USER, "update_install": "settings",  # М20: and only in this computer's window

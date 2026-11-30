@@ -2445,14 +2445,14 @@ class Api:
         return dp_main.status(self._db)
 
     def dp_main_failover(self, on=None, minutes=None):
-        """3.21: the role moves by itself when the main computer is gone longer than `minutes` (a clinic setting)."""
+        """3.20.3: the role moves by itself when the main computer is gone longer than `minutes` (a clinic setting)."""
         self._director("Менять автоматический переход обмена с Dentist Plus")
         import dp_main
         dp_main.set_failover(self._db, on, minutes)
         return dp_main.status(self._db)
 
     def dp_main_resume(self):
-        """3.21: log in to Dentist Plus again before the pause after «тем же логином вошли с другого компьютера» ends."""
+        """3.20.3: log in to Dentist Plus again before the pause after «тем же логином вошли с другого компьютера» ends."""
         self._director("Возобновлять вход в Dentist Plus")
         import dp_main
         dp_main.resume(self._db)
@@ -2460,7 +2460,7 @@ class Api:
         return dp_main.status(self._db)
 
     def dp_main_release(self):
-        """3.21: send to Dentist Plus without waiting for the old main computer (the director checked Dentist Plus)."""
+        """3.20.3: send to Dentist Plus without waiting for the old main computer (the director checked Dentist Plus)."""
         self._director("Отправлять в Dentist Plus без ожидания прежнего основного компьютера")
         import dp_main
         dp_main.release(self._db)

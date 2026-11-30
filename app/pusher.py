@@ -129,7 +129,7 @@ class Pusher:
         """With the clinic network or the cloud, every computer sends to Dentist Plus only what was created on it —
         never twice (3.0: «created on it» = the node id in the row's first version). 3.7.2: in the clinic network
         only the computer that talks to Dentist Plus sends, and it sends everything (dp_main.py).
-        3.21: after the role moved from a computer that is out of reach, a new patient or visit made before it was last
+        3.20.3: after the role moved from a computer that is out of reach, a new patient or visit made before it was last
         heard of may be in Dentist Plus already (its marks have not come here) — it waits for that computer's rows."""
         import config
         import dp_main

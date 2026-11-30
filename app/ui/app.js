@@ -374,16 +374,21 @@ async function refreshStatus() {
     // 3.20.2: «Ошибка обновления» was read as a failed update of the program; a computer that takes Dentist Plus from the
     // main one says that the main one is not in the network, and what to check
     const mainOff = st.dp_main && st.dp_main.role === "follower" && st.dp_main.online === false;
-    dot.classList.add("err"); title.textContent = mainOff ? "Основной компьютер не в сети" : "Ошибка обмена данными";
+    // 3.20.3: the main computer works but this one does not see it over the clinic network (only through the cloud);
+    // the main computer that Dentist Plus logged out right after its own login stops logging in
+    const netOnly = mainOff && st.dp_main.note && st.dp_main.note.kind === "network", kicked = !!(st.dp_main && st.dp_main.kicked);
+    dot.classList.add("err");
+    title.textContent = netOnly ? "Основной компьютер не виден по сети" : mainOff ? "Основной компьютер не в сети"
+      : kicked ? "Вход в Dentist Plus приостановлен" : "Ошибка обмена данными";
     sub.textContent = mainOff ? `Данные Dentist Plus приходят через «${st.dp_main.name}»` : st.last_error;
     banner.hidden = false; banner.classList.add("err");
     banner.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>${esc(st.last_error)}`
-      + (mainOff ? ` Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники».` : "")
+      + (mainOff && !netOnly ? ` Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники».` : "")
       + (st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "");
   } else { dot.classList.add("on"); title.textContent = "Онлайн";
-    const dm = st.dp_main || {};  // 3.21: the role that moved by itself is said in the status for a while
+    const dm = st.dp_main || {};  // 3.20.3: the role that moved by itself is said in the status for a while
     sub.textContent = `Обновлено ${ago(st.last_ok)}` + (dm.role === "follower" ? ` · через «${dm.name}»` : "")
-      + (dm.auto ? (dm.role === "main" ? ` · обмен перешёл сюда сам: «${dm.auto.from_name}» был недоступен ${dpMin(dm.auto.minutes || 0)}` : " (перешёл сам)") : "")
+      + (dm.auto ? (dm.role === "main" ? ` · обмен перешёл сюда сам: «${dm.auto.from_name}» был недоступен ${dm.auto.away || dpMin(dm.auto.minutes || 0)}` : " (перешёл сам)") : "")
       + (dm.kicked ? " · вход в Dentist Plus приостановлен" : "")
       + (dm.handover && dm.handover.held && st.transfer_mode === "auto" ? ` · ${dm.handover.held} ждут «${dm.handover.name}»` : ""); }
   $("#syncBtn").disabled = !!st.running;
@@ -1365,7 +1370,7 @@ async function loadSettings() {
   }).catch(() => {});
 }
 /* 3.7.2: only one computer of the clinic talks to Dentist Plus (one API login: a new login logs the other one out);
-   3.21: it moves to another computer by itself when the main one is gone for long (dp_main.py «the role moves by itself») */
+   3.20.3: it moves to another computer by itself when the main one is gone for long (dp_main.py «the role moves by itself») */
 const dpMin = n => `${n} ${plural(n, "минуту", "минуты", "минут")}`;
 async function loadDpMain() {
   const box = $("#dpMainBox"); if (!box) return;
@@ -1377,15 +1382,15 @@ async function loadDpMain() {
   if (m.role === "main") html = `<div class="ok-line">С Dentist Plus обменивается <b>этот компьютер</b>. Остальные компьютеры клиники получают данные Dentist Plus от него по сети клиники и сами к API не подключаются.</div>`;
   else if (m.role === "follower") html = `<div class="warn-line">С Dentist Plus обменивается компьютер <b>«${esc(m.name)}»</b>${m.online === false ? " — сейчас он не в сети клиники, поэтому данные Dentist Plus здесь не обновляются" : ""}. Этот компьютер получает данные от него и сам к API не подключается: у клиники один логин API, и второй вход отключил бы первый компьютер.</div>`;
   else html = `<div class="hint">Обмениваться с Dentist Plus будет первый компьютер сети клиники, на котором указан логин API.</div>`;
-  if (m.auto) html += `<div class="hint dp-auto">${m.role === "main" ? "Обмен перешёл на этот компьютер сам" : `Обмен перешёл на «${esc(m.name)}» сам`} ${esc(fmtDT(m.auto.at))}: «${esc(m.auto.from_name)}» был недоступен ${dpMin(m.auto.minutes || 0)}.</div>`;
+  if (m.auto) html += `<div class="hint dp-auto">${m.role === "main" ? "Обмен перешёл на этот компьютер сам" : `Обмен перешёл на «${esc(m.name)}» сам`} ${esc(fmtDT(m.auto.at))}: «${esc(m.auto.from_name)}» был недоступен ${esc(m.auto.away || dpMin(m.auto.minutes || 0))}.</div>`;
   if (m.note && m.note.text) html += `<div class="warn-line${m.note.kind === "network" ? " bad" : ""}" id="dpMainNote">${esc(m.note.text)}</div>`;
   if (m.kicked) html += `<div class="warn-line bad" id="dpKicked">${esc(m.kicked.text)}</div>
     <div class="row"><button class="btn ghost" id="dpResume"${dir ? "" : " disabled"}>Войти в Dentist Plus сейчас</button></div>`;
   if (m.handover && m.handover.held) html += `<div class="warn-line" id="dpHeld">${m.handover.held} ${plural(m.handover.held, "новая запись или пациент ждёт", "новые записи или пациента ждут", "новых записей и пациентов ждут")} компьютер «${esc(m.handover.name)}»: обмен перешёл с него, когда он был недоступен, и он мог успеть отправить их в Dentist Plus сам. Отправка продолжится, как только «${esc(m.handover.name)}» снова будет в сети. Если он выключен надолго, проверьте эти записи в Dentist Plus и нажмите «Отправлять без ожидания».</div>
     <div class="row"><button class="btn ghost" id="dpRelease"${dir ? "" : " disabled"}>Отправлять без ожидания</button></div>`;
   if (m.role === "follower") html += `<div class="row"><button class="btn ghost" id="dpMainClaim">Обмен с Dentist Plus ведёт этот компьютер</button></div>`;
-  html += `<div class="row dp-fo"><label class="switch-row"><input type="checkbox" id="dpFoOn"${fo.on ? " checked" : ""}${dir ? "" : " disabled"}><span class="sw"></span>Переносить обмен сам, если основной компьютер недоступен дольше</label>
-    <select class="input sm-sel" id="dpFoMin" title="Через сколько минут"${dir && fo.on ? "" : " disabled"}>${(fo.choices || [15, 30, 60, 120]).map(n => `<option value="${n}"${n === fo.minutes ? " selected" : ""}>${n} мин</option>`).join("")}</select></div>
+  html += `<label class="switch-row dp-fo"><input type="checkbox" id="dpFoOn"${fo.on ? " checked" : ""}${dir ? "" : " disabled"}><span class="sw"></span><span>Переносить обмен сам, если основной компьютер недоступен дольше
+    <select class="input sm-sel" id="dpFoMin" title="Через сколько минут" style="width:auto;display:inline-block;margin-left:4px"${dir && fo.on ? "" : " disabled"}>${(fo.choices || [15, 30, 60, 120]).map(n => `<option value="${n}"${n === fo.minutes ? " selected" : ""}>${n} мин</option>`).join("")}</select></span></label>
     <div class="hint">Обмен возьмёт один компьютер клиники — первый по очереди из включённых, на которых указан логин API. Если основной компьютер виден только через облако или другие компьютеры, обмен не переносится: сначала нужно наладить сеть.</div>`;
   box.innerHTML = html;
   const b = $("#dpMainClaim");

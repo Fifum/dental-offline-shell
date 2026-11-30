@@ -391,6 +391,8 @@ try:
     ph = w.status()["phase"]
     check("В17: main computer off — the follower says so and what the director can do",
           "недоступен" in ph and "директор" in ph and "Обмен с Dentist Plus ведёт этот компьютер" in ph, ph)
+    check("3.20.3: a main computer that leaves no mark (an older version) never loses the role by itself",
+          "старая версия" in ph and dp_main._NOTE["kind"] == "old", ph)
     import p2p  # noqa: E402
     d.conn.executescript(p2p.SCHEMA)
     dp_main.claim(d)

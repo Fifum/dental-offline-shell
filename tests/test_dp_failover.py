@@ -1,4 +1,4 @@
-"""3.21: the exchange with Dentist Plus moves to another computer of the clinic by itself when the main one is gone.
+"""3.20.3: the exchange with Dentist Plus moves to another computer of the clinic by itself when the main one is gone.
 
 Three real computers in miniature (separate processes, tests/p2p_node.py) and a fake Dentist Plus that counts every
 login and every new patient. Minutes are made half a second long (dp_main.MIN_S) and the clinic's threshold is
