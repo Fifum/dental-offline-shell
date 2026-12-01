@@ -63,6 +63,10 @@ PERMS = [
     ("stock_approve", "Склад: согласование списаний и заявок, списание без согласования"),
     # 3.15: the purchases of equipment are agreed and its moves approved by the director and the founder
     ("equipment_approve", "Оборудование: согласование закупок и утверждение перемещений"),
+    # 3.22: «Передача денежных средств» — by an act, confirmed by the recipient under their own account
+    ("cash_transfer", "Касса: передача денег из кассы по акту (директору, инкассатору, сотруднику)"),
+    ("cash_receive", "Касса: получение переданных денег — подтверждение под своей учётной записью"),
+    ("cash_control", "Касса: контроль передач денег — все передачи, отчёт по получателям, журнал"),
 ]
 PERM_KEYS = [k for k, _ in PERMS]
 PERM_KEYS_2_13 = PERM_KEYS[:PERM_KEYS.index("expenses_day")]   # what a permission list saved before 2.14 knew about
@@ -70,7 +74,7 @@ PERM_KEYS_2_13 = PERM_KEYS[:PERM_KEYS.index("expenses_day")]   # what a permissi
 PERM_GROUPS = [
     ("Расписание и пациенты", ["schedule_view", "schedule_edit", "patients_view", "patients_edit", "transfer"]),
     ("Медкарта и документы", ["medcard_view", "medcard_edit", "docs", "lab", "sterilization"]),
-    ("Деньги", ["billing", "payments", "cash_report", "fiscal", "expenses_day"]),
+    ("Деньги", ["billing", "payments", "cash_report", "fiscal", "expenses_day", "cash_transfer", "cash_receive", "cash_control"]),
     ("Управление", ["reports", "accounting", "marketing", "shifts_edit", "export"]),
     ("Склад", ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "equipment_approve"]),
     ("Настройки", ["refs", "settings", "staff"]),
@@ -81,7 +85,8 @@ ROLES = {
     "admin": {"title": "Администратор", "perms": [
         "schedule_view", "schedule_edit", "patients_view", "patients_edit", "medcard_view", "docs",
         "billing", "payments", "cash_report", "fiscal", "transfer", "refs", "stock_view", "stock_edit",
-        "marketing", "shifts_edit", "sterilization", "lab", "expenses_day", "export", "stock_approve"]},
+        "marketing", "shifts_edit", "sterilization", "lab", "expenses_day", "export", "stock_approve",
+        "cash_transfer", "cash_receive"]},  # 3.22: hands money over by an act; takes the drawer from another administrator
     "doctor": {"title": "Врач", "perms": [
         "schedule_view", "patients_view", "patients_edit", "medcard_view", "medcard_edit", "docs", "billing", "stock_view",
         "sterilization", "lab", "export"]},
@@ -140,6 +145,8 @@ def roles(db=None) -> dict:
         perms = _merge(_loads(r["perms"], []), known, default)
         if "equipment_approve" not in known and "accounting" in perms and "equipment_approve" not in perms:
             perms = _merge(perms + ["equipment_approve"], PERM_KEYS, [])  # 3.15: the founder's own position agrees purchases
+        if "cash_control" not in known and "accounting" in perms:
+            perms = _merge(perms + ["cash_receive", "cash_control"], PERM_KEYS, [])  # 3.22: and sees the transfers of cash
         out[key] = {"title": title, "base": base, "perms": perms,
                     "builtin": key in ROLES, "edited": True, "sort": (r["sort"] or 0) + (0 if key in ROLES else 100)}
     if own_nurse and "nurse" in out and not out["nurse"]["edited"] and not _anyone_is(db, "nurse"):
@@ -444,6 +451,14 @@ METHOD_PERMS = {
     "p2p_join_other": "settings",
     "update_status": ANY_USER, "update_check": ANY_USER, "update_download": ANY_USER, "update_install": "settings",  # М20: and only in this computer's window
     "update_auto": ANY_USER, "update_auto_save": "settings",  # 3.21: the warning of an update by itself (this window only); the setting
+    # 3.22: «Передача денежных средств» (who of the parties may do what is checked again in Api / cash_transfer.py)
+    "cash_transfer_form": "cash_transfer", "cash_transfer_make": "cash_transfer",
+    "cash_transfers": ("cash_transfer", "cash_receive", "cash_control"), "cash_transfer_info": ("cash_transfer", "cash_receive", "cash_control"),
+    "cash_transfer_confirm": ("cash_receive", "cash_control"), "cash_transfer_reject": ("cash_receive", "cash_control"),
+    "cash_transfer_return": ("cash_transfer", "cash_control"), "cash_transfer_printed": ("cash_transfer", "cash_receive", "cash_control"),
+    "cash_transfer_file_add": ("cash_transfer", "cash_receive", "cash_control"),
+    "cash_transfer_file_open": ("cash_transfer", "cash_receive", "cash_control"),
+    "cash_transfer_report": ("cash_control", "cash_receive", "cash_transfer"), "cash_transfer_journal": ("cash_control", "cash_receive", "cash_transfer"),
     "import_preview": "settings", "import_run": "settings", "import_dp_all": "settings",
 }
 

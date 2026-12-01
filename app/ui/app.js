@@ -309,7 +309,8 @@ function stClass(s) {
 const S = {view: "schedule", day: iso(new Date()), branch: "", mode: "grid", settings: {day_start: 8, day_end: 21}, status: {}, lastLoaded: null, prevView: "patients"};
 
 /* ---------------------------------------------------------------- views */
-const VIEW_PERM = {schedule: "schedule_view", patients: "patients_view", patient: "patients_view", cash: ["cash_report", "expenses_day"],
+const VIEW_PERM = {schedule: "schedule_view", patients: "patients_view", patient: "patients_view",
+  cash: ["cash_report", "expenses_day", "cash_transfer", "cash_receive", "cash_control"],  // 3.22: a recipient confirms in «Касса»
   journal: ["transfer", "reports", "medcard_edit"], refs: "refs", settings: "settings", staff: "staff", stock: ["stock_view", "stock_edit", "stock_ops"],
   equipment: ["equipment", "stock_view", "sterilization"], inventory: ["stock_edit", "equipment"],  // 3.14: three sections
   reports: "reports", accounting: "accounting", marketing: "marketing", shifts: ["schedule_view", "shifts_edit", "staff"],
@@ -407,6 +408,7 @@ async function refreshStatus() {
   if (typeof crmStatus === "function") crmStatus(st);
   if (typeof stockAutoStatus === "function") stockAutoStatus(st);  // 3.5: visits waiting for the write-off
   if (typeof planCallsStatus === "function") planCallsStatus(st);  // 3.6: abandoned plans to call about
+  if (typeof ctStatus === "function") ctStatus(st);  // 3.22: «Передача наличных» to this employee, the badge of «Касса»
   if (st.me_perms && ME && st.me_perms.join() !== ME.perms.join()) {  // 2.14: the director changed this person's position
     ME.perms = st.me_perms; applyPerms();
     toast("Директор изменил ваши права — меню обновлено");

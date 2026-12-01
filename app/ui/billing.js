@@ -209,9 +209,10 @@ async function loadCash() {
   $("#cashDay").value = day;
   // 2.14: without «Касса: отчёт за день» the screen is only the expenses of today (an administrator's clean list)
   $("#cashDay").hidden = $("#cashPrint").hidden = !can("cash_report");
-  if (!can("cash_report")) {
-    $("#cashBody").innerHTML = `<div id="dxHost"></div>`;
-    if (typeof dayExpensesPanel === "function") dayExpensesPanel($("#dxHost"));
+  if (!can("cash_report")) {  // 3.22: and the transfers of cash made by this employee or to them (a manager confirms here)
+    $("#cashBody").innerHTML = `<div id="ctHost"></div><div id="dxHost"></div>`;
+    if (typeof ctPanel === "function") ctPanel($("#ctHost"));
+    if (typeof dayExpensesPanel === "function" && can("expenses_day")) dayExpensesPanel($("#dxHost"));
     return;
   }
   const c = await api.cash_day(day);
@@ -224,6 +225,7 @@ async function loadCash() {
       ${c.refunds ? `<div class="stat warn"><span>Возвраты</span><b>${money(c.refunds)}</b></div>` : ""}
     </div>
     <div id="cashShift"></div>
+    <div id="ctHost"></div>
     ${day === iso(new Date()) ? `<div id="dxHost"></div>` : ""}
     <div class="cash-loyal">${can("payments") ? `<button class="btn ghost small" id="cashCert">Продать сертификат</button>` : ""}<button class="btn ghost small" id="cashCerts">Сертификаты</button><button class="btn ghost small" id="cashMs">Абонементы</button>${c.cert_sales && c.cert_sales.length ? `<span class="muted">За день: ${c.cert_sales.map(x => `${esc(x.code)} — ${money(x.amount)} (${esc(x.method)})`).join("; ")}</span>` : ""}</div>
     <div id="fiscalPanel"></div>
@@ -241,6 +243,7 @@ async function loadCash() {
     </div>`;
   renderFiscal(day);
   if (typeof finCashPanel === "function") finCashPanel(c);
+  if (typeof ctPanel === "function") ctPanel($("#ctHost"));  // 3.22: «Передачи денег»
   if (typeof dayExpensesPanel === "function" && $("#dxHost")) dayExpensesPanel($("#dxHost"));
   const ms = $("#cashMs"); if (ms && typeof openMembershipTypes === "function") ms.onclick = openMembershipTypes;
   const cs = $("#cashCert"); if (cs && typeof sellCertificate === "function") cs.onclick = () => sellCertificate(loadCash);

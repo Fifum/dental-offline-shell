@@ -45,6 +45,7 @@ MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif"
 MAX_BYTES = 15 * 1024 * 1024
 THUMB = 320
 STOCK_OWNER = "_stock"      # 3.10: the «patient» of the stock photos
+CASH_OWNER = "_cash"        # 3.22: the «patient» of the signed acts of transfers of cash and the collectors' receipts
 PHOTO_SIDE = 1200           # the longer side of a stored stock photo, px
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff"}
 INBOX_DAYS = 3
@@ -216,7 +217,7 @@ class Files:
         return self.get_row(fid)
 
     # ------------------------------------------- 3.10: photos of the stock --
-    def add_stock_photo(self, name, data: bytes, who="") -> dict:
+    def add_stock_photo(self, name, data: bytes, who="", owner=STOCK_OWNER) -> dict:
         """A photo of a material or of equipment: checked, turned upright, made smaller and stored as a JPEG."""
         if not data:
             raise ValueError("Пустой файл")
@@ -244,41 +245,42 @@ class Files:
         img.save(out, "JPEG", quality=85, optimize=True)
         jpg = out.getvalue()
         sha = hashlib.sha256(jpg).hexdigest()
-        dup = self.db.one("SELECT id FROM patient_files WHERE patient_id=? AND sha256=? AND deleted=0", (STOCK_OWNER, sha))
+        dup = self.db.one("SELECT id FROM patient_files WHERE patient_id=? AND sha256=? AND deleted=0", (owner, sha))
         if dup:
             return self.get_row(dup["id"])
         fid = "F-" + uuid.uuid4().hex[:12]
-        path = _pdir(STOCK_OWNER) / (fid + ".jpg")
+        path = _pdir(owner) / (fid + ".jpg")
         path.write_bytes(jpg)
         info = make_previews(path, ".jpg")
         with self.db.tx() as c:
             c.execute("""INSERT INTO patient_files(id, patient_id, kind, title, tooth, taken_at, note, orig_name, ext, mime, size,
                          sha256, width, height, meta, created_at, created_by, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                      (fid, STOCK_OWNER, "photo", Path(str(name or "фото")).stem[:200], "", None, "", str(name or "")[:200], ".jpg",
+                      (fid, owner, "photo", Path(str(name or "фото")).stem[:200], "", None, "", str(name or "")[:200], ".jpg",
                        "image/jpeg", len(jpg), sha, info["width"], info["height"], "{}", _now(), who or "", _now()))
         return self.get_row(fid)
 
-    def add_stock_file(self, name, data: bytes, who="") -> dict:
-        """3.13: a document of an equipment card — a photo or a scan is made smaller like a stock photo, a PDF is kept as it is."""
+    def add_stock_file(self, name, data: bytes, who="", owner=STOCK_OWNER) -> dict:
+        """3.13: a document of an equipment card — a photo or a scan is made smaller like a stock photo, a PDF is kept as it is.
+        3.22: `owner` CASH_OWNER — a signed act of a transfer of cash."""
         if not data:
             raise ValueError("Пустой файл")
         if len(data) > MAX_BYTES:
             raise ValueError(f"Файл больше {MAX_BYTES // 1024 // 1024} МБ — сохраните документ поменьше")
         ext = _ext(name, data)
         if ext in PHOTO_EXT:
-            return self.add_stock_photo(name, data, who)
+            return self.add_stock_photo(name, data, who, owner)
         if ext != ".pdf" or not data.startswith(b"%PDF"):
             raise ValueError("Можно добавить PDF или фото документа (JPEG, PNG)")
         sha = hashlib.sha256(data).hexdigest()
-        dup = self.db.one("SELECT id FROM patient_files WHERE patient_id=? AND sha256=? AND deleted=0", (STOCK_OWNER, sha))
+        dup = self.db.one("SELECT id FROM patient_files WHERE patient_id=? AND sha256=? AND deleted=0", (owner, sha))
         if dup:
             return self.get_row(dup["id"])
         fid = "F-" + uuid.uuid4().hex[:12]
-        (_pdir(STOCK_OWNER) / (fid + ".pdf")).write_bytes(data)
+        (_pdir(owner) / (fid + ".pdf")).write_bytes(data)
         with self.db.tx() as c:
             c.execute("""INSERT INTO patient_files(id, patient_id, kind, title, tooth, taken_at, note, orig_name, ext, mime, size,
                          sha256, width, height, meta, created_at, created_by, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                      (fid, STOCK_OWNER, "doc", Path(str(name or "документ")).stem[:200], "", None, "", str(name or "")[:200], ".pdf",
+                      (fid, owner, "doc", Path(str(name or "документ")).stem[:200], "", None, "", str(name or "")[:200], ".pdf",
                        "application/pdf", len(data), sha, None, None, "{}", _now(), who or "", _now()))
         return self.get_row(fid)
 
@@ -291,10 +293,10 @@ class Files:
                                           (STOCK_OWNER, *ids))}
         return self.thumbs([i for i in ids if i in own])
 
-    def stock_photo(self, fid) -> dict:
+    def stock_photo(self, fid, owner=STOCK_OWNER) -> dict:
         r = self.db.one("SELECT patient_id FROM patient_files WHERE id=? AND deleted=0", (str(fid or ""),))
-        if not r or r["patient_id"] != STOCK_OWNER:
-            raise ValueError("Фото не найдено")
+        if not r or r["patient_id"] != owner:
+            raise ValueError("Фото не найдено" if owner == STOCK_OWNER else "Документ не найден")
         return self.content(fid, "view")
 
     def get_row(self, fid) -> dict:

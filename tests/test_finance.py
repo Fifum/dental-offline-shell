@@ -257,11 +257,13 @@ a.refund({"patient_id": P9, "amount": 500, "method": "Наличные", "reason
 a.cert_sell({"amount": 3000, "method": "Наличные"})
 cur = a.cash_shift()["shift"]
 check("expected cash", cur["expected_cash"] == 1000 + 2000 - 500 + 3000 and cur["refunds_cash"] == 500 and cur["card"] == 700, cur)
-refuses("take out more than in the drawer", lambda: a.cash_move({"kind": "out", "amount": 99999, "reason": "Инкассация"}), "по расчёту")
+refuses("take out more than in the drawer", lambda: a.cash_move({"kind": "out", "amount": 99999, "reason": "Размен"}), "по расчёту")
+# 3.22: money a person takes away (a collector, the director) leaves only by «Передать деньги» — an act and the recipient's confirmation
+refuses("a collection is a transfer by an act now", lambda: a.cash_move({"kind": "out", "amount": 100, "reason": "Инкассация"}), "Передать деньги")
 refuses("move needs a reason", lambda: a.cash_move({"kind": "out", "amount": 100, "reason": ""}), "зачем")
 e0 = d.one("SELECT COUNT(*) AS n FROM expenses")["n"]
 a.cash_move({"kind": "out", "amount": 300, "reason": "Расход из кассы", "comment": "вода", "expense": True, "category": "Прочее"})
-a.cash_move({"kind": "out", "amount": 1200, "reason": "Инкассация"})
+a.cash_move({"kind": "out", "amount": 1200, "reason": "Размен"})
 a.cash_move({"kind": "in", "amount": 200, "reason": "Размен"})
 cur = a.cash_shift()["shift"]
 check("moves counted", cur["expected_cash"] == 5500 - 300 - 1200 + 200 and len(cur["moves"]) == 3)

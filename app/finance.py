@@ -54,7 +54,10 @@ INSURANCE = "Страховая"
 MONEY = ("Наличные", "Карта", "СБП", "Перевод")
 CASH, CARD, SBP = "Наличные", "Карта", "СБП"
 MOVE_IN = ["Размен", "Внесение"]
-MOVE_OUT = ["Инкассация", "Расход из кассы", "Размен", "Выдача"]
+# 3.22: money that a person takes away (the collector, the director, an employee) leaves only by «Передать деньги» — with an act and
+# the recipient's confirmation (cash_transfer.py); a plain withdrawal is a change of notes or an expense of the clinic
+MOVE_OUT = ["Расход из кассы", "Размен"]
+BY_TRANSFER = ("инкассац", "выдач", "передач", "директор", "сейф")
 REG_STATUS = {"draft": "Сформирован", "sent": "Отправлен", "paid": "Оплачен"}
 DOC_KINDS = {"policy": "Полис ДМС", "letter": "Гарантийное письмо"}
 INV = "COALESCE(i.kind,'invoice')='invoice'"
@@ -616,15 +619,18 @@ class Finance:
         moves = self.db.q("SELECT * FROM cash_moves WHERE shift_id=? ORDER BY at", (sh["id"],))
         m_in = round(sum(m["amount"] for m in moves if m["kind"] == "in"), 2)
         m_out = round(sum(m["amount"] for m in moves if m["kind"] == "out"), 2)
+        import cash_transfer  # noqa: PLC0415 — 3.22: the money handed over from this shift's drawer and returned into it
+        tr = cash_transfer.shift_effect(self.db, sh["id"])
         cash = pays(CASH)
         cert_cash = certs(CASH)
-        expected = round((sh["open_cash"] or 0) + cash + cert_cash + m_in - m_out, 2)
+        expected = round((sh["open_cash"] or 0) + cash + cert_cash + m_in - m_out - tr["out"] + tr["back"], 2)
         card = round(pays(CARD) + certs(CARD), 2)
         sbp = round(pays(SBP) + certs(SBP), 2)
         n = self.db.one(f"SELECT COUNT(*) AS n FROM payments WHERE created_at>=? AND created_at{le}? AND amount>0 AND COALESCE(kind,'')=''",
                         (a, b))["n"]
         return {"cash_in": round(cash - refunds, 2), "refunds_cash": round(-refunds, 2), "cert_cash": cert_cash, "moves_in": m_in,
-                "moves_out": m_out, "expected_cash": expected, "card": card, "sbp": sbp, "moves": moves, "payments": n}
+                "moves_out": m_out, "transfers_out": tr["out"], "transfers_back": tr["back"], "expected_cash": expected, "card": card,
+                "sbp": sbp, "moves": sorted(moves + tr["rows"], key=lambda m: m["at"] or ""), "payments": n}
 
     def _has(self, table):
         return bool(self.db.one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?", (table,)))
@@ -680,7 +686,11 @@ class Finance:
                             "Закройте лишние: пересчитайте наличные по каждой.") if extra else "",
                 "last_left": round(last["counted_cash"] or 0, 2) if last else 0.0,
                 "last_closed": last["closed_at"] if last else None, "last_warning": self.shift(last["id"])["late_warning"] if last else "",
-                "in_reasons": MOVE_IN, "out_reasons": MOVE_OUT}
+                "in_reasons": MOVE_IN, "out_reasons": MOVE_OUT, "in_transit": self._in_transit()}
+
+    def _in_transit(self):
+        import cash_transfer  # noqa: PLC0415 — 3.22: handed over, not confirmed yet: neither in the drawer nor with the recipient
+        return cash_transfer.in_transit(self.db)
 
     def shift_open(self, f, who="") -> dict:
         f = f or {}
@@ -710,6 +720,9 @@ class Finance:
         reason = " ".join(str(f.get("reason") or "").split())[:80]
         if not reason:
             raise ValueError("Укажите, зачем")
+        if kind == "out" and expense_id is None and any(w in reason.lower() for w in BY_TRANSFER):
+            raise ValueError("Деньги, которые получает человек (директор, инкассатор, другой сотрудник), передаются кнопкой "
+                             "«Передать деньги»: программа напечатает акт, а получатель подтвердит получение")
         if kind == "out" and amount > cur["expected_cash"] + 0.009:
             raise ValueError(f"В кассе по расчёту {_rub(cur['expected_cash'])} — столько изъять нельзя")
         with self.db.tx() as c:

@@ -94,6 +94,8 @@ class Api:
         self._loyal = Loyalty(db)
         from finance import Finance
         self._fin = Finance(db, self._local, self._loyal)
+        from cash_transfer import CashTransfers  # 3.22: «Передача денежных средств»
+        self._ct = CashTransfers(db, self._fin)
         from consents import Consents
         self._consents = Consents(db)
         from daily import Daily
@@ -2026,6 +2028,106 @@ class Api:
                                            ORDER BY pay.created_at""", (sh["opened_at"], b))
         return sh
 
+    # ------------------------------------------------ 3.22: «Передача денежных средств» --
+    def _ct_me(self):
+        """(the employee, their login, whether they see every transfer). The program itself (a clinic without logins) sees all
+        but cannot hand money over or confirm: the recipient confirms under their own account."""
+        perms, u = self._my_perms()
+        return u, (u or {}).get("login") or "", "cash_control" in perms
+
+    @staticmethod
+    def _ct_line(t):
+        import cash_transfer
+        return (f"№ {t['number']}: {cash_transfer._rub(t['amount'])} — {t['created_by'] or '—'} → {t['to_name'] or '—'} "
+                f"({(t.get('kind_title') or '').lower()}), {(t.get('dest_title') or '').lower()}")
+
+    def _ct_view(self, t):
+        u, login, control = self._ct_me()
+        t["can"] = self._ct.can(t, login, control) if u else {"view": True, "confirm": False, "reject": False, "return": False,
+                                                                 "attach": False, "print": True}
+        if not t["can"]["view"]:
+            raise ValueError("Это передача другого сотрудника")
+        return t
+
+    def cash_transfer_form(self):
+        """The form «Передать деньги»: the drawer by the count of the open shift, who may receive, where the money goes."""
+        _, login, _ = self._ct_me()
+        return self._ct.form(login)
+
+    def cash_transfer_make(self, f):
+        """The administrator hands cash over; the window prints the act in two copies at once (cash_transfer_printed)."""
+        f = f or {}
+        u, _, _ = self._ct_me()
+
+        def run():
+            t = self._ct.make(f, u)
+            self._journal("Передача денег из кассы", self._ct_line(t))
+            return self._ct_view(t)
+        return self._once(f.get("request_id"), "cash_transfer_make", run)
+
+    def cash_transfers(self, f=None):
+        f = f if isinstance(f, dict) else {}
+        u, login, control = self._ct_me()
+        control = control or u is None
+        return {"items": self._ct.items(login, control, f.get("from"), f.get("to"), bool(f.get("open_only"))),
+                "in_transit": self._fin._in_transit(), "control": control, "login": login}
+
+    def cash_transfer_info(self, tid):
+        return self._ct_view(self._ct.get(tid))
+
+    def cash_transfer_confirm(self, tid, note=""):
+        """«Пересчитал и подтвердил получение» — only the recipient, under their own account (a collector's: the director)."""
+        u, _, control = self._ct_me()
+        t = self._ct.confirm(tid, u, control, note)
+        self._journal("Получение денег подтверждено", self._ct_line(t))
+        return self._ct_view(t)
+
+    def cash_transfer_reject(self, tid, reason=""):
+        u, _, control = self._ct_me()
+        t = self._ct.reject(tid, u, control, reason)
+        self._journal("Получатель не подтвердил передачу денег", self._ct_line(t) + f"; причина: {t['reject_reason']}")
+        return self._ct_view(t)
+
+    def cash_transfer_return(self, tid, reason=""):
+        u, _, control = self._ct_me()
+        t = self._ct.give_back(tid, u, control, reason)
+        self._journal("Переданные деньги возвращены в кассу", self._ct_line(t) + f"; {t['return_reason']}")
+        return self._ct_view(t)
+
+    def cash_transfer_printed(self, tid, copies=2):
+        u, _, control = self._ct_me()
+        t = self._ct.printed(tid, u, control, copies)
+        self._journal("Акт приёма-передачи денег напечатан", f"№ {t['number']}" + (" (повторно)" if t["printed"] > 1 else ""))
+        return self._ct_view(t)
+
+    def cash_transfer_file_add(self, tid, name, data_b64, title=""):
+        """The signed act or the collector's receipt (PDF or a photo) — attached at any time, never removed."""
+        import files
+        u, login, control = self._ct_me()
+        t = self._ct.get(tid)
+        if not self._ct.can(t, login, control)["attach"]:
+            raise ValueError("Это передача другого сотрудника")
+        fr = self._files.add_stock_file(name, files.b64_bytes(data_b64), self._who(), files.CASH_OWNER)
+        t = self._ct.file_add(tid, u, control, fr["id"], title or fr.get("title") or name)
+        self._journal("Документ к передаче денег", f"№ {t['number']}: {title or name}")
+        return self._ct_view(t)
+
+    def cash_transfer_file_open(self, tid, file_id):
+        import files
+        _, login, control = self._ct_me()
+        f = self._ct.file_of(tid, file_id, login, control)
+        return {**self._files.stock_photo(f["file_id"], files.CASH_OWNER), "title": f["title"]}
+
+    def cash_transfer_report(self, date_from=None, date_to=None):
+        """Per recipient for any period (the director: everyone; anyone else: their own transfers)."""
+        u, login, control = self._ct_me()
+        return self._ct.report(date_from, date_to, login, control or u is None)
+
+    def cash_transfer_journal(self, date_from=None, date_to=None):
+        """«Журнал финансового контроля»: every step of every transfer (the director: all; anyone else: their own)."""
+        u, login, control = self._ct_me()
+        return self._ct.journal(date_from, date_to, login, control or u is None)
+
     def insurers(self, all_=False):
         return self._fin.insurers(bool(all_))
 
@@ -2374,6 +2476,15 @@ class Api:
                 st["stock_visits"] = self._sauto.draft_count()
         except Exception:  # noqa: BLE001
             log.exception("status 3.5")
+        try:  # 3.22: transfers of cash waiting for this employee (the notice, the badge of «Касса»); the director: every open one
+            from auth import Auth
+            u = _acting_user()
+            p = set(Auth.effective_perms(u)) if u else set()
+            if u is not None and p & {"cash_transfer", "cash_receive", "cash_control"}:
+                st.update(self._ct.for_status(u.get("login") or "", "cash_control" in p))
+            self._ct.tick()  # the director hears in Telegram of what is not confirmed (the computer that sends the reports)
+        except Exception:  # noqa: BLE001
+            log.exception("status 3.22")
         try:
             from auth import Auth
             u = _acting_user()

@@ -485,9 +485,16 @@ class Daily:
                 eq = eq if eq["on"] and eq.get("to_report") and eq["items"] else None
             except Exception:  # noqa: BLE001 — a bare database without the equipment
                 eq = None
+        ct = None
+        if shifts:  # 3.22: the cash handed over that day, and every transfer the recipient has not confirmed yet
+            try:
+                import cash_transfer  # noqa: PLC0415
+                ct = cash_transfer.day_summary(self.db, day)
+            except Exception:  # noqa: BLE001 — a bare database without the money tables
+                ct = None
         return {"day": day, "rows": rows, "total": round(doc + nodoc, 2), "doc": doc, "nodoc": nodoc,
                 "by_category": dict(sorted(by_cat.items(), key=lambda x: -x[1])), "by_user": by_user, "cash": cash or {}, "shifts": day_shifts,
-                "stock": stock, "dp": dp, "eq": eq}
+                "stock": stock, "dp": dp, "eq": eq, "transfers": ct}
 
     def text(self, rep) -> str:
         c = rep["cash"] or {}
@@ -532,6 +539,11 @@ class Daily:
                              + (", просрочено" if x["overdue"] else ""))
             if len(eq["items"]) > 10:
                 lines.append(f"  и ещё {len(eq['items']) - 10}")
+        if rep.get("transfers"):  # 3.22
+            import cash_transfer  # noqa: PLC0415
+            tl = cash_transfer.report_lines(rep["transfers"])
+            if tl:
+                lines += ["", *tl]
         if rep.get("dp"):
             import dp_transfer  # noqa: PLC0415
             dl = dp_transfer.report_lines(rep["dp"])
@@ -552,6 +564,12 @@ class Daily:
         if st and st["rows"]:
             rows += [[], ["Склад"]] + [["", ("Приход" if r["kind"] == "receipt" else "Списание") + (f" № {r['number']}" if r["number"] else ""), r["total"] or 0,
                                          r["supplier_name"] or r["reason"] or "", "нет" if r["nodoc"] else "есть", "", r["user_name"] or ""] for r in st["rows"]]
+        ct = rep.get("transfers")
+        if ct:  # 3.22: the act's number, the sum, who handed it over, to whom, its state
+            rows += [[], ["Передачи денег из кассы (не расход)"]] + [
+                [t["created_at"][11:16] if t["created_at"][:10] == rep["day"] else f"{_fmt(t['created_at'])} {t['created_at'][11:16]}",
+                 f"Передача № {t['number']}", t["amount"], f"{t['created_by'] or ''} → {t['to_name'] or ''}", "", t["status_title"],
+                 t["comment"] or ""] for t in ct["made"] + [x for x in ct["open"] if x["id"] not in {m["id"] for m in ct["made"]}]]
         dp = rep.get("dp")
         if dp and (dp["total"] or dp["window"]):
             rows += [[], ["", "Медкарта: записей за день", dp["total"]], ["", "Не перенесено в Dentist Plus", dp["pending"]]]
@@ -801,6 +819,30 @@ def _tg_one(token, cid, parts, data=None, fname="Отчёт.xlsx") -> str:
                                                                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, timeout=60)
     chat = (res or {}).get("chat") or {}
     return " ".join(x for x in (chat.get("first_name"), chat.get("last_name")) if x) or chat.get("title") or ""
+
+
+def tg_ready(s=None) -> bool:
+    """3.22: the clinic's bot is set up and this computer can read its token."""
+    s = s or settings()
+    return bool(s["tg_on"] and s["tg_chats"] and secret(s, "tg_token_enc"))
+
+
+def tg_notify(text) -> bool:
+    """3.22: a short message (not a report) to every recipient of the reports — the director hears of a transfer of cash that is not
+    confirmed. → True when at least one recipient got it (then it is not sent again)."""
+    s = settings()
+    if not tg_ready(s):
+        return False
+    token, ok = secret(s, "tg_token_enc"), False
+    for c in s["tg_chats"]:
+        try:
+            _tg(token, "sendMessage", {"chat_id": c["id"], "text": str(text)[:TG_LIMIT], "disable_web_page_preview": "true"})
+            ok = True
+        except TgError as e:
+            log.info("telegram note to %s: %s", c.get("id"), e)
+            if str(e).startswith("нет связи"):
+                break
+    return ok
 
 
 def deliver_tg(s, text, data, fname, done, where, force=False):

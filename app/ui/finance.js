@@ -289,9 +289,11 @@ async function finCashPanel(c) {
   } else {
     el.innerHTML = `<div class="sh-card"><div><b>Смена открыта ${fmtDT(sh.opened_at)}${sh.opened_by ? " · " + esc(sh.opened_by) : ""}</b>
         <span>В кассе по расчёту: <b class="sh-exp">${money(sh.expected_cash)}</b></span></div><span class="grow"></span>
+        ${can("cash_transfer") ? `<button class="btn small" id="shGive" title="Деньги директору, инкассатору или другому сотруднику — по акту, с подтверждением получателя">Передать деньги</button>` : ""}
         ${act ? `<button class="btn ghost small" id="shIn">Внести</button><button class="btn ghost small" id="shOut">Изъять</button><button class="btn small" id="shClose">Закрыть смену</button>` : ""}<button class="btn ghost small" id="shHist">Смены</button></div>
       <div class="sh-chips"><span>На начало <b>${money(sh.open_cash)}</b></span><span>Наличные <b>+${money(sh.cash_in)}</b></span>${sh.refunds_cash ? `<span>Возвраты <b>−${money(sh.refunds_cash)}</b></span>` : ""}
         ${sh.cert_cash ? `<span>Сертификаты <b>+${money(sh.cert_cash)}</b></span>` : ""}${sh.moves_in ? `<span>Внесено <b>+${money(sh.moves_in)}</b></span>` : ""}${sh.moves_out ? `<span>Изъято <b>−${money(sh.moves_out)}</b></span>` : ""}
+        ${sh.transfers_out ? `<span>Передано по актам <b>−${money(sh.transfers_out)}</b></span>` : ""}${sh.transfers_back ? `<span>Возвращено в кассу <b>+${money(sh.transfers_back)}</b></span>` : ""}
         <span class="sep">Карта <b>${money(sh.card)}</b></span><span>СБП <b>${money(sh.sbp)}</b></span></div>`;
   }
   if (r.last_warning) el.innerHTML += `<div class="warn-line">Прошлая смена (закрыта ${fmtDT(r.last_closed)}): ${esc(r.last_warning)}</div>`;  // М5
@@ -301,6 +303,7 @@ async function finCashPanel(c) {
   const on = (id, fn) => { const b = $(id, el); if (b) b.onclick = fn; };
   on("#shOpen", async () => { const v = await askInput("Открыть смену", [{label: "Наличных в кассе сейчас, ₽", type: "number", value: String(r.last_left || 0)}], {ok: "Открыть"});
     if (!v) return; try { await api.cash_shift_open({open_cash: v[0]}); toast("Смена открыта"); loadCash(); } catch (e) { toast(errText(e), true); } });
+  on("#shGive", () => typeof ctForm === "function" && ctForm());  // 3.22: «Передача денежных средств» (cash-transfer.js)
   on("#shIn", () => cashMove("in", r, sh));
   on("#shOut", () => cashMove("out", r, sh));
   on("#shClose", () => closeShift(sh));
@@ -309,7 +312,7 @@ async function finCashPanel(c) {
 function cashMove(kind, r, sh) {
   const reasons = kind === "in" ? r.in_reasons : r.out_reasons;
   const box = modal(`<div class="m-h"><h3>${kind === "in" ? "Внести деньги в кассу" : "Изъять деньги из кассы"}</h3><button class="x" data-close>×</button></div>
-    <div class="m-b">${kind === "out" ? `<p class="hint">В кассе по расчёту ${money(sh.expected_cash)}.</p>` : ""}
+    <div class="m-b">${kind === "out" ? `<p class="hint">В кассе по расчёту ${money(sh.expected_cash)}. Деньги директору, инкассатору или другому сотруднику передаются кнопкой «Передать деньги»: по акту, с подтверждением получателя.</p>` : ""}
       <div class="grid2"><label class="fl">Сумма, ₽<input class="input" id="cmA" type="number" min="1" step="0.01" autofocus></label>
         <label class="fl">Зачем<select class="input" id="cmR">${finOpts(reasons, reasons[0])}</select></label></div>
       <label class="fl">Комментарий<input class="input" id="cmC" placeholder="${kind === "in" ? "например, размен из банка" : "например, сдали в банк, купили воду"}"></label>
@@ -331,6 +334,7 @@ function cashMove(kind, r, sh) {
 function closeShift(sh) {
   const box = modal(`<div class="m-h"><h3>Закрыть смену</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><p class="hint">Пересчитайте наличные в кассе. Итог по карте возьмите из отчёта терминала («сверка итогов»), по СБП — из выписки или приложения банка.</p>
+      ${sh.transfers_out ? `<p class="hint">Передано по актам за смену: ${money(sh.transfers_out)} — этих денег в кассе нет, они уже учтены в расчёте.</p>` : ""}
       <table class="tbl compact sh-close"><thead><tr><th></th><th class="num">По программе</th><th>Фактически</th><th class="num">Разница</th></tr></thead><tbody>
         <tr><td>Наличные в кассе</td><td class="num">${money(sh.expected_cash)}</td><td><input class="input sm" id="scC" type="number" step="0.01" min="0" autofocus></td><td class="num" id="sdC"></td></tr>
         <tr><td>Карта (терминал)</td><td class="num">${money(sh.card)}</td><td><input class="input sm" id="scK" type="number" step="0.01" min="0" placeholder="необязательно"></td><td class="num" id="sdK"></td></tr>
@@ -370,10 +374,11 @@ async function printShift(sid) {
     <table style="border-collapse:collapse;min-width:60%" border="1" cellpadding="5">
       ${line("Наличные на начало", money(s.open_cash))}${line("Наличные оплаты", "+" + money(s.cash_in))}${line("Возвраты наличными", "−" + money(s.refunds_cash))}
       ${line("Сертификаты за наличные", "+" + money(s.cert_cash))}${line("Внесено", "+" + money(s.moves_in))}${line("Изъято", "−" + money(s.moves_out))}
+      ${s.transfers_out ? line("Передано по актам", "−" + money(s.transfers_out)) : ""}${s.transfers_back ? line("Возвращено в кассу по актам", "+" + money(s.transfers_back)) : ""}
       ${line("<b>Наличные по расчёту</b>", "<b>" + money(s.expected_cash) + "</b>")}${s.counted_cash != null ? line("Пересчитано", money(s.counted_cash)) + line("Разница", money(s.diff_cash)) : ""}
       ${line("Карта по программе", money(s.card_expected ?? s.card))}${s.card_terminal != null ? line("Карта по терминалу", money(s.card_terminal)) : ""}
       ${line("СБП по программе", money(s.sbp_expected ?? s.sbp))}${s.sbp_bank != null ? line("СБП по банку", money(s.sbp_bank)) : ""}</table>
-    ${s.moves.length ? `<h3>Внесения и изъятия</h3><table style="border-collapse:collapse;width:100%" border="1" cellpadding="5"><tr><th>Время</th><th>Что</th><th>Сумма</th><th>Кто</th><th>Комментарий</th></tr>${s.moves.map(m => `<tr><td>${hm(m.at)}</td><td>${m.kind === "in" ? "Внесение" : "Изъятие"}: ${esc(m.reason)}</td><td>${money(m.amount)}</td><td>${esc(m.by || "")}</td><td>${esc(m.comment || "")}</td></tr>`).join("")}</table>` : ""}
+    ${s.moves.length ? `<h3>Внесения, изъятия и передачи</h3><table style="border-collapse:collapse;width:100%" border="1" cellpadding="5"><tr><th>Время</th><th>Что</th><th>Сумма</th><th>Кто</th><th>Комментарий</th></tr>${s.moves.map(m => `<tr><td>${hm(m.at)}</td><td>${m.transfer ? "" : m.kind === "in" ? "Внесение: " : "Изъятие: "}${esc(m.reason)}</td><td>${money(m.amount)}</td><td>${esc(m.by || "")}</td><td>${esc(m.comment || "")}</td></tr>`).join("")}</table>` : ""}
     <h3>Оплаты за смену</h3><table style="border-collapse:collapse;width:100%" border="1" cellpadding="4"><tr><th>Время</th><th>Пациент</th><th>Способ</th><th>Сумма</th></tr>${s.payment_rows.map(p => `<tr><td>${hm(p.created_at)}</td><td>${esc(p.patient_name || "")}</td><td>${esc(payLabel(p))}</td><td>${money(p.amount)}</td></tr>`).join("")}</table>
     ${s.late_warning ? `<p><b>${esc(s.late_warning)}</b></p>` : ""}${s.note ? `<p>${esc(s.note)}</p>` : ""}<p style="margin-top:30px">Смену сдал: ____________&nbsp;&nbsp;&nbsp;&nbsp;Смену принял: ____________</p></div>`);
 }

@@ -107,6 +107,10 @@ TABLES = [
     T("membership_uses", title="Услуга по абонементу"),
     T("cash_shifts", title="Кассовая смена"),
     T("cash_moves", title="Внесение или изъятие из кассы"),
+    # 3.22: «Передача денежных средств» — the transfer, every step of it (append-only), the signed act or the collector's receipt
+    T("cash_transfers", title="Передача денег из кассы"),
+    T("cash_transfer_log", title="Шаг передачи денег"),
+    T("cash_transfer_files", title="Документ передачи денег"),
     T("insurers", title="Страховая компания"),
     T("insurance_docs", title="Полис или гарантийное письмо"),
     T("insurance_registries", title="Реестр для страховой"),
@@ -220,7 +224,7 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.21.3"  # 3.21.3: report_settings — a computer still on 3.21.2 skipped the clinic's bot and recipients of the reports
+CATCHUP = "3.22"  # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash
 CATCHUP_COLS = {"materials": ["photo_id",
                               # 3.14: the material card
                               "number", "manufacturer", "description", "form", "shelf_life", "storage", "opt_qty", "lead_days",

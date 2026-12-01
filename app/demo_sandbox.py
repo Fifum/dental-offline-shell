@@ -192,6 +192,8 @@ def _apply_copy(db, path, flag) -> dict:
             kept, have = _tables(db.conn, SCHEMA), _tables(db.conn)
             db.conn.execute("BEGIN")
             try:
+                # 3.22: the transfers of cash refuse a change or a deletion (cash_transfer.GUARDS) — but what was made in the demo goes
+                db.conn.execute("INSERT OR REPLACE INTO main.db_flags(k, v) VALUES('ct_unguard', '1')")
                 for t in SANDBOX:
                     if t not in have:
                         continue
@@ -206,6 +208,7 @@ def _apply_copy(db, path, flag) -> dict:
                             out["gone"] += [tuple(r) for r in db.conn.execute("SELECT id, patient_id FROM patient_files")]
                         out["deleted"] += db.conn.execute(f"DELETE FROM main.{_q(t)}").rowcount
                     # else: a table the version that made the copy did not keep — left as it is
+                db.conn.execute("DELETE FROM main.db_flags WHERE k='ct_unguard'")
                 db.conn.execute("COMMIT")
             except Exception:
                 db.conn.execute("ROLLBACK")

@@ -188,6 +188,11 @@ def cashflow(db, date_from=None, date_to=None, group="day", fin=None) -> dict:
         moves = db.q("""SELECT at, kind, amount, reason FROM cash_moves WHERE at >= ? AND at < ? AND COALESCE(expense_id,'')=''""", (a, b))
     except Exception:  # noqa: BLE001
         moves = []
+    try:  # 3.22: a transfer of cash (to the director's safe, to the bank…) is a move of the money, never an expense
+        import cash_transfer  # noqa: PLC0415
+        moves = list(moves) + cash_transfer.cashflow_moves(db, a, b)
+    except Exception:  # noqa: BLE001
+        pass
     by_move = {}
     for mv in moves:
         if not mv["amount"]:
