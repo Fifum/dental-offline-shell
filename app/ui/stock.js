@@ -179,8 +179,10 @@ async function stockBalance() {
   loadThumbs(body);
 }
 
-/** o.receive (3.20, «Принять поставку → Завести карточку»): the quantity comes from that delivery — no starting stock here. */
-function editMaterial(m, {onSaved, receive} = {}) {
+/** o.receive (3.20, «Принять поставку → Завести карточку»): the quantity comes from that delivery — no starting stock here.
+    o.count (3.22.2, «Инвентаризация → Материалы → Завести карточку»): the same — the count gives it its stock (a surplus). */
+function editMaterial(m, {onSaved, receive, count} = {}) {
+  const noStart = receive || count;
   const box = modal(`<div class="m-h"><h3>${m.id ? "Редактировать: " + esc(m.name) : "Карточка материала"}</h3><button class="x" data-close>×</button></div>
     <div class="m-b">
       <label class="fl">Название*<input class="input" id="mName" value="${esc(m.name || "")}" autofocus></label>
@@ -199,21 +201,22 @@ function editMaterial(m, {onSaved, receive} = {}) {
       <div class="grid3"><label class="fl">Цена за единицу, ₽<input class="input" id="mPrice" type="number" step="any" min="0" value="${m.price ?? ""}"></label>
         <label class="fl">Штрихкод<input class="input" id="mBar" value="${esc(m.barcode || "")}"></label>
         <label class="fl" title="${m.id ? "У него «Заказ поставщикам» заказывает этот материал" : "Основной поставщик; начальный остаток запишется приходом от него — он появится в истории поставок"}">${m.id ? "Основной поставщик" : "Поставщик"}<select class="input" id="mSup"><option value="">— не выбран —</option></select></label></div>
-      ${m.id || receive ? "" : `<div class="grid2"><label class="fl">Начальный остаток<input class="input" id="mStart" type="number" step="any" min="0"></label>
+      ${m.id || noStart ? "" : `<div class="grid2"><label class="fl">Начальный остаток<input class="input" id="mStart" type="number" step="any" min="0"></label>
         <label class="fl">Номер накладной начального остатка<input class="input" id="mDoc" placeholder="если есть"></label></div>`}
       ${m.id ? "" : `<div class="fl eqp-fl"><span>Фото</span><div id="mPh"></div></div>`}
       <label class="fl">Комментарий<input class="input" id="mCom" value="${esc(m.comment || "")}"></label>
       <datalist id="mUnits">${STK.units.map(u => `<option value="${esc(u)}">`).join("")}</datalist>
       <datalist id="mCats">${[...new Set([...MAT_CATS, ...(S.stockRows || []).map(r => r.category).filter(Boolean)])].map(c => `<option value="${esc(c)}">`).join("")}</datalist>
       <div class="auth-err" id="mErr"></div></div>
-    <div class="m-f">${m.id && matMayDelete() ? `<button class="btn ghost small danger" id="mDel">Удалить карточку</button>` : ""}<span class="muted">${receive ? "После сохранения материал появится в «Что пришло» и сразу попадёт в эту поставку" : "Когда остаток опустится до минимума, материал попадёт в «Заканчиваются»"}</span>
+    <div class="m-f">${m.id && matMayDelete() ? `<button class="btn ghost small danger" id="mDel">Удалить карточку</button>` : ""}<span class="muted">${receive ? "После сохранения материал появится в «Что пришло» и сразу попадёт в эту поставку"
+        : count ? "После сохранения материал появится в списке инвентаризации — впишите, сколько его нашли" : "Когда остаток опустится до минимума, материал попадёт в «Заканчиваются»"}</span>
       <button class="btn ghost" data-close>Отмена</button><button class="btn" id="mOk">Сохранить</button></div>`, {wide: true});
   $("#mOk", box).onclick = async () => {
     try {
       const id = await api.save_material({id: m.id, name: $("#mName").value, number: $("#mNum").value, code: $("#mCode").value, category: $("#mCat").value, unit: $("#mUnit").value,
         manufacturer: $("#mMan").value, description: $("#mDesc").value, form: $("#mForm").value, shelf_life: $("#mLife").value, storage: $("#mStore").value,
         min_qty: $("#mMin").value, opt_qty: $("#mOpt").value, lead_days: $("#mLead").value, price: $("#mPrice").value, barcode: $("#mBar").value,
-        comment: $("#mCom").value, supplier_id: $("#mSup").value, start_qty: m.id || receive ? null : $("#mStart").value, doc_number: m.id || receive ? null : $("#mDoc").value,
+        comment: $("#mCom").value, supplier_id: $("#mSup").value, start_qty: m.id || noStart ? null : $("#mStart").value, doc_number: m.id || noStart ? null : $("#mDoc").value,
         ...(m.id ? {} : {photos: newPh})});
       closeModal(); toast(m.id ? "Сохранено" : "Карточка создана");
       if (onSaved) onSaved(id);
@@ -361,7 +364,7 @@ async function openStockDoc(kind, preset, opts = {}) {
 }
 
 /* ------------------------------------------------ 3.14 «Инвентаризация» */
-const invRows = mats => mats.map(m => `<tr data-cat="${esc(m.category || "")}" data-q="${esc(`${m.name} ${m.code || ""} ${m.number || ""} ${m.barcode || ""}`.toLowerCase())}"><td>${esc(m.name)}<small class="muted" style="display:block">${esc([m.number, m.category].filter(Boolean).join(" · "))}</small></td><td class="num">${qtyFmt(m.balance, m.unit)}</td>
+const invRows = mats => mats.map(m => `<tr data-cat="${esc(m.category || "")}" data-q="${esc(`${m.name} ${m.code || ""} ${m.number || ""} ${m.barcode || ""}`.toLowerCase())}"><td class="inv-nm">${esc(m.name)}<small class="muted" style="display:block">${esc([m.number, m.category].filter(Boolean).join(" · "))}</small></td><td class="num">${qtyFmt(m.balance, m.unit)}</td>
   <td><input class="input num" type="number" step="any" min="0" data-im="${esc(m.id)}" data-b="${m.balance}"></td><td class="num" data-d="${esc(m.id)}"></td></tr>`).join("");
 function invRecount(root) {
   let n = 0, plus = 0, minus = 0;
@@ -378,33 +381,82 @@ async function invConduct(root, place) {
   return api.stock_inventory(f);
 }
 
+/* 3.22.2 «Завести карточку» of «Инвентаризация» (a clinic asked for a button in sight: a material or a piece of equipment found
+   in the count but missing in the list is put on the books right there): the button above the list, the same in «Ничего не
+   найдено» with what was typed and in an empty list. The usual card forms; the new card is a row of this count at once. */
+const invNcBtn = (id, label = "Завести карточку") => `<button type="button" class="btn inv-newcard" ${id ? `id="${id}"` : "data-nc"} title="Нашли то, чего нет в списке? Заведите карточку — она сразу появится в этой инвентаризации">${SN_ICON.plus}<span>${label}</span></button>`;
+const invNcLabel = q => `Завести карточку${q ? ` «${esc(q.length > 40 ? q.slice(0, 40) + "…" : q)}»` : ""}`;
+/** The row of a new card: marked, in sight, the cursor in it (`sel` — its field to focus). */
+function invNewRow(tr, sel) {
+  if (!tr) return;
+  tr.classList.add("inv-new");
+  const td = tr.querySelector("td.inv-nm"), sm = td && $("small", td);
+  if (sm && !$(".inv-new-pill", td)) sm.insertAdjacentHTML("beforebegin", ' <span class="pill inv-new-pill">новая карточка</span>');
+  tr.scrollIntoView({block: "center"});
+  const f = sel && $(sel, tr); if (f) setTimeout(() => f.focus(), 30);
+}
+
 /** «Инвентаризация → Материалы»: the count of one place on the whole screen (3.14; before — a dialog of «Остатки»). */
 async function invMaterials() {
   if (!hasPlaces() || !STK.locations.some(l => l.id === S.invLoc)) S.invLoc = hasPlaces() ? (STK.locations.some(l => l.id === S.stockLoc) ? S.stockLoc : "") : null;
   const place = hasPlaces() ? S.invLoc : null;
   const mats = await api.materials("", false, false, place);
   const cats = [...new Set(mats.map(m => m.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
+  const nc = can("stock_edit");  // 3.22.2: as «Новый материал» of «Остатки» (save_material wants it)
   const body = $("#stockBody");
   body.innerHTML = `<div class="inv-screen">
     <div class="tab-tools">${place != null ? placeSelect("invPlace", place, "Где считаем") : ""}
       <div class="search-row mini"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="invQ" placeholder="Найти: название, код, штрихкод" autocomplete="off"></div>
       ${cats.length > 1 ? `<select class="input sm-sel" id="invCat"><option value="">Все категории</option>${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select>` : ""}
-      <span class="grow"></span><button class="btn ghost" id="invSheet">Печать бланка</button></div>
-    <div class="note-box">Пересчитайте материалы${place != null ? ` в месте «${esc(STK.locations.find(l => l.id === place).name)}»` : ""} и впишите фактический остаток. Пустые строки не меняются. Разница с учётом станет движением «Инвентаризация», документ — в «Истории».</div>
-    <div class="pbody" style="margin-top:8px">${mats.length ? `<table class="tbl compact inv-t"><thead><tr><th>Материал</th><th class="num">По учёту</th><th class="num" style="width:150px">Фактически</th><th class="num">Разница</th></tr></thead><tbody>${invRows(mats)}</tbody></table>`
-      : `<div class="empty"><b>Материалов нет</b><span>Добавьте их в «Склад и материалы → Остатки»</span></div>`}</div>
+      <span class="grow"></span>${nc ? invNcBtn("invNew") : ""}<button class="btn ghost" id="invSheet">Печать бланка</button></div>
+    <div class="note-box">Пересчитайте материалы${place != null ? ` в месте «${esc(STK.locations.find(l => l.id === place).name)}»` : ""} и впишите фактический остаток. Пустые строки не меняются. Разница с учётом станет движением «Инвентаризация», документ — в «Истории».${nc ? " Нашли материал, которого нет в списке, — «Завести карточку»: он сразу появится здесь." : ""}</div>
+    <div class="pbody" style="margin-top:8px"><table class="tbl compact inv-t" ${mats.length ? "" : "hidden"}><thead><tr><th>Материал</th><th class="num">По учёту</th><th class="num" style="width:150px">Фактически</th><th class="num">Разница</th></tr></thead><tbody>${invRows(mats)}</tbody></table>
+      <div class="empty inv-none" id="invNone" ${mats.length ? "hidden" : ""}>${mats.length ? "" : `<b>Материалов нет</b><span>${nc ? `Заведите карточки — материалы появятся здесь ${invNcBtn("")}` : "Их заводят в «Склад и материалы → Остатки»"}</span>`}</div></div>
     <div class="inv-foot"><label class="fl grow">Комментарий<input class="input" id="invCom" placeholder="например: годовая инвентаризация, комиссия: …"></label>
       <label class="dx-doc"><input type="checkbox" id="invNodoc">Внутренняя (без документов)</label><span class="muted" id="invCnt"></span>
       <button class="btn" id="invOk" ${mats.length ? "" : "disabled"}>Провести инвентаризацию</button></div><div class="auth-err" id="invErr"></div></div>`;
   $$("[data-im]", body).forEach(i => i.oninput = () => invRecount(body));
+  const none = $("#invNone", body);
+  /** «Ничего не найдено» under the list: with what was typed (or the barcode the scanner read) on the button. */
+  const noneShow = (show, {name = "", barcode = ""} = {}) => {
+    none.hidden = !show;
+    if (!show) return;
+    none.innerHTML = `<b>${barcode ? `Штрихкода ${esc(barcode)} нет в справочнике` : "Ничего не найдено"}</b>${nc ? `<span>${barcode ? "" : "Нет в справочнике? "}${invNcBtn("", barcode ? "Завести карточку с этим штрихкодом" : invNcLabel(name))}</span>` : ""}`;
+    const b = $("[data-nc]", none); if (b) b.onclick = () => newCard(barcode ? {barcode} : {name});
+  };
   const filter = () => { const q = ($("#invQ").value || "").trim().toLowerCase(), c = $("#invCat") ? $("#invCat").value : "";
-    $$(".inv-t tbody tr", body).forEach(tr => { tr.hidden = (q && !tr.dataset.q.includes(q)) || (c && tr.dataset.cat !== c); }); };
+    const trs = $$(".inv-t tbody tr", body);
+    trs.forEach(tr => { tr.hidden = (q && !tr.dataset.q.includes(q)) || (c && tr.dataset.cat !== c); });
+    if (trs.length) noneShow(!trs.some(tr => !tr.hidden), {name: $("#invQ").value.trim()}); };
   $("#invQ").oninput = filter; const ic = $("#invCat"); if (ic) ic.onchange = filter;
   $("#invQ").onkeydown = async e => {  // a scanner: the material's row gets the focus
     if (e.key !== "Enter" || !e.target.value.trim()) return;
     e.preventDefault();
-    try { const r = await api.stock_scan(e.target.value.trim()); if (r.material) { e.target.value = ""; filter(); const i = $(`[data-im="${r.material.id}"]`, body); if (i) { i.focus(); i.select(); } } } catch (x) { /* not a barcode */ }
+    let r = null; try { r = await api.stock_scan(e.target.value.trim()); } catch (x) { /* not a barcode */ }
+    if (r && r.material) { e.target.value = ""; filter(); const i = $(`[data-im="${r.material.id}"]`, body); if (i) { i.focus(); i.select(); } }
+    else if (r && !r.equipment_id && /^\d{8,14}$/.test(r.barcode || "") && !$$(".inv-t tbody tr", body).some(tr => !tr.hidden)) noneShow(true, {barcode: r.barcode});
   };
+  /** 3.22.2: the usual «Карточка материала» (photos, article, price…, no starting stock — the count gives it); after «Сохранить»
+      the material is the first row of this count, 0 by the books here, the cursor in «Фактически»; the other rows keep what was typed. */
+  function newCard(pre = {}) {
+    const cat = ic && ic.value;
+    return editMaterial({...pre, ...(cat ? {category: cat} : {})}, {count: true, onSaved: async id => {
+      let m = null;
+      try { m = (await api.materials("", false, false, place)).find(x => x.id === id); } catch (x) { /* drawn again below */ }
+      if (!m) return invMaterials();
+      const t = $(".inv-t", body), tb = $("tbody", t);
+      mats.push(m);
+      tb.insertAdjacentHTML("afterbegin", invRows([m]));
+      const tr = tb.firstElementChild;
+      $("[data-im]", tr).oninput = () => invRecount(body);
+      $("[data-im]", tr).placeholder = "сколько нашли";
+      t.hidden = false; $("#invOk").disabled = false;
+      $("#invQ").value = ""; if (ic) ic.value = ""; filter();
+      invNewRow(tr, "[data-im]");
+    }});
+  }
+  const nb = $("#invNew", body); if (nb) nb.onclick = () => newCard();
+  $$("#invNone [data-nc]", body).forEach(b => b.onclick = () => newCard());
   const ip = $("#invPlace"); if (ip) ip.onchange = () => { S.invLoc = ip.value; invMaterials(); };
   $("#invSheet").onclick = () => printInventorySheet(mats.filter(m => { const tr = $(`[data-im="${m.id}"]`, body); return !tr || !tr.closest("tr").hidden; }), place);
   $("#invOk").onclick = async () => {
@@ -442,30 +494,64 @@ async function invEquipment() {
   const where = S.invEqLoc || "";
   const body = $("#stockBody");
   const list = rows.filter(e => !where || (where === "-" ? !e.location_id : e.location_id === where));
+  const nc = can("equipment");  // 3.22.2: as «Добавить оборудование» of «Реестр оборудования» (save_equipment wants it)
+  const rowHtml = e => `<tr data-ie="${esc(e.id)}" data-q="${esc(`${e.inv_number} ${e.name} ${e.serial || ""} ${e.model || ""}`.toLowerCase())}">
+        <td><div class="seg ie-f"><button data-f="1">Найдено</button><button data-f="0">Нет</button></div></td><td><b>${esc(e.inv_number)}</b></td>
+        <td class="lnk inv-nm" data-open="${esc(e.id)}"><b>${esc(e.name)}</b><small class="muted" style="display:block">${esc([e.model, e.serial && "S/N " + e.serial].filter(Boolean).join(" · "))}</small></td>
+        <td><select class="input sm-sel" data-loc><option value="">${esc(e.location_id ? "— как в карточке —" : e.location || "— не указано —")}</option>${pl.map(p => `<option value="${esc(p.id)}" ${p.id === e.location_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></td>
+        <td><select class="input sm-sel" data-cond>${Object.entries(C).map(([k, t]) => `<option value="${k}" ${k === e.condition ? "selected" : ""}>${t}</option>`).join("")}</select></td>
+        <td class="muted">${e.last_inventory_date ? fmtDate(e.last_inventory_date) : "не проводилась"}</td><td><input class="input" data-com placeholder="если есть"></td></tr>`;
   body.innerHTML = `<div class="inv-screen">
     <div class="tab-tools">${pl.length ? `<select class="input sm-sel" id="ieLoc" title="Проверять по одному кабинету"><option value="">Всё оборудование</option>${pl.map(p => `<option value="${esc(p.id)}" ${p.id === where ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="-" ${where === "-" ? "selected" : ""}>Место не выбрано</option></select>` : ""}
       <div class="search-row mini"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="ieQ" placeholder="Инв. №, название или QR со сканера" autocomplete="off"></div>
-      <span class="grow"></span><button class="btn ghost" id="ieAll">Отметить все найденными</button><button class="btn ghost" id="iePrint">Печать описи</button></div>
-    <div class="note-box">Отметьте каждую единицу: «найдено» или «не найдено». Если место или состояние отличаются от карточки, это запишется как расхождение, и карточка обновится. Неотмеченные строки не проводятся.</div>
-    <div class="pbody" style="margin-top:8px">${list.length ? `<table class="tbl compact ie-t"><thead><tr><th style="width:190px">Проверка</th><th>Инв. №</th><th>Оборудование</th><th>Где находится</th><th>Состояние</th><th>Последняя проверка</th><th>Комментарий</th></tr></thead><tbody>${
-      list.map(e => `<tr data-ie="${esc(e.id)}" data-q="${esc(`${e.inv_number} ${e.name} ${e.serial || ""} ${e.model || ""}`.toLowerCase())}">
-        <td><div class="seg ie-f"><button data-f="1">Найдено</button><button data-f="0">Нет</button></div></td><td><b>${esc(e.inv_number)}</b></td>
-        <td class="lnk" data-open="${esc(e.id)}"><b>${esc(e.name)}</b><small class="muted" style="display:block">${esc([e.model, e.serial && "S/N " + e.serial].filter(Boolean).join(" · "))}</small></td>
-        <td><select class="input sm-sel" data-loc><option value="">${esc(e.location_id ? "— как в карточке —" : e.location || "— не указано —")}</option>${pl.map(p => `<option value="${esc(p.id)}" ${p.id === e.location_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></td>
-        <td><select class="input sm-sel" data-cond>${Object.entries(C).map(([k, t]) => `<option value="${k}" ${k === e.condition ? "selected" : ""}>${t}</option>`).join("")}</select></td>
-        <td class="muted">${e.last_inventory_date ? fmtDate(e.last_inventory_date) : "не проводилась"}</td><td><input class="input" data-com placeholder="если есть"></td></tr>`).join("")}</tbody></table>`
-      : `<div class="empty"><b>Оборудования нет</b><span>Его добавляют в разделе «Оборудование»</span></div>`}</div>
+      <span class="grow"></span>${nc ? invNcBtn("ieNew") : ""}<button class="btn ghost" id="ieAll">Отметить все найденными</button><button class="btn ghost" id="iePrint">Печать описи</button></div>
+    <div class="note-box">Отметьте каждую единицу: «найдено» или «не найдено». Если место или состояние отличаются от карточки, это запишется как расхождение, и карточка обновится. Неотмеченные строки не проводятся.${nc ? " Нашли то, чего нет в списке, — «Завести карточку»: оно сразу появится здесь отмеченным «Найдено»." : ""}</div>
+    <div class="pbody" style="margin-top:8px"><table class="tbl compact ie-t" ${list.length ? "" : "hidden"}><thead><tr><th style="width:190px">Проверка</th><th>Инв. №</th><th>Оборудование</th><th>Где находится</th><th>Состояние</th><th>Последняя проверка</th><th>Комментарий</th></tr></thead><tbody>${
+      list.map(rowHtml).join("")}</tbody></table>
+      <div class="empty inv-none" id="ieNone" ${list.length ? "hidden" : ""}>${list.length ? "" : `<b>${rows.length ? "Здесь оборудования нет" : "Оборудования нет"}</b><span>${nc ? `Заведите карточку — оборудование появится здесь ${invNcBtn("")}` : "Его добавляют в разделе «Оборудование»"}</span>`}</div></div>
     <div class="inv-foot"><span class="muted" id="ieCnt"></span><span class="grow"></span><button class="btn" id="ieOk" ${list.length ? "" : "disabled"}>Провести инвентаризацию</button></div><div class="auth-err" id="ieErr"></div></div>`;
   const count = () => { const t = $$("tr[data-ie]", body), f = t.filter(tr => tr.dataset.found === "1").length, n = t.filter(tr => tr.dataset.found === "0").length;
     $("#ieCnt").textContent = f + n ? `Проверено: ${f + n} из ${t.length} · найдено: ${f}${n ? ` · не найдено: ${n}` : ""}` : `Всего: ${t.length}`; };
   const mark = (tr, v) => { tr.dataset.found = v; $$(".ie-f button", tr).forEach(b => b.classList.toggle("on", b.dataset.f === v));
     $$("select", tr).forEach(s => s.disabled = v === "0"); tr.classList.toggle("ie-miss", v === "0"); count(); };
-  $$("tr[data-ie]", body).forEach(tr => $$(".ie-f button", tr).forEach(b => b.onclick = () => mark(tr, tr.dataset.found === b.dataset.f ? "" : b.dataset.f)));
-  $$("[data-open]", body).forEach(td => td.onclick = () => openEquipment(td.dataset.open, "inventory"));
+  const bindRow = tr => {
+    $$(".ie-f button", tr).forEach(b => b.onclick = () => mark(tr, tr.dataset.found === b.dataset.f ? "" : b.dataset.f));
+    $$("[data-open]", tr).forEach(td => td.onclick = () => openEquipment(td.dataset.open, "inventory"));
+  };
+  $$("tr[data-ie]", body).forEach(bindRow);
   const il = $("#ieLoc"); if (il) il.onchange = () => { S.invEqLoc = il.value; invEquipment(); };
   $("#ieAll").onclick = () => $$("tr[data-ie]", body).filter(tr => !tr.hidden && !tr.dataset.found).forEach(tr => mark(tr, "1"));
+  const none = $("#ieNone", body);
   const q = $("#ieQ");
-  q.oninput = () => { const s = q.value.trim().toLowerCase(); $$("tr[data-ie]", body).forEach(tr => tr.hidden = !!s && !tr.dataset.q.includes(s)); };
+  q.oninput = () => { const s = q.value.trim().toLowerCase(), trs = $$("tr[data-ie]", body);
+    trs.forEach(tr => tr.hidden = !!s && !tr.dataset.q.includes(s));
+    if (!trs.length) return;
+    none.hidden = trs.some(tr => !tr.hidden);
+    if (none.hidden) return;
+    none.innerHTML = `<b>Ничего не найдено</b>${nc ? `<span>Нет в списке? ${invNcBtn("", invNcLabel(q.value.trim()))}</span>` : ""}`;
+    const b = $("[data-nc]", none); if (b) b.onclick = () => newCard(q.value.trim()); };
+  /** 3.22.2: the usual «Карточка оборудования» (inventory number, photos, cost…) in the place being checked; after «Создать карточку»
+      the piece is the first row of this check, already «Найдено» with a note in its comment; the other rows keep their marks. */
+  function newCard(name = "") {
+    return editEquipment({name, ...(where && where !== "-" ? {location_id: where} : {})},
+      {hint: "После сохранения оборудование появится в этой инвентаризации отмеченным «Найдено»", onSaved: async id => {
+        let e = null;
+        try { e = (await api.equipment_list("", false)).find(x => x.id === id); } catch (x) { /* drawn again below */ }
+        if (!e) return invEquipment();
+        const t = $(".ie-t", body), tb = $("tbody", t);
+        list.unshift(e);
+        tb.insertAdjacentHTML("afterbegin", rowHtml(e));
+        const tr = tb.firstElementChild;
+        bindRow(tr);
+        $("[data-com]", tr).value = "Карточка заведена при инвентаризации";
+        t.hidden = false; $("#ieOk").disabled = false;
+        q.value = ""; q.oninput();
+        mark(tr, "1");
+        invNewRow(tr);
+      }});
+  }
+  const nb = $("#ieNew", body); if (nb) nb.onclick = () => newCard();
+  $$("#ieNone [data-nc]", body).forEach(b => b.onclick = () => newCard());
   q.onkeydown = async e => {  // the QR of a label: the row is marked «найдено»
     if (e.key !== "Enter" || !q.value.trim()) return;
     e.preventDefault();

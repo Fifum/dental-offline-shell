@@ -128,8 +128,8 @@ check("«Состав поставки» shows the equipment put on the books, t
 check("«Оприходовать» with equipment only: its cards are its receipt, nothing to send",
       "if (!f.lines.length && st.eqs.length) { toast(\"Поставка принята\" + eqs); return stockHome(); }" in rc)
 em = body(stock_js, "function editMaterial")
-check("the material form: no starting stock in a delivery (the delivery is it)", "${m.id || receive ? \"\" :" in em
-      and "start_qty: m.id || receive ? null" in em)
+check("the material form: no starting stock in a delivery (the delivery is it)", "const noStart = receive || count;" in em
+      and "${m.id || noStart ? \"\" :" in em and "start_qty: m.id || noStart ? null" in em)
 check("the material form of a new card has its photos", 'id="mPh"' in em and "eqPhStrip($(\"#mPh\", box), newPh" in em
       and "...(m.id ? {} : {photos: newPh})" in em)
 check("the material form says where the card goes", "После сохранения материал появится в «Что пришло» и сразу попадёт в эту поставку" in em)

@@ -134,6 +134,13 @@
 .ie-f button[data-f="0"].on{background:var(--danger);color:#fff}
 .ie-t tr.ie-miss td{background:var(--danger-soft)}
 .ie-t tr.ie-hit td{background:var(--accent-soft);transition:background .3s}
+/* 3.22.2 «Завести карточку» of «Инвентаризация»: the button above the list (and in «Ничего не найдено»), the row of the new card */
+.inv-newcard{flex:none;gap:7px}
+.inv-newcard svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;flex:none}
+.inv-none{padding:36px 20px}
+.inv-none>span{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;font-size:13px}
+.inv-t tr.inv-new td,.ie-t tr.inv-new td{background:var(--ok-soft)}
+.pill.inv-new-pill{background:var(--ok);color:var(--panel);font-size:11px;vertical-align:1px;margin-left:4px}
 .inv-hist{display:flex;flex-direction:column;gap:18px}
 .inv-hist .sub-h,.eq-svc .sub-h{margin:4px 0 8px}
 .eq-svc{display:flex;flex-direction:column;gap:18px}
