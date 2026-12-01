@@ -5,25 +5,11 @@
 .sn-main{display:flex;flex-direction:column;gap:14px;min-width:0}
 .sn-side{display:flex;flex-direction:column;gap:12px}
 
-/* the four tiles */
-.sn-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.sn-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:142px;padding:16px 12px;border-radius:var(--r);
-  border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;text-align:center;box-shadow:var(--shadow-card);
-  transition:transform 140ms ease,box-shadow 140ms ease,border-color 140ms ease}
-.sn-tile:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 8px 22px -12px rgba(40,30,25,.35)}
-.sn-tile:disabled{opacity:.45;cursor:not-allowed}
-.sn-tile i{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;margin-bottom:4px}
-.sn-tile svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-.sn-tile b{font-family:var(--font-d);font-variant:small-caps;font-weight:600;font-size:17px;letter-spacing:.01em;line-height:1.15;text-wrap:balance}
-.sn-tile span{font-size:12px;color:var(--ink2)}
+/* the four tiles: 3.23.1 the common action tiles (tiles.js, styles-tiles.css); the colors of the screens' heads below */
 .sn-t-receive{--t:var(--ok);--tb:var(--ok-soft);--tl:var(--ok-line)}
 .sn-t-issue{--t:var(--blue);--tb:var(--blue-soft);--tl:var(--blue-line)}
 .sn-t-use{--t:var(--accent);--tb:var(--accent-soft);--tl:var(--accent-line)}
 .sn-t-request{--t:var(--warn);--tb:var(--warn-soft);--tl:var(--warn-line)}
-.sn-tile{background:linear-gradient(160deg,var(--tb) 0%,var(--panel) 78%);border-color:var(--tl)}
-.sn-tile i{background:var(--tb);color:var(--t);border:1px solid var(--tl)}
-.sn-tile .fill-bg{fill:var(--tb)}
-.sn-tile:hover:not(:disabled){border-color:var(--t)}
 
 /* search with the scanner button */
 .sn-search{display:flex;gap:8px}
@@ -354,7 +340,6 @@ h4 .cnt{margin-left:6px}
   .sn-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));align-items:start}
 }
 @media (max-width:900px){
-  .sn-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sn-cols{grid-template-columns:minmax(0,1fr)}
   .sn-card-top{flex-direction:column}
   .sn-bar{flex-wrap:wrap}

@@ -135,8 +135,10 @@ async function bindPhotoBlock(box, kind, obj, reopen) {
 }
 
 /* --------------------------------------------------------------- home */
+/* 3.23.1: the common action tile (tiles.js): a delivery comes in, a use goes out, an issue moves, a request is paperwork */
+const SN_TONE = {receive: "in", issue: "move", use: "out", request: "doc"};
 function snTile(key, title, sub, ok) {
-  return `<button class="sn-tile sn-t-${key}" data-tile="${key}" ${ok ? "" : "disabled title='Нет прав — обратитесь к директору'"}><i>${SN_ICON[key]}</i><b>${title}</b><span>${sub}</span></button>`;
+  return actTile({icon: SN_ICON[key], title, sub, tone: SN_TONE[key], data: {tile: key}, disabled: !ok});
 }
 async function stockHome() {
   S.matOpen = null;  // 3.13: the home screen replaces an open material card
@@ -148,8 +150,9 @@ async function stockHome() {
   const waiting = (cnt.to_approve || 0) + (cnt.to_issue || 0) || (cnt.my_requests || 0) + (cnt.my_pending || 0);
   body.innerHTML = `<div class="sn-home">
     <div class="sn-main">
-      <div class="sn-tiles">${snTile("receive", "Принять поставку", "Поступление от поставщика", c.receive)}${snTile("issue", "Выдать в кабинет", "Перемещение материалов", c.issue)}
-        ${snTile("use", "Зафиксировать расход", c.direct ? "Использование в лечении" : "Использование в лечении · на согласование", c.use)}${snTile("request", "Создать заявку", "Запрос материалов со склада", c.request)}</div>
+      ${actTiles([snTile("receive", "Принять поставку", "Поступление от поставщика", c.receive), snTile("issue", "Выдать в кабинет", "Перемещение материалов", c.issue),
+        snTile("use", "Зафиксировать расход", c.direct ? "Использование в лечении" : "Использование в лечении · на согласование", c.use),
+        snTile("request", "Создать заявку", "Запрос материалов со склада", c.request)], "Действия склада")}
       <div class="sn-search"><label class="sn-q">${SN_ICON.search}<input id="snQ" placeholder="Найти материал: название, артикул, штрихкод" value="${esc(SN.q)}" autocomplete="off"></label>
         <button class="icon-btn sn-scan" id="snScan" title="Сканер штрихкода: наведите сканер — код попадёт в поиск">${SN_ICON.scan}</button></div>
       <div class="seg sn-sub" id="snSub"><button data-s="balance">${SN_ICON.stack}Остатки</button><button data-s="places">Кабинеты</button><button data-s="lots">Партии и сроки</button>

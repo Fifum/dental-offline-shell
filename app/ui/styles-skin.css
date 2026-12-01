@@ -70,14 +70,11 @@
 .eqs-seg button.on{box-shadow:0 2px 6px -1px rgba(217,38,43,.35)}
 .eqs-reg th{background:var(--panel2)}
 :root[data-theme="dark"] :is(#stockTabs.eqnav>button,#stockTabs.eqnav .eqnav-mb,.eqs-seg button){box-shadow:none}
-.eqs-acts button{background:var(--panel);border:1px solid var(--line);box-shadow:0 1px 2px rgba(20,24,31,.05)}
-.eqs-acts button:hover{border-color:var(--accent-line);background:var(--panel2)}
 /* green is for «исправно» and «согласовано»: red would read as a fault */
 .eqs-ring circle.ok{stroke:var(--ok-chart)}
 .eqs-legend li.ok::before{background:var(--ok-chart)}
 :root{--ok-chart:#2BA562}
 @media screen{:root[data-theme="dark"]{--ok-chart:#4CC487}}
-:root[data-theme="dark"] .eqs-acts button{box-shadow:none}
 
 /* ---------- first-start hints: calm grey, not the red of a warning ---------- */
 .hint-bar{background:var(--panel);border-color:var(--line);box-shadow:var(--shadow-card)}

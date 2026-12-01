@@ -106,10 +106,6 @@
 .eqs-ev button:hover b,.eqs-repl button:hover b{color:var(--accent-ink)}
 .eqs-card h3>svg{color:var(--accent)}
 .eqs-cnt{font-style:normal;margin-left:auto;font-size:12px;font-weight:700;min-width:22px;height:22px;border-radius:11px;display:inline-grid;place-items:center;background:#D9534F;color:#fff}
-.eqs-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.eqs-acts button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:var(--accent-soft);border:1px solid transparent;font-size:14px;font-weight:500;line-height:1.25}
-.eqs-acts button svg{width:24px;height:24px;color:var(--accent)}
-.eqs-acts button:hover{border-color:var(--accent-line)}
 .eqs-t2 tr[data-e]{cursor:pointer}
 /* the register */
 .eqs-head h2+.eqs-chip{margin-left:4px}
@@ -160,7 +156,7 @@
   :root[data-theme="dark"] .eqs-tile.bad i,:root[data-theme="dark"] .eqs-cond.faulty,:root[data-theme="dark"] .eqs-repl em.bad,:root[data-theme="dark"] .eqs-ev button.late em,:root[data-theme="dark"] .eqs-attn button.bad{background:#3A1B18;color:#F29C90;border-color:#5E2A24}
   :root[data-theme="dark"] .eqs-tile.bad b,:root[data-theme="dark"] .eqs-attn button.bad b{color:#F29C90}
 }
-@media (max-width:1100px){.eqs-g2{grid-template-columns:1fr}.eqs-acts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){.eqs-g2{grid-template-columns:1fr}}
 
 /* journals: receipts, moves — the period, the wizard, the stages, the useful links */
 .eqs-period{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 6px 0 12px;border-radius:11px;border:1px solid var(--line);background:var(--panel);font-size:14px;color:var(--ink2)}
@@ -621,8 +617,7 @@
 @container (max-width:230px){.eqs-tile i{width:38px;height:38px;margin-right:-4px}.eqs-tile i svg{width:20px;height:20px}.eqs-tile b{font-size:19px}}
 @container (max-width:185px){.eqs-tile :is(span,b){grid-column:1/-1}.eqs-tile b{font-size:18px}.eqs-tile i{display:none}}
 
-/* 3.18.2: a long action («Провести инвентаризацию») wraps inside its button in a narrow column instead of running 2 px
-   past its edge (1280 px) */
-.eqs-acts button span{min-width:0;overflow-wrap:anywhere;hyphens:auto}
+/* 3.18.2: a long label wraps inside its button in a narrow column instead of running past its edge (the quick actions are the
+   common action tiles since 3.23.1: styles-tiles.css) */
 .eqs-dcats button span{min-width:0;overflow-wrap:anywhere}
 .eqs-dcats button b{flex:none;white-space:nowrap}

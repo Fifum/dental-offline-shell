@@ -18,7 +18,7 @@ body{letter-spacing:0;font-feature-settings:"cv05"}  /* cv05: «l» with a tail,
 
 /* headings: Inter, semibold, no small caps (they were the serif's) */
 h1,h2,.m-h h3,.panel h3,.phead2 h2,.ph-main h2,.sub-h,.cal-sub h1,.g-day,.doc-cat .muted,.auth-brand .ab-t,.auth-box h2,
-.setup-card h3,.next-card .nc-tm,.gh-av,.dw-h h3,.ask-c h3,.sn-tile b,.sn-done h3{font-variant:normal;letter-spacing:-.01em;font-weight:600}
+.setup-card h3,.next-card .nc-tm,.gh-av,.dw-h h3,.ask-c h3,.sn-done h3{font-variant:normal;letter-spacing:-.01em;font-weight:600}
 .doc-cat .muted{font-weight:500}
 
 /* the brand mark and printed documents keep the clinic's serif */

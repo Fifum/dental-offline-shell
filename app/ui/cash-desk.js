@@ -56,7 +56,9 @@ function cdMethodTiles(sel) {
 }
 
 /* ------------------------------------------------------------------ «Касса»: the tiles */
-const cdTile = (k, ic, title, sub, main) => `<button type="button" class="cd-tile${main ? " main" : ""}" data-cd="${k}">${ic}<b>${title}</b><small>${sub}</small></button>`;
+/* 3.23.1: the common action tile (tiles.js), colored by what the money does — none of them filled */
+const CD_TONE = {pay: "in", adv: "in", in: "in", back: "out", exp: "out", out: "out", give: "move", close: "doc", open: "doc"};
+const cdTile = (k, ic, title, sub) => actTile({icon: ic, title, sub, tone: CD_TONE[k], data: {cd: k}});
 
 /** The tiles of «Касса». `r` is the answer of api.cash_shift() (the shift and the reasons of «Внести» / «Изъять»); without it the
  *  tiles that need the shift are fetched here when the rights allow. */
@@ -66,7 +68,7 @@ async function cashTiles(host, r) {
   const sh = r && r.shift, pay = can("payments");
   const today = (($("#cashDay") && $("#cashDay").value) || iso(new Date())) === iso(new Date());
   const t = [];
-  if (pay) t.push(cdTile("pay", CD_IC.pay, "Оплата лечения", "Принять оплату от пациента", true),
+  if (pay) t.push(cdTile("pay", CD_IC.pay, "Оплата лечения", "Принять оплату от пациента"),
                   cdTile("adv", CD_IC.adv, "Внесение аванса", "Принять предоплату"),
                   cdTile("back", CD_IC.back, "Возврат средств", "Вернуть аванс пациенту"));
   if (canAny("expenses_day", "accounting") && today && $("#dxHost")) t.push(cdTile("exp", CD_IC.exp, "Дневные расходы", "Записать расход за день"));
@@ -75,7 +77,7 @@ async function cashTiles(host, r) {
                         cdTile("out", CD_IC.out, "Изъять из кассы", "Расход из кассы, размен"),
                         cdTile("close", CD_IC.close, "Закрытие смены", "Пересчёт и остаток кассы"));
   if (pay && r && !sh) t.push(cdTile("open", CD_IC.open, "Открытие смены", "Наличные на начало дня"));
-  host.innerHTML = t.length ? `<div class="cd-tiles" role="group" aria-label="Действия кассы">${t.join("")}</div>` : "";
+  host.innerHTML = t.length ? actTiles(t, "Действия кассы") : "";
   const act = {
     pay: () => cdPay({}),
     adv: () => cdPay({purpose: "adv"}),
@@ -91,7 +93,7 @@ async function cashTiles(host, r) {
       try { await api.cash_shift_open({open_cash: v[0]}); toast("Смена открыта"); loadCash(); } catch (e) { toast(errText(e), true); }
     },
   };
-  $$(".cd-tile", host).forEach(b => b.onclick = () => act[b.dataset.cd] && act[b.dataset.cd]());
+  $$("[data-cd]", host).forEach(b => b.onclick = () => act[b.dataset.cd] && act[b.dataset.cd]());
 }
 
 /* ------------------------------------------------------------------ «Ждут сверки» */

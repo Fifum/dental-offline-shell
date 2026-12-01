@@ -93,8 +93,10 @@ async function eqOverview() {
   const m = o.money, edit = can("equipment"), c = o.condition, tot = c.ok + c.service + c.faulty;
   const pct = n => tot ? `${(n * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %` : "0 %";
   const maxCat = Math.max(1, ...o.by_category.map(g => m ? g.cost : g.count));
-  const acts = [edit && ["add", EQX.plus, "Добавить оборудование"], edit && ["qr", EQX.qr, "Печать QR-этикеток"], can("equipment") && ["repair", EQX.wrench, "Создать заявку на ремонт"],
-    can("equipment") && ["inv", EQX.check, "Провести инвентаризацию"], can("equipment") && ["plan", EQX.cal, "Запланировать ТО"]].filter(Boolean);
+  // 3.23.1: the common action tiles (tiles.js), small: new equipment comes in, a repair is a fault, labels and the count check, ТО is the plan
+  const acts = [edit && ["add", EQX.plus, "Добавить оборудование", "in"], edit && ["qr", EQX.qr, "Печать QR-этикеток", "move"],
+    can("equipment") && ["repair", EQX.wrench, "Создать заявку на ремонт", "out"], can("equipment") && ["inv", EQX.check, "Провести инвентаризацию", "move"],
+    can("equipment") && ["plan", EQX.cal, "Запланировать ТО", "doc"]].filter(Boolean);
   const at = o.attention;
   body.innerHTML = `<div class="eqs">
     <div class="eqs-tiles">${m ? eqTile(EQX.box, "Всего единиц", o.total) + eqTile(EQX.coins, "Первоначальная стоимость", eqMoney(m.cost)) + eqTile(EQX.pie, "Остаточная стоимость", eqMoney(m.residual)) + eqTile(EQX.calc, "Амортизация в месяц", eqMoney(m.monthly))
@@ -108,7 +110,7 @@ async function eqOverview() {
     </div>
     <div class="eqs-g2">
       <section class="eqs-card"><h3>${EQX.cal}Ближайшие события</h3>${o.events.length ? `<div class="eqs-ev">${o.events.slice(0, 6).map(x => `<button data-e="${esc(x.equipment_id)}" class="${x.overdue ? "late" : ""}">${x.kind === "replace" ? EQX.cart : x.kind === "use_end" ? EQX.doc : x.kind.startsWith("plan_v") ? EQX.cycle : EQX.wrench}<span><b>${esc(x.title)}</b><small>${esc(x.name)}</small></span><em>${x.overdue ? "просрочено · " : ""}${eqShortDate(x.date)}</em></button>`).join("")}</div>` : `<div class="muted">На ближайшие два месяца ничего не запланировано</div>`}</section>
-      <section class="eqs-card"><h3>Быстрые действия</h3><div class="eqs-acts">${acts.map(([k, ic, t]) => `<button data-act="${k}">${ic}<span>${t}</span></button>`).join("")}</div></section>
+      <section class="eqs-card"><h3>Быстрые действия</h3>${actTiles(acts.map(([k, ic, t, tone]) => actTile({icon: ic, title: t, tone, data: {act: k}})), "Быстрые действия", true)}</section>
     </div>
     <div class="eqs-g2">
       <section class="eqs-card"><h3>${EQX.warn}Оборудование к замене ${o.to_replace.length ? `<i class="eqs-cnt">${o.to_replace.length}</i>` : ""}</h3>${o.to_replace.length ? `<div class="eqs-repl">${o.to_replace.slice(0, 5).map(x => `<button data-e="${esc(x.id)}"><span class="sn-mat sm">${phHtml(x.photo_id, "", eqPic(x.name, x.category))}</span><span><b>${esc(x.name)}</b><small>${esc([x.inv_number, x.why].filter(Boolean).join(" · "))}</small></span><em class="${x.urgent ? "bad" : "warn"}">${x.urgent ? "Замена" : "План"}</em></button>`).join("")}</div>` : `<div class="muted">${m ? "Нет оборудования с истекающим сроком службы" : "Нет оборудования с запланированной заменой"}</div>`}</section>

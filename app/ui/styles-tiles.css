@@ -1,0 +1,39 @@
+/* ===== 3.23.1 One look for the action tiles: «Склад → Главная», «Касса», «Оборудование → Обзор» (tiles.js) =====
+   A calm card (white, graphite in the dark) with the icon in a colored square; the color says what the action does:
+   tone-in comes in (green), tone-out goes out (red), tone-move moves or is checked (blue), tone-doc a request, the shift (amber).
+   The theme's tokens only (styles-brand.css, styles-theme.css, styles-type.css), so the dark theme comes with them.
+   Loaded before styles-type.css and styles-skin.css. */
+
+.tone-in{--tone:var(--ok);--tone-bg:var(--ok-soft);--tone-line:var(--ok-line)}
+.tone-out{--tone:var(--accent);--tone-bg:var(--accent-soft);--tone-line:var(--accent-line)}
+.tone-move{--tone:var(--blue);--tone-bg:var(--blue-soft);--tone-line:var(--blue-line)}
+.tone-doc{--tone:var(--warn);--tone-bg:var(--warn-soft);--tone-line:var(--warn-line)}
+
+/* four in a row while the row is 720 px wide or more, else two (never 3 + 1): the narrowest track is a quarter of the row
+   above 720 px and a half below — `(720px - 100%) * 999` jumps from one limit of clamp() to the other */
+.act-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(25% - 10px,(720px - 100%) * 999,50% - 7px),1fr));gap:12px}
+.act-tile{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  min-width:0;min-height:124px;padding:16px 12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);
+  box-shadow:var(--shadow-card);text-align:center;color:var(--ink);
+  transition:border-color 120ms ease,background-color 120ms ease,transform 120ms var(--ease-out,ease)}
+.act-tile>i{display:grid;place-items:center;flex:none;width:44px;height:44px;margin:0 0 7px;border-radius:12px;
+  background:var(--tone-bg);color:var(--tone);font-style:normal}
+.act-tile svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.act-tile .fill-bg{fill:var(--tone-bg)}
+.act-tile b{max-width:100%;font-size:15.5px;font-weight:600;line-height:1.2;letter-spacing:-.01em;text-wrap:balance}
+.act-tile small{max-width:100%;font-size:12.5px;line-height:1.3;color:var(--muted)}
+.act-tile:hover:not(:disabled){border-color:var(--tone-line);background:var(--panel2)}
+.act-tile:active:not(:disabled){transform:scale(.98)}
+.act-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.act-tile:disabled{opacity:.45;cursor:not-allowed}
+
+/* small tiles in a card: the icon on the left, the title on the right; 188 px keeps «инвентаризацию» whole on one line */
+.act-tiles.compact{grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:10px}
+.act-tiles.compact .act-tile{flex-direction:row;justify-content:flex-start;gap:10px;min-height:62px;padding:10px;text-align:left}
+.act-tiles.compact .act-tile>i{width:36px;height:36px;margin:0;border-radius:10px}
+.act-tiles.compact .act-tile svg{width:20px;height:20px}
+.act-tiles.compact .act-tile b{min-width:0;font-size:14px;font-weight:500;letter-spacing:0;text-wrap:pretty;overflow-wrap:break-word;hyphens:auto}
+
+@media (max-width:760px){.act-tile{min-height:104px;padding:12px 10px}}
+@media (max-width:380px){.act-tile b{font-size:14px}.act-tile small{font-size:12px}}
+@media (prefers-reduced-motion:reduce){.act-tile{transition:none}.act-tile:active:not(:disabled){transform:none}}
