@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS day_reports(
 CREATE TABLE IF NOT EXISTS report_settings(k TEXT PRIMARY KEY, v TEXT, updated_at TEXT);
 """
 _DB = None  # 3.21.3: the clinic's database (Daily binds it) — where the settings of the report live
+WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 METHODS = ["Наличные из кассы", "Карта клиники", "Перевод", "Свои деньги сотрудника"]
 # what the front desk usually pays for during a day — first in the list
 DAY_CATEGORIES = ["Хозяйственные расходы", "Транспорт и доставка", "Материалы и закупки", "Ремонт и обслуживание", "Прочее"]
@@ -68,6 +69,11 @@ def _rub(v):
 
 def _fmt(d):
     return f"{d[8:10]}.{d[5:7]}.{d[:4]}"
+
+
+def _plural(n, one, few, many):
+    n = abs(int(n))
+    return one if n % 10 == 1 and n % 100 != 11 else few if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else many
 
 
 SECRETS = {"pass_enc": "mail_pass", "tg_token_enc": "tg_token"}  # field of the settings → row of report_settings
@@ -553,29 +559,147 @@ class Daily:
         return "\n".join(lines)
 
     def xlsx(self, rep) -> bytes:
+        """3.22.1: the report as a workbook to read and print — «Сводка» (the main figures, money by methods, the cash shifts, the
+        stock, the records, the equipment) and a sheet for every list: «Расходы», «Передачи», «Склад», «Оборудование»."""
         import xlsx  # noqa: PLC0415
-        rows = [[r["created_at"][11:16], r["category"], r["amount"], r["method"], "есть" if r["doc"] else "нет", r["comment"] or "", r["user_name"] or ""]
-                for r in rep["rows"]]
-        rows += [[], ["", "Итого", rep["total"]], ["", "С документами", rep["doc"]], ["", "Без документов", rep["nodoc"]]]
-        c = rep["cash"] or {}
+        b = xlsx.Book()
+        day, c, ct, st, eq, dp = rep["day"], rep["cash"] or {}, rep.get("transfers"), rep.get("stock"), rep.get("eq"), rep.get("dp")
+        brand = config.BRAND.get("name") or "Клиника"
+        sub = f"{brand} · {WEEKDAYS[date.fromisoformat(day).weekday()]} · сформирован {datetime.now():%d.%m.%Y %H:%M}"
+        when = lambda at: at[11:16] if at[:10] == day else f"{_fmt(at)} {at[11:16]}"  # noqa: E731
+        sheets = []
+
+        s = b.sheet("Сводка", [46, 17, 17, 17, 17, 17])
+        s.title(f"Отчёт за {_fmt(day)}", sub)
+        main = []
         if c:
-            rows += [[], ["", "Поступило денег", c.get("money_total", c.get("total", 0))]] + [["", m, v] for m, v in (c.get("by_method") or {}).items() if v]
-        st = rep.get("stock")
-        if st and st["rows"]:
-            rows += [[], ["Склад"]] + [["", ("Приход" if r["kind"] == "receipt" else "Списание") + (f" № {r['number']}" if r["number"] else ""), r["total"] or 0,
-                                         r["supplier_name"] or r["reason"] or "", "нет" if r["nodoc"] else "есть", "", r["user_name"] or ""] for r in st["rows"]]
-        ct = rep.get("transfers")
-        if ct:  # 3.22: the act's number, the sum, who handed it over, to whom, its state
-            rows += [[], ["Передачи денег из кассы (не расход)"]] + [
-                [t["created_at"][11:16] if t["created_at"][:10] == rep["day"] else f"{_fmt(t['created_at'])} {t['created_at'][11:16]}",
-                 f"Передача № {t['number']}", t["amount"], f"{t['created_by'] or ''} → {t['to_name'] or ''}", "", t["status_title"],
-                 t["comment"] or ""] for t in ct["made"] + [x for x in ct["open"] if x["id"] not in {m["id"] for m in ct["made"]}]]
-        dp = rep.get("dp")
+            main.append(("Поступило денег", c.get("money_total", c.get("total", 0)), "money", "good"))
+        main.append(("Расходы за день", rep["total"], "money", ""))
+        if rep["nodoc"]:
+            main.append(("из них без документов", rep["nodoc"], "money", "bad"))
+        if rep["shifts"]:
+            last = rep["shifts"][-1]
+            if last.get("closed_at") and last.get("counted_cash") is not None:
+                main.append(("Наличных в кассе (пересчитано при закрытии)", last["counted_cash"], "money", ""))
+            else:
+                main.append(("Наличных в кассе по расчёту смены", last.get("expected_cash") or 0, "money", ""))
+        if ct and ct["made"]:
+            main.append(("Передано из кассы по актам (не расход)", ct["made_sum"], "money", ""))
+        if ct and ct["open"]:
+            main.append(("Не подтверждено получателями", ct["open_sum"], "money", "bad"))
+        s.section("Главное")
+        s.pairs(main, big=True)
+
+        if c:
+            import loyalty  # noqa: PLC0415
+            total = c.get("money_total", c.get("total", 0)) or 0
+            rows = []
+            for m, v in (c.get("by_method") or {}).items():
+                if not v:
+                    continue
+                if m in (loyalty.CERT, loyalty.BONUS):
+                    rows.append([(f"{m} (оплата не деньгами)", "muted"), (v, "muted"), ""])
+                else:
+                    rows.append([m, v, v / total if total else ""])
+            if c.get("cert_sold"):
+                rows.append(["Продано сертификатов", c["cert_sold"], c["cert_sold"] / total if total else ""])
+            if c.get("refunds"):
+                rows.append([("Возвраты пациентам", "bad"), (-c["refunds"], "bad"), ""])
+            s.section("Поступления по способам оплаты")
+            if rows:
+                s.table(["Способ оплаты", "Сумма", "Доля"], ["text", "money", "pct"], rows, total=["Поступило денег", total, 1 if total else ""])
+            else:
+                s.note("За день оплат не было.")
+
+        if rep["shifts"]:
+            s.section("Кассовые смены")
+            rows = []
+            for sh in rep["shifts"]:
+                diff = sh.get("diff_cash")
+                rows.append([f"{when(sh['opened_at'])} — {when(sh['closed_at']) if sh.get('closed_at') else 'открыта'}",
+                             sh.get("opened_by") or "—", sh.get("closed_by") or "—", sh.get("expected_cash") or 0,
+                             sh.get("counted_cash") if sh.get("counted_cash") is not None else "",
+                             "" if diff is None else (diff, "bad" if abs(diff) >= 0.01 else "good")])
+            s.table(["Смена", "Открыл(а)", "Закрыл(а)", "По расчёту", "Пересчитано", "Разница"],
+                    ["text", "text", "text", "money", "money", "money"], rows)
+            for sh in rep["shifts"]:
+                if sh.get("late_warning"):
+                    s.note("Внимание: " + sh["late_warning"])
+
+        if st and (st["rows"] or st["service"]):
+            s.section("Склад")
+            s.pairs([("Приход", st["receipt"], "money", "", f"без документов {_rub(st['receipt_nodoc'])}" if st["receipt_nodoc"] else ""),
+                     ("Списание", st["writeoff"], "money", "", f"без документов {_rub(st['writeoff_nodoc'])}" if st["writeoff_nodoc"] else ""),
+                     ("Списано по услугам", st["service"], "money", "")])
         if dp and (dp["total"] or dp["window"]):
-            rows += [[], ["", "Медкарта: записей за день", dp["total"]], ["", "Не перенесено в Dentist Plus", dp["pending"]]]
-            rows += [["", x["doctor_name"], x["n"]] for x in dp["by_doctor"]]
-            rows += [["", f"Не перенесено за {dp['days']} дн.", dp["window"]]]
-        return xlsx.build(f"Расходы {_fmt(rep['day'])}", ["Время", "Статья", "Сумма", "Как оплачено", "Документ", "Комментарий", "Кто внёс"], rows)
+            s.section("Медкарта и Dentist Plus")
+            s.pairs([("Записей в медкарте за день", dp["total"], "int", ""),
+                     ("Не перенесено в Dentist Plus", dp["pending"], "int", "bad" if dp["pending"] else "good")]
+                    + [(x["doctor_name"], x["n"], "int", "indent") for x in dp["by_doctor"]]
+                    + ([(f"Не перенесено за {dp['days']} дн. всего", dp["window"], "int", "bad")] if dp["window"] > dp["pending"] else []))
+        if eq:
+            s.section("Оборудование: сроки ТО и работ")
+            s.pairs([("Просрочено", eq["overdue"], "int", "bad" if eq["overdue"] else "good"),
+                     (f"В ближайшие {eq['days']} дн.", eq["soon"], "int", "")])
+
+        # --- the lists
+        e = b.sheet("Расходы")
+        sheets.append("Расходы")
+        e.title(f"Расходы за {_fmt(day)}", sub)
+        rows = [[r["created_at"][11:16], r["category"], r["amount"], r["method"], "есть" if r["doc"] else ("нет", "bad"),
+                 r["comment"] or "", r["user_name"] or ""] for r in rep["rows"]]
+        if rows:
+            e.table(["Время", "Статья", "Сумма", "Как оплачено", "Документ", "На что", "Кто внёс"],
+                    ["center", "text", "money", "text", "center", "text", "text"], rows,
+                    total=["Итого", f"{len(rows)} {_plural(len(rows), 'расход', 'расхода', 'расходов')}", rep["total"]], filter=True, freeze=True)
+            e.section("По статьям")
+            e.table(["Статья", "Сумма", "Доля"], ["text", "money", "pct"],
+                    [[k, v, v / rep["total"] if rep["total"] else ""] for k, v in rep["by_category"].items()],
+                    total=["Итого", rep["total"], 1 if rep["total"] else ""])
+            e.pairs([("С документами", rep["doc"], "money", ""), ("Без документов", rep["nodoc"], "money", "bad" if rep["nodoc"] else "")])
+        else:
+            e.note("Расходов за день нет.")
+
+        if ct:
+            import cash_transfer  # noqa: PLC0415
+            t = b.sheet("Передачи")
+            sheets.append("Передачи")
+            t.title(f"Передачи денег из кассы за {_fmt(day)}", "Передача — не расход клиники: деньги меняют место хранения")
+            heads = ["№ акта", "Когда", "Сумма", "Передал(а)", "Получил(а)", "Куда", "Состояние", "Основание"]
+            kinds = ["text", "center", "money", "text", "text", "text", "text", "text"]
+            mark = {"confirmed": "good", "returned": "muted", "rejected": "bad", "pending": "bad"}
+
+            def row(x):
+                return [x["number"], when(x["created_at"]), x["amount"], x["created_by"] or "—", x["to_name"] or "—",
+                        cash_transfer.DESTS.get(x["dest"], ""), (x["status_title"], mark.get(x["status"], "")),
+                        x.get("reject_reason") if x["status"] == "rejected" else (x["comment"] or "")]
+            if ct["made"]:
+                t.section("За день")
+                t.table(heads, kinds, [row(x) for x in ct["made"]], total=["Итого", "", ct["made_sum"]], freeze=False)
+            if ct["open"]:
+                t.section("Не подтверждены получателем (за все дни)")
+                t.table(heads, kinds, [row(x) for x in ct["open"]], total=["Итого", "", ct["open_sum"]])
+
+        if st and st["rows"]:
+            k = b.sheet("Склад")
+            sheets.append("Склад")
+            k.title(f"Склад за {_fmt(day)}: приход и списание", sub)
+            k.table(["Документ", "Сумма", "Документ есть", "Поставщик или причина", "Кто"], ["text", "money", "center", "text", "text"],
+                    [[("Приход" if r["kind"] == "receipt" else "Списание") + (f" № {r['number']}" if r["number"] else ""), r["total"] or 0,
+                      ("нет", "bad") if r["nodoc"] else "есть", r["supplier_name"] or r["reason"] or "", r["user_name"] or ""] for r in st["rows"]],
+                    filter=True, freeze=True)
+
+        if eq:
+            q = b.sheet("Оборудование")
+            sheets.append("Оборудование")
+            q.title("Оборудование: сроки ТО и работ", f"на {_fmt(day)} · просрочено {eq['overdue']}, в ближайшие {eq['days']} дн. — {eq['soon']}")
+            q.table(["Срок", "Работа", "Оборудование", "Инв. №", "Состояние"], ["center", "text", "text", "center", "text"],
+                    [[_fmt(x["date"]), x["title"], x["name"], x["inv_number"] or "", ("просрочено", "bad") if x["overdue"] else "скоро"]
+                     for x in eq["items"]], filter=True, freeze=True)
+
+        s.blank(10)
+        s.note("Подробно — на листах: " + ", ".join(f"«{n}»" for n in sheets) + ". Отчёт отправлен программой автоматически.")
+        return b.bytes()
 
     # ------------------------------------------------------------ sending --
     def send(self, day, cash=None, who="", force=False) -> dict:

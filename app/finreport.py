@@ -374,26 +374,143 @@ class PeriodReports:
         return "\n".join(lines)
 
     def xlsx(self, rep) -> bytes:
+        """3.22.1: the week's or the month's report as a workbook — «Сводка» (money against the previous period, methods, accounts,
+        the profit and the plan of the month) and the lists: by days or months, expenses, the items of the P&L, the salaries, the
+        timesheet, the cash shifts."""
         import xlsx  # noqa: PLC0415
-        c = rep["money"]
-        rows = [["Деньги", "Поступило", c["in"]]] + [["", m, v] for m, v in c["in_by_method"].items()]
-        rows += [["", "Ушло", c["out"]], ["", "с документами", c["out_doc"]], ["", "без документов", c["out_nodoc"]]]
-        rows += [["", k, v] for k, v in c["out_by_category"].items()]
-        rows += [["", "Итог", c["net"]]] + [["Счёт", a["name"], a["in"] - a["out"]] for a in c["accounts"]]
-        if c["rows"]:
-            rows += [[]] + [["По дням" if c["group"] == "day" else "По месяцам", r["period"], r["in"], r["out"], r["net"]] for r in c["rows"]]
+        c, month = rep["money"], rep["kind"] == "month"
+        b = xlsx.Book()
+        brand = config.BRAND.get("name") or "Клиника"
+        head = f"Отчёт за {rep['title'].lower()}" if month else f"Отчёт за неделю {_fmt(rep['from'])[:5]} — {_fmt(rep['to'])}"
+        sub = f"{brand} · {_fmt(rep['from'])} — {_fmt(rep['to'])} · сформирован {datetime.now():%d.%m.%Y %H:%M}"
+        prev = "Прошлый месяц" if month else "Прошлая неделя"
+        sheets = []
+
+        def change(cur, old):
+            return round((cur - old) / old, 4) if old else ""
+
+        s = b.sheet("Сводка", [46, 17, 17, 17, 17])
+        s.title(head, sub)
+        s.section("Деньги")
+        net_prev = round((rep["prev_in"] or 0) - (rep["prev_out"] or 0), 2)
+        s.table(["Показатель", "За период", prev, "Изменение"], ["text", "money", "money", "pct"], [
+            [("Поступило денег", "bold"), (c["in"], "good"), rep["prev_in"], change(c["in"], rep["prev_in"])],
+            ["Ушло денег", c["out"], rep["prev_out"], change(c["out"], rep["prev_out"])],
+            [("с документами", "muted"), (c["out_doc"], "muted"), "", ""],
+            [("без документов", "bad" if c["out_nodoc"] else "muted"), (c["out_nodoc"], "bad" if c["out_nodoc"] else "muted"), "", ""],
+            *([[("возвраты пациентам", "muted"), (c["refunds"], "muted"), "", ""]] if c["refunds"] else [])],
+            total=["Итог движения денег", c["net"], net_prev, change(c["net"], net_prev) if net_prev > 0 else ""])
+        if c["in_by_method"]:
+            s.section("Поступления по способам оплаты")
+            s.table(["Способ оплаты", "Сумма", "Доля"], ["text", "money", "pct"],
+                    [[m, v, v / c["in"] if c["in"] else ""] for m, v in c["in_by_method"].items()], total=["Итого", c["in"], 1 if c["in"] else ""])
+        acc = [a for a in c["accounts"] if a["in"] or a["out"] or a["moves_in"] or a["moves_out"]]
+        if acc:
+            s.section("Счета и касса")
+            s.table(["Счёт", "Пришло", "Ушло", "Перемещения", "Итог"], ["text", "money", "money", "money_s", "money"],
+                    [[a["name"], a["in"], a["out"], round(a["moves_in"] - a["moves_out"], 2), (a["net"], "bad" if a["net"] < 0 else "")] for a in acc])
+        if c["shift_diffs"]:
+            s.note(f"Кассовых смен с расхождением: {c['shift_diffs']} — подробно на листе «Смены».")
         p = rep.get("pnl")
         if p:
-            rows += [[], ["Прибыль и убытки", "Поступления", p["revenue"]], ["", "Переменные расходы", p["variable"]],
-                     ["", "Маржинальная прибыль", p["margin"]], ["", "Постоянные расходы", p["fixed"]],
-                     ["", "Операционная прибыль", p["operating"]], ["", "Налоги и взносы", p["taxes"]], ["", "Чистая прибыль", p["net"]]]
-            rows += [["Статьи", x["name"], x["amount"]] for x in p["lines"]]
-        pr = rep.get("payroll")
-        if pr and pr["rows"]:
-            rows += [[]] + [["Зарплата", r["name"], r["earned"], r["bonus"], r["due"]] for r in pr["rows"]]
-        for t in rep.get("timesheet") or []:
-            rows.append(["Табель", t["name"], t["fact_h"], t["plan_h"], t["late_n"], t["late_min"], t["absent_n"]])
-        return xlsx.build(rep["title"], ["Раздел", "Строка", "Сумма / часы", "", "", "", ""], rows)
+            s.section("Прибыль и убытки (управленческий учёт)")
+            pp = rep.get("pnl_prev") or {}
+            s.pairs([("Поступления", p["revenue"], "money", "bold", f"{prev.lower()}: {_rub(pp['revenue'])}" if pp.get("has_data") else ""),
+                     ("Переменные расходы", p["variable"], "money", "indent"),
+                     ("Маржинальная прибыль", p["margin"], "money", "bold"),
+                     ("Постоянные расходы", p["fixed"], "money", "indent"),
+                     ("Операционная прибыль", p["operating"], "money", "bold"),
+                     ("Налоги и взносы", p["taxes"], "money", "indent"),
+                     ("Чистая прибыль", p["net"], "money", "total",
+                      (f"{str(p['net_share']).replace('.', ',')} % поступлений" if p["net_share"] is not None else "")
+                      + (f"; {prev.lower()}: {_rub(pp['net'])}" if pp.get("has_data") else ""))])
+            if p["break_even"] is not None:
+                s.pairs([("Точка безубыточности", p["break_even"], "money", "muted")])
+        k = rep.get("kpi") or {}
+        names = {"revenue": ("Поступления", "money"), "visits": ("Приёмы", "int"), "new_patients": ("Новые пациенты", "int")}
+        rows = [[names[m][0], (v.get("plan") or "", "", names[m][1]), (v.get("fact") or 0, "", names[m][1]),
+                 (v["pct"] / 100 if v.get("pct") is not None else "", "good" if (v.get("pct") or 0) >= 100 else "")]
+                for m, v in k.items() if m in names and (v.get("plan") or v.get("fact"))]
+        if rows:
+            s.section("План месяца")
+            s.table(["Показатель", "План", "Факт", "Выполнено"], ["text", "money", "money", "pct"], rows)
+        if rep.get("lines"):
+            s.section("Неделя")
+            for x in rep["lines"]:
+                s.note(x)
+
+        # --- the lists
+        if c["rows"]:
+            name = "По дням" if c["group"] == "day" else "По месяцам"
+            d = b.sheet(name)
+            sheets.append(name)
+            d.title(f"Движение денег {name.lower()}", sub)
+            wd = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
+
+            def per(x):
+                if c["group"] == "day" and len(x) == 10:
+                    return f"{_fmt(x)} {wd[date.fromisoformat(x).weekday()]}"
+                return month_title(x) if len(x) == 7 else x
+            d.table(["Период", "Пришло", "Ушло", "Итог", "Нарастающим итогом"], ["text", "money", "money", "money", "money"],
+                    [[per(r["period"]), r["in"], r["out"], (r["net"], "bad" if r["net"] < 0 else ""), r["cum"]] for r in c["rows"]],
+                    total=["Итого", c["in"], c["out"], c["net"], ""], freeze=True)
+        if c["out_by_category"] or c["moves"]:
+            e = b.sheet("Расходы")
+            sheets.append("Расходы")
+            e.title("Куда ушли деньги", sub)
+            if c["out_by_category"]:
+                e.table(["Статья", "Сумма", "Доля"], ["text", "money", "pct"],
+                        [[k_, v, v / c["out"] if c["out"] else ""] for k_, v in c["out_by_category"].items()], total=["Итого", c["out"], 1 if c["out"] else ""],
+                        freeze=True)
+            if c["moves"]:
+                e.section("Перемещения наличных (не расход)")
+                e.table(["Операция", "Сумма"], ["text", "money_s"], [[k_, v] for k_, v in c["moves"].items()])
+        if p and p["lines"]:
+            o = b.sheet("Статьи ОПиУ")
+            sheets.append("Статьи ОПиУ")
+            o.title(f"Статьи расходов: {rep['title'].lower()}", sub)
+            o.table(["Статья", "Сумма"], ["text", "money"], [[x["name"], x["amount"]] for x in p["lines"]],
+                    total=["Итого", round(sum(x["amount"] for x in p["lines"]), 2)], freeze=True)
+        pr, mo = rep.get("payroll"), rep.get("motivation")
+        if (pr and pr["rows"]) or (mo and mo["rows"]):
+            z = b.sheet("Зарплата")
+            sheets.append("Зарплата")
+            z.title(f"Зарплата: {rep['title'].lower()}", sub)
+            if pr and pr["rows"]:
+                z.table(["Сотрудник", "Начислено", "в т. ч. премия", "К выплате"], ["text", "money", "money", "money"],
+                        [[r["name"], r["earned"], r["bonus"], (r["due"], "bad" if r["due"] > 0 else "")] for r in pr["rows"]],
+                        total=["Итого", pr["earned"], round(sum(r["bonus"] or 0 for r in pr["rows"]), 2), pr["due"]], freeze=True)
+                z.pairs([("Выплачено за месяц", pr["paid_out"], "money", "")])
+            if mo and mo["rows"]:
+                z.section("Мотивация администраторов")
+                z.table(["Сотрудник", "Сумма"], ["text", "money"], [[r["name"], r["total"]] for r in mo["rows"]], total=["Итого", mo["total"]])
+        ts = rep.get("timesheet") or []
+        if ts:
+            t = b.sheet("Табель")
+            sheets.append("Табель")
+            t.title("Табель", sub)
+            t.table(["Сотрудник", "Отработано", "По графику", "Опозданий", "Минут опозданий", "Дней без отметки", "Без отметки ухода"],
+                    ["text", "hours", "hours", "int", "int", "int", "int"],
+                    [[x["name"], x["fact_h"], x["plan_h"], (x["late_n"], "bad" if x["late_n"] else ""), (x["late_min"], "bad" if x["late_min"] else ""),
+                      (x["absent_n"], "bad" if x["absent_n"] else ""), (x["noleave_n"], "bad" if x["noleave_n"] else "")] for x in ts],
+                    total=["Итого", round(sum(x["fact_h"] or 0 for x in ts), 1), round(sum(x["plan_h"] or 0 for x in ts), 1),
+                           sum(x["late_n"] or 0 for x in ts), sum(x["late_min"] or 0 for x in ts), sum(x["absent_n"] or 0 for x in ts),
+                           sum(x["noleave_n"] or 0 for x in ts)], freeze=True)
+        if c["shifts"]:
+            m = b.sheet("Смены")
+            sheets.append("Смены")
+            m.title("Кассовые смены", sub)
+            m.table(["Открыта", "Кто открыл", "Закрыта", "Кто закрыл", "По расчёту", "Пересчитано", "Разница наличных", "Разница по карте"],
+                    ["center", "text", "center", "text", "money", "money", "money", "money"],
+                    [[f"{_fmt(x['opened_at'])} {x['opened_at'][11:16]}", x["opened_by"] or "",
+                      f"{_fmt(x['closed_at'])} {x['closed_at'][11:16]}" if x["closed_at"] else ("открыта", "muted"), x["closed_by"] or "",
+                      x["expected_cash"] or 0, x["counted_cash"] if x["counted_cash"] is not None else "",
+                      "" if x["diff_cash"] is None else (x["diff_cash"], "bad" if abs(x["diff_cash"]) >= 0.01 else "good"),
+                      "" if x["diff_card"] is None else (x["diff_card"], "bad" if abs(x["diff_card"]) >= 0.01 else "good")] for x in c["shifts"]],
+                    filter=True, freeze=True)
+        s.blank(10)
+        s.note(DP_NOTE + (" Подробно — на листах: " + ", ".join(f"«{n}»" for n in sheets) + "." if sheets else ""))
+        return b.bytes()
 
     def subject(self, rep) -> str:
         what = f"отчёт за {rep['title'].lower()}" if rep["kind"] == "month" else f"отчёт за неделю {_fmt(rep['from'])[:5]} — {_fmt(rep['to'])}"
