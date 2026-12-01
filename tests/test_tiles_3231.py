@@ -66,6 +66,28 @@ check("«Оборудование»: the tones", all(f'"{t}", "{tn}"]' in eqs fo
     ("Добавить оборудование", "in"), ("Печать QR-этикеток", "move"), ("Создать заявку на ремонт", "out"),
     ("Провести инвентаризацию", "move"), ("Запланировать ТО", "doc"))))
 
+# ------------------------------------------------------------------ 3.23.2: «Лаборатория» has them too
+lab, medcss = ui("lab.js"), ui("styles-medcard.css")
+check("«Лаборатория»: the tiles on top of the screen", '<div id="labTiles">${labTiles()}</div>' in lab and 'actTiles(t, "Действия лаборатории")' in lab
+      and "#labTiles{margin:0 0 14px}" in medcss)
+check("…after app.js and tiles.js on the page", scripts.index("tiles.js") < scripts.index("lab.js"))
+for title, sub, tn, key in (("Новый заказ-наряд", "Отправить работу в лабораторию", "move", "new"),
+                            ("Принять работу", "Вернулась на примерку или готова", "in", "back"),
+                            ("Оплатить лаборатории", "Отметить наряды и записать расход", "out", "pay"),
+                            ("Лаборатории", "Справочник: телефоны и контакты", "doc", "dir")):
+    check(f"«Лаборатория»: the tile «{title}», {tn}", f'title: "{title}", sub: "{sub}", tone: "{tn}", data: {{lab: "{key}"}}' in lab)
+check("«Лаборатория»: the rights — orders with «lab», paying with «accounting»", lab.count('if (can("lab")) t.push(') == 2
+      and 'if (can("accounting")) t.push(actTile({icon: LAB_IC.pay' in lab)
+check("«Лаборатория»: the tiles do what the buttons did", all(w in lab for w in (
+    "new: () => openLabOrder({}, loadLab)", "back: labReturn", 'S.labFilter = "unpaid"; await loadLab();', "dir: openLabsDir",
+    '$$("[data-lab]", body)')))
+check("«Лаборатория»: the toolbar has no buttons the tiles replace", 'id="labNew"' not in lab and 'id="labDir"' not in lab)
+check("«Принять работу»: the open orders, «на примерку» and «Готова» by api.lab_status", "async function labReturn()" in lab
+      and 'api.lab_orders("open", null)' in lab and 'data-st="fitting"' in lab and 'data-st="ready"' in lab and "api.lab_status(" in lab)
+auth = (ROOT / "app" / "auth.py").read_text(encoding="utf-8")
+check("…which the right «lab» guards on the server", '"lab_status": "lab"' in auth)
+check("the icons of the lab: the line style of the program", all(s in lab for s in ('order: \'<svg viewBox="0 0 24 24">', 'class="fill-bg"')))
+
 # ------------------------------------------------------------------ the old looks are gone
 old = re.compile(r"\b(sn-tiles?|cd-tiles?|eqs-acts)\b(?!2)")
 for f in sorted(UI.glob("*.js")) + sorted(UI.glob("*.css")) + sorted(UI.glob("*.html")):

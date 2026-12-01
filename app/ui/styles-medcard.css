@@ -114,6 +114,9 @@
 .fam-disc{display:block;margin-top:4px;font-size:12px}
 .lab-pay{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 16px;justify-content:flex-end;gap:12px}
 .lab-pat{font-size:15px;margin-bottom:10px}
+/* 3.23.2: the action tiles of «Лаборатория» (tiles.js, styles-tiles.css) above the filters */
+#labTiles{margin:0 0 14px}
+#labTiles:empty{display:none}
 .plan-lab .pay.lnk{cursor:pointer}
 .plan-lab .pay.lnk:hover{background:var(--hover)}
 .fm-list{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}

@@ -5,6 +5,45 @@ let LABO = null;
 const LAB_ST_CLS = {new: "", sent: "st-come", fitting: "st-come", redo: "st-cancel", ready: "st-ok", delivered: "st-done", cancelled: "st-cancel"};
 const labOpts = async (force) => (LABO && !force ? LABO : (LABO = await api.lab_options()));
 
+/* 3.23.2: the actions of «Лаборатория» are the common action tiles of «Склад» and «Касса» (tiles.js): the work goes to the
+   lab (blue), comes back (green), the lab is paid (red), the list of labs (amber). They replace the buttons of the toolbar. */
+const LAB_IC = {
+  order: '<svg viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M12 10.5v6M9 13.5h6"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M8 3.5c-2.7 0-4.2 2-4.2 4.7 0 2.6 1.2 4.3 1.8 6.5.7 2.5 1 5.8 2.6 5.8 1.7 0 1.6-4.4 3.8-4.4s2.1 4.4 3.8 4.4c1.6 0 1.9-3.3 2.6-5.8.6-2.2 1.8-3.9 1.8-6.5 0-2.7-1.5-4.7-4.2-4.7-1.8 0-2.8 1.1-4 1.1S9.8 3.5 8 3.5z"/><circle cx="18" cy="17.5" r="4" class="fill-bg"/><path d="m16.2 17.6 1.3 1.3 2.4-2.6"/></svg>',
+  pay: '<svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 9.5v.01M17.5 14.5v.01"/></svg>',
+  labs: '<svg viewBox="0 0 24 24"><rect x="5.5" y="3.5" width="14" height="17" rx="2.5"/><circle cx="12.5" cy="10" r="2.5"/><path d="M9 16.5c.6-1.7 1.9-2.6 3.5-2.6s2.9.9 3.5 2.6M3.5 8H7M3.5 12H7M3.5 16H7"/></svg>',
+};
+function labTiles() {
+  const t = [];
+  if (can("lab")) t.push(actTile({icon: LAB_IC.order, title: "Новый заказ-наряд", sub: "Отправить работу в лабораторию", tone: "move", data: {lab: "new"}}),
+                         actTile({icon: LAB_IC.back, title: "Принять работу", sub: "Вернулась на примерку или готова", tone: "in", data: {lab: "back"}}));
+  if (can("accounting")) t.push(actTile({icon: LAB_IC.pay, title: "Оплатить лаборатории", sub: "Отметить наряды и записать расход", tone: "out", data: {lab: "pay"}}));
+  if (can("lab")) t.push(actTile({icon: LAB_IC.labs, title: "Лаборатории", sub: "Справочник: телефоны и контакты", tone: "doc", data: {lab: "dir"}}));
+  return t.length ? actTiles(t, "Действия лаборатории") : "";
+}
+
+/** «Принять работу»: the works now in the lab; a work back for a fitting or ready is marked in one click. */
+async function labReturn() {
+  const draw = rows => rows.length ? `<div class="tbl-scroll"><table class="tbl" id="lrT"><thead><tr><th>№</th><th>Пациент</th><th>Работа</th><th>Лаборатория</th><th>Срок</th><th>Статус</th><th></th></tr></thead><tbody>
+    ${rows.map(o => `<tr data-o="${esc(o.id)}" class="${o.overdue ? "neg" : ""}"><td>${o.number}</td><td><b>${esc(o.patient_name || "")}</b></td><td>${esc(o.work)}${o.teeth ? ` <span class="muted">${esc(o.teeth)}</span>` : ""}</td>
+      <td>${esc(o.lab_name || "—")}</td><td class="nowrap">${o.due_date ? esc(fmtDate(o.due_date)) : "—"}</td><td><span class="pill ${LAB_ST_CLS[o.status] || ""}">${esc(o.status_text)}</span></td>
+      <td class="row-acts nowrap">${o.status !== "fitting" ? `<button class="linkbtn" data-st="fitting">на примерку</button> ` : ""}<button class="btn small" data-st="ready">Готова</button></td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="empty"><b>Работ в лаборатории нет</b><span>Все заказ-наряды готовы или уже сданы пациентам.</span></div>`;
+  const rows = await api.lab_orders("open", null);
+  const box = modal(`<div class="m-h"><h3>Принять работу из лаборатории</h3><button class="x" data-close>×</button></div>
+    <div class="m-b"><p class="muted">Работа пришла на примерку — «на примерку»; пришла готовой — «Готова». Когда её отдадут пациенту, в заказ-наряде ставят «Сдан пациенту».</p><div id="lrList">${draw(rows)}</div></div>
+    <div class="m-f"><span class="muted"></span><button class="btn ghost" data-close>Закрыть</button></div>`, {wide: true});
+  const wire = () => $$("#lrList [data-st]", box).forEach(b => b.onclick = async () => {
+    try {
+      const r = await api.lab_status(b.closest("tr").dataset.o, b.dataset.st);
+      toast(`Заказ-наряд № ${r.number}: ${b.dataset.st === "ready" ? "готов" : "на примерке"}`);
+      $("#lrList", box).innerHTML = draw(await api.lab_orders("open", null)); wire();
+      if (S.view === "lab") loadLab();
+    } catch (e) { toast(errText(e), true); }
+  });
+  wire();
+}
+
 function labTable(rows, withPatient, payable) {
   if (!rows.length) return `<div class="empty"><b>Заказ-нарядов нет</b><span>${can("lab") ? "Создайте заказ-наряд, когда отправляете работу в лабораторию." : ""}</span></div>`;
   return `<div class="tbl-scroll"><table class="tbl" id="labT"><thead><tr>${payable ? '<th class="no-print"></th>' : ""}<th>№</th>${withPatient ? "<th>Пациент</th>" : ""}<th>Работа</th><th>Зубы</th><th>Цвет</th><th>Лаборатория</th><th>Врач</th><th>Примерка</th><th>Срок</th><th>Статус</th><th class="num">Стоимость</th></tr></thead><tbody>
@@ -22,10 +61,10 @@ async function loadLab() {
   const [rows, sm] = await Promise.all([api.lab_orders(S.labFilter === "overdue" ? "open" : S.labFilter, S.labLab || null), api.lab_summary()]);
   const shown = S.labFilter === "overdue" ? rows.filter(o => o.overdue) : rows;
   const payable = can("accounting");
-  body.innerHTML = `<div class="tab-tools rep-tools">
+  body.innerHTML = `<div id="labTiles">${labTiles()}</div><div class="tab-tools rep-tools">
       <div class="seg sm" id="labF">${[["open", "В работе"], ["overdue", `Просрочены${sm.overdue ? " " + sm.overdue : ""}`], ["unpaid", "Не оплачены лаборатории"], ["all", "Все"]].map(([k, t]) => `<button data-k="${k}" class="${S.labFilter === k ? "on" : ""}">${t}</button>`).join("")}</div>
       <select class="input sm-sel" id="labL"><option value="">Все лаборатории</option>${O.labs.map(l => `<option value="${esc(l.id)}" ${l.id === S.labLab ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select>
-      <span class="grow"></span>${can("lab") ? `<button class="btn ghost small" id="labDir">Лаборатории</button><button class="btn" id="labNew">Новый заказ-наряд</button>` : ""}
+      <span class="grow"></span>
       <button class="icon-btn" title="Скачать в Excel" data-xls="#labT" data-xls-name="Заказ-наряды"><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></svg></button></div>
     <div class="stat-row"><div class="stat"><span>В работе</span><b>${sm.open}</b></div><div class="stat ${sm.overdue ? "warn" : ""}"><span>Просрочено</span><b>${sm.overdue}</b></div>
       <div class="stat"><span>Примерок сегодня</span><b>${sm.fitting_today}</b></div><div class="stat"><span>Долг лабораториям</span><b>${money(sm.unpaid)}</b></div></div>
@@ -34,8 +73,17 @@ async function loadLab() {
   $$("#labF button", body).forEach(b => b.onclick = () => { S.labFilter = b.dataset.k; loadLab(); });
   $("#labL", body).onchange = e => { S.labLab = e.target.value; loadLab(); };
   $$("tr[data-o]", body).forEach(r => r.onclick = e => { if (e.target.closest(".lab-ch")) return; openLabOrder({id: r.dataset.o}, loadLab); });
-  const nb = $("#labNew", body); if (nb) nb.onclick = () => openLabOrder({}, loadLab);
-  const dir = $("#labDir", body); if (dir) dir.onclick = openLabsDir;
+  const act = {
+    new: () => openLabOrder({}, loadLab),
+    back: labReturn,
+    pay: async () => {  // the unpaid orders with their checkboxes; the button «Оплатить…» appears under the list
+      S.labFilter = "unpaid"; await loadLab();
+      const t = $("#labBody .pbody"); if (t) t.scrollIntoView({block: "start", behavior: "smooth"});
+      toast("Отметьте наряды одной лаборатории — внизу появится «Оплатить лаборатории отмеченные»");
+    },
+    dir: openLabsDir,
+  };
+  $$("[data-lab]", body).forEach(b => b.onclick = () => act[b.dataset.lab] && act[b.dataset.lab]());
   const upd = () => {
     const ch = $$(".lab-ch:checked", body), sum = ch.reduce((s, c) => s + (shown.find(o => o.id === c.dataset.id) || {}).price || 0, 0);
     $("#labPayRow", body).hidden = !ch.length; $("#labPaySum", body).textContent = `Отмечено: ${ch.length} на ${money(sum)}`;
