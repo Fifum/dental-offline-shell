@@ -109,7 +109,8 @@ check("not moved again over the clinic's settings", not d.one("SELECT 1 AS x FRO
 daily.save_settings({"time": "20:30"})
 
 # ------------------------------------------------------------------ the clinic key: every computer of the clinic reads the token
-check("replicated, caught up on the computers of 3.21.2, kept in the demo", "report_settings" in replica.BY_NAME and replica.CATCHUP == "3.21.3"
+check("replicated, caught up on the computers of 3.21.2, kept in the demo", "report_settings" in replica.BY_NAME
+      and tuple(int(x) for x in replica.CATCHUP.split(".")) >= (3, 21, 3)
       and "report_settings" in demo_sandbox.KEEP)
 KEY, OTHER = b"k" * 32, b"o" * 32
 daily._ckey = lambda: KEY  # this computer joins a clinic network

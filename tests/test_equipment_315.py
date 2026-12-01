@@ -124,7 +124,7 @@ check("the director has it", "equipment_approve" in auth.roles(d)["director"]["p
 check("an admin does not", "equipment_approve" not in auth.roles(d)["admin"]["perms"])
 auth.Auth(d)  # the positions table
 d.conn.execute("""INSERT INTO staff_roles(key, title, base, perms, known, sort, updated_at) VALUES('founder', 'Учредитель', 'admin', ?, ?, 50, '')""",
-               (json.dumps(["reports", "accounting", "equipment"]), json.dumps(auth.PERM_KEYS[:-1])))
+               (json.dumps(["reports", "accounting", "equipment"]), json.dumps(auth.PERM_KEYS[:auth.PERM_KEYS.index("equipment_approve")])))
 d.conn.commit()
 check("a position with «Бухгалтерия» saved before 3.15 gets it once", "equipment_approve" in auth.roles(d)["founder"]["perms"], auth.roles(d)["founder"]["perms"])
 d.conn.execute("UPDATE staff_roles SET known=? WHERE key='founder'", (json.dumps(auth.PERM_KEYS),))
