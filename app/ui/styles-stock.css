@@ -190,3 +190,6 @@ td.wrap{white-space:normal}
 #spWifi .warn-line .row{margin-top:8px}
 .sp-why .sp-steps{margin-top:4px}
 .prof-wifi{margin:8px 0 0;font-size:13px}
+
+/* 3.21.5: «+ Новый поставщик» — the supplier form over an open dialog («Приход по накладной», the card of a material): above it, under the questions and the toasts */
+.modal-wrap.modal-over{z-index:55}

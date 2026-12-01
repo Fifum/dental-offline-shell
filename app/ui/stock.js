@@ -226,7 +226,7 @@ function editMaterial(m, {onSaved, receive} = {}) {
   const del = $("#mDel", box);
   if (del) del.onclick = () => matDelete(m, () => { S.matOpen = null; loadStock(); });
   const ms = $("#mSup", box);
-  if (ms) api.suppliers().then(list => { ms.insertAdjacentHTML("beforeend", list.map(x => `<option value="${esc(x.id)}" ${x.id === m.supplier_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")); }).catch(() => {});
+  if (ms) api.suppliers().then(list => { ms.insertAdjacentHTML("beforeend", list.map(x => `<option value="${esc(x.id)}" ${x.id === m.supplier_id ? "selected" : ""}>${esc(x.name)}</option>`).join("") + supNewOpt()); supNewBind(ms); }).catch(() => {});
 }
 
 /* openMaterial — the screen «Карточка материала»: stock-matcard.js (3.13) */
@@ -276,7 +276,7 @@ async function openStockDoc(kind, preset, opts = {}) {
   const isIn = kind === "receipt";
   const box = modal(`<div class="m-h"><h3>${isIn ? "Приход по накладной" : "Списание материалов"}</h3><button class="x" data-close>×</button></div>
     <div class="m-b">
-      ${isIn ? `<div class="grid3"><label class="fl">Поставщик<select class="input" id="dSup"><option value="">—</option>${sups.map(s => `<option value="${esc(s.id)}" ${s.id === opts.supplier_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+      ${isIn ? `<div class="grid3"><label class="fl">Поставщик<select class="input" id="dSup"><option value="">—</option>${sups.map(s => `<option value="${esc(s.id)}" ${s.id === opts.supplier_id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}${supNewOpt()}</select></label>
         <label class="fl">Номер накладной<input class="input" id="dNum"></label><label class="fl">Дата<input class="input" type="date" id="dDate" value="${iso(new Date())}"></label></div>
         <div class="scan-row"><svg viewBox="0 0 24 24"><path d="M4 6v12M7 6v12M10 6v12M13.5 6v12M16 6v12M20 6v12"/></svg><input class="input" id="dScan" placeholder="Сканируйте штрихкод" autocomplete="off" autofocus>
           <span class="muted" id="dScanMsg">Сканер добавит строку или прибавит 1 к количеству. Код с партией и сроком («Честный знак», GS1) заполнит их сам.</span></div>`
@@ -308,6 +308,7 @@ async function openStockDoc(kind, preset, opts = {}) {
     $$("#dLines [data-rm]").forEach(b => b.onclick = () => { st.lines.splice(+b.dataset.rm, 1); if (!st.lines.length) st.lines.push(blank()); draw(); });
   };
   draw();
+  supNewBind($("#dSup", box));  // 3.21.5: a supplier the list does not have — added over this dialog, the lines stay
   const dp = $("#dPlace", box);
   if (dp) dp.onchange = async () => { mats = await api.materials("", false, false, dp.value); byId = Object.fromEntries(mats.map(m => [m.id, m])); draw(); };
   $("#dAdd", box).onclick = () => { st.lines.push(blank()); draw(); };
@@ -591,17 +592,94 @@ async function stockSuppliers() {
   $("#supNew").onclick = () => editSupplier({});
   $$("#stockBody tr[data-s]").forEach(tr => tr.onclick = () => editSupplier(rows.find(s => s.id === tr.dataset.s)));
 }
-function editSupplier(s) {
-  const box = modal(`<div class="m-h"><h3>${s.id ? "Поставщик" : "Новый поставщик"}</h3><button class="x" data-close>×</button></div>
+/** 3.21.5: o.onSaved(id, f) — the form was opened from a list of suppliers («+ Новый поставщик» of a delivery or of the card of a
+    material) and goes back to it. Over an open dialog the form is a layer above it: that dialog keeps everything typed in it. */
+function editSupplier(s, {onSaved} = {}) {
+  const html = `<div class="m-h"><h3>${s.id ? "Поставщик" : "Новый поставщик"}</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><label class="fl">Название*<input class="input" id="sN" value="${esc(s.name || "")}" autofocus></label>
       <div class="grid2"><label class="fl">Телефон<input class="input" id="sP" value="${esc(s.phone || "")}"></label><label class="fl">ИНН<input class="input" id="sI" value="${esc(s.inn || "")}"></label></div>
       <label class="fl">Комментарий<input class="input" id="sC" value="${esc(s.comment || "")}"></label><div class="auth-err" id="sErr"></div></div>
-    <div class="m-f">${s.id ? `<button class="btn ghost small danger" id="sDel">Удалить</button>` : ""}<span class="muted"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="sOk">Сохранить</button></div>`);
-  $("#sOk", box).onclick = async () => {
-    try { await api.save_supplier({id: s.id, name: $("#sN").value, phone: $("#sP").value, inn: $("#sI").value, comment: $("#sC").value}); closeModal(); stockSuppliers(); }
-    catch (e) { $("#sErr").textContent = errText(e); }
+    <div class="m-f">${s.id ? `<button class="btn ghost small danger" id="sDel">Удалить</button>` : ""}<span class="muted">${onSaved ? "После сохранения поставщик сразу будет выбран" : ""}</span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="sOk">Сохранить</button></div>`;
+  const wrap = $("#modal"), over = !wrap.hidden && !wrap.classList.contains("leaving");
+  const {box, close} = over ? modalOver(html) : {box: modal(html), close: closeModal};
+  $("#sOk", box).onclick = e => busy(e.currentTarget, async () => {
+    const f = {id: s.id, name: $("#sN", box).value, phone: $("#sP", box).value, inn: $("#sI", box).value, comment: $("#sC", box).value};
+    let id;
+    try { id = await api.save_supplier(f); } catch (err) { $("#sErr", box).textContent = errText(err); return; }
+    close();
+    if (onSaved) onSaved(id, f); else stockSuppliers();
+  });
+  const d = $("#sDel", box); if (d) d.onclick = async () => { if (await ask("Удалить поставщика?", {danger: true, ok: "Удалить", text: "Накладные этого поставщика сохранятся."})) { await api.delete_supplier(s.id); close(); stockSuppliers(); } };
+}
+/** 3.21.5: a dialog over the open one — the same look, its own layer. Esc, × and «Отмена» close only it; a click beside it
+    asks first when something was typed. → {box, close} */
+function modalOver(html) {
+  const wrap = document.createElement("div");
+  wrap.className = "modal-wrap modal-over";
+  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(wrap);
+  const box = wrap.firstElementChild, prev = document.activeElement;
+  let dirty = false, gone = false;
+  box.addEventListener("input", () => { dirty = true; });
+  const close = () => {
+    if (gone) return;
+    gone = true;
+    document.removeEventListener("keydown", key, true);
+    wrap.classList.add("leaving"); setTimeout(() => wrap.remove(), 140);
+    if (prev && prev.focus) prev.focus();
   };
-  const d = $("#sDel", box); if (d) d.onclick = async () => { if (await ask("Удалить поставщика?", {danger: true, ok: "Удалить", text: "Накладные этого поставщика сохранятся."})) { await api.delete_supplier(s.id); closeModal(); stockSuppliers(); } };
+  const leave = async () => { if (!dirty || await ask("Закрыть без сохранения?", {icon: "warn", ok: "Закрыть", cancel: "Вернуться", text: "Введённые данные не сохранятся."})) close(); };
+  const key = e => {
+    if (document.querySelector(".ask-wrap")) return;  // a question above it answers its own keys
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); }  // not the dialog under it
+    else if (e.key === "Tab") {  // the focus stays in this form
+      const f = $$("input, select, textarea, button", box).filter(x => !x.disabled), i = f.indexOf(document.activeElement);
+      if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+    }
+  };
+  document.addEventListener("keydown", key, true);
+  wrap.addEventListener("mousedown", e => { if (e.target === wrap) leave(); });
+  $$("[data-close]", box).forEach(b => b.onclick = close);
+  const a = $("[autofocus]", box); if (a) setTimeout(() => a.focus(), 30);
+  return {box, close};
+}
+/* 3.21.5: «+ Новый поставщик» at the end of a list of suppliers («Принять поставку», «Приход по накладной», the card of a
+   material): a delivery from someone the list does not have yet is taken without leaving it (leaving lost what was typed).
+   Only with «Справочник, приход, списание» — save_supplier wants stock_edit. The list reloads and the new supplier is chosen;
+   until the form is saved (or when it is closed) the list keeps the supplier it had. */
+const SUP_NEW = "+new";
+function supNewOpt() { return can("stock_edit") ? `<hr><option value="${SUP_NEW}">+ Новый поставщик</option>` : ""; }
+/** the list anew; its first option («—») and its choice stay */
+function supFill(sel, list) {
+  const v = sel.value;
+  sel.innerHTML = sel.options[0].outerHTML + list.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("") + supNewOpt();
+  sel.value = v;
+  if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+}
+function supNewBind(sel) {
+  if (!sel || !can("stock_edit") || sel._supNew) return;
+  sel._supNew = true;
+  let was = sel.value === SUP_NEW ? "" : sel.value;
+  const keep = () => { if (sel.value !== SUP_NEW) was = sel.value; };
+  ["focus", "pointerdown", "keydown"].forEach(ev => sel.addEventListener(ev, keep));  // the choice before this one
+  // a supplier added from another list (the card of a new material over «Принять поставку») is in this one too, not chosen
+  const other = e => { if (!sel.isConnected) document.removeEventListener("dd-suppliers", other); else if (e.detail.sel !== sel) supFill(sel, e.detail.list); };
+  document.addEventListener("dd-suppliers", other);
+  sel.addEventListener("change", e => {
+    if (sel.value !== SUP_NEW) { was = sel.value; return; }
+    e.stopImmediatePropagation();  // picking the item is not a change of the form
+    sel.value = was;
+    editSupplier({}, {onSaved: async (id, f) => {
+      const list = await api.suppliers().catch(() => []);
+      if (!list.some(x => x.id === id)) list.push({id, name: f.name.trim()});
+      supFill(sel, list);
+      sel.value = id;
+      sel.dispatchEvent(new Event("change", {bubbles: true}));  // the form under it knows its supplier changed
+      document.dispatchEvent(new CustomEvent("dd-suppliers", {detail: {sel, list}}));
+      sel.focus();
+      toast(`Поставщик добавлен и выбран: ${f.name.trim()}`);
+    }});
+  });
 }
 
 /* ------------------------------------------------------- equipment */

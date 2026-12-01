@@ -707,7 +707,7 @@ async function openReceiveScreen() {
   };
   snScreen("receive", "Принять поставку", "Поступление материалов от поставщика", `<div class="sn-cols">
     <div class="sn-c1"><section class="sn-card">${snStep(1, "Накладная")}
-      <label class="fl">Поставщик<select class="input" id="rcSup"><option value="">—</option>${sups.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label>
+      <label class="fl">Поставщик<select class="input" id="rcSup"><option value="">—</option>${sups.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}${supNewOpt()}</select></label>
       <label class="fl">Номер накладной<input class="input" id="rcNum"></label><label class="fl">Дата<input class="input" type="date" id="rcDate" value="${iso(new Date())}"></label>
       ${hasPlaces() ? `<label class="fl">Куда оприходовать<select class="input" id="rcTo">${placeOptions("")}</select></label>` : ""}
       <label class="dx-doc"><input type="checkbox" id="rcNodoc">Без накладной (без документов)</label>
@@ -783,6 +783,7 @@ async function openReceiveScreen() {
     }});
   const to = $("#rcTo"); if (to) to.onchange = async () => { st.to = to.value; await load(); pk.draw(); };
   const nb = $("#rcNew"); if (nb) nb.onclick = () => ncPick(nb);
+  supNewBind($("#rcSup"));  // 3.21.5: «+ Новый поставщик» — the form opens over this screen, the delivery stays as typed
   $("#rcCancel").onclick = () => stockHome();
   $("#rcOk").onclick = e => busy(e.currentTarget, async () => {
     const f = {supplier_id: $("#rcSup").value, number: $("#rcNum").value, date: $("#rcDate").value, nodoc: $("#rcNodoc").checked, pay: $("#rcPay") ? $("#rcPay").value : "",
