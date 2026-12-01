@@ -199,6 +199,10 @@ class DB:
         for col in ("kind TEXT", "link_id TEXT"):  # 2.12: '' payment, 'refund', 'deposit_use', 'insurance'; rows of one operation
             if col.split()[0] not in pcols:
                 self.conn.execute(f"ALTER TABLE payments ADD COLUMN {col}")
+        # 3.23: «оплата лечения без услуг» (kind 'treatment') — the doctor, the visit and the day of the treatment it was taken for
+        for col in ("doctor_id TEXT", "visit_id TEXT", "treated_on TEXT"):
+            if col.split()[0] not in pcols:
+                self.conn.execute(f"ALTER TABLE payments ADD COLUMN {col}")
         # 3.7.1: dp_schedule of 3.7.0 had the key (doctor, day, chair) — the second shift of a day replaced the first
         pk = {r[1] for r in self.conn.execute("PRAGMA table_info(dp_schedule)") if r[5]}
         if "time_from" not in pk:

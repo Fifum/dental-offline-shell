@@ -210,7 +210,9 @@ async function loadCash() {
   // 2.14: without «Касса: отчёт за день» the screen is only the expenses of today (an administrator's clean list)
   $("#cashDay").hidden = $("#cashPrint").hidden = !can("cash_report");
   if (!can("cash_report")) {  // 3.22: and the transfers of cash made by this employee or to them (a manager confirms here)
-    $("#cashBody").innerHTML = `<div id="ctHost"></div><div id="dxHost"></div>`;
+    $("#cashBody").innerHTML = `<div id="cdTiles"></div><div id="tpHost"></div><div id="ctHost"></div><div id="dxHost"></div>`;
+    if (typeof cashTiles === "function") cashTiles($("#cdTiles"));  // 3.23: the actions as tiles, by the rights
+    if (typeof cdPending === "function") cdPending($("#tpHost"));
     if (typeof ctPanel === "function") ctPanel($("#ctHost"));
     if (typeof dayExpensesPanel === "function" && can("expenses_day")) dayExpensesPanel($("#dxHost"));
     return;
@@ -218,6 +220,7 @@ async function loadCash() {
   const c = await api.cash_day(day);
   S.cash = c;
   $("#cashBody").innerHTML = `
+    <div id="cdTiles"></div>
     <div class="stat-row">
       <div class="stat"><span>Деньги за день</span><b>${money(c.money_total ?? c.total)}</b></div>
       ${PAY_METHODS.filter(m => PAY_CORE.includes(m) || c.by_method[m]).map(m => `<div class="stat"><span>${m}</span><b>${money(c.by_method[m] || 0)}</b></div>`).join("")}
@@ -225,6 +228,7 @@ async function loadCash() {
       ${c.refunds ? `<div class="stat warn"><span>Возвраты</span><b>${money(c.refunds)}</b></div>` : ""}
     </div>
     <div id="cashShift"></div>
+    <div id="tpHost"></div>
     <div id="ctHost"></div>
     ${day === iso(new Date()) ? `<div id="dxHost"></div>` : ""}
     <div class="cash-loyal">${can("payments") ? `<button class="btn ghost small" id="cashCert">Продать сертификат</button>` : ""}<button class="btn ghost small" id="cashCerts">Сертификаты</button><button class="btn ghost small" id="cashMs">Абонементы</button>${c.cert_sales && c.cert_sales.length ? `<span class="muted">За день: ${c.cert_sales.map(x => `${esc(x.code)} — ${money(x.amount)} (${esc(x.method)})`).join("; ")}</span>` : ""}</div>
@@ -243,6 +247,7 @@ async function loadCash() {
     </div>`;
   renderFiscal(day);
   if (typeof finCashPanel === "function") finCashPanel(c);
+  if (typeof cdPending === "function") cdPending($("#tpHost"));  // 3.23: оплаты лечения без услуг, ждут сверки
   if (typeof ctPanel === "function") ctPanel($("#ctHost"));  // 3.22: «Передачи денег»
   if (typeof dayExpensesPanel === "function" && $("#dxHost")) dayExpensesPanel($("#dxHost"));
   const ms = $("#cashMs"); if (ms && typeof openMembershipTypes === "function") ms.onclick = openMembershipTypes;

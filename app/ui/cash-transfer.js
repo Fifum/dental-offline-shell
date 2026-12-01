@@ -36,7 +36,7 @@ async function ctPanel(host) {
         <td>${esc(t.created_by || "—")} → <b>${esc(t.to_name || "—")}</b><small class="muted" style="display:block">${esc(t.kind_title)}</small></td>
         <td>${esc(t.dest_title)}</td><td>${ctPill(t)}${t.conflict ? ' <span class="pill st-cancel" title="Возврат и подтверждение на разных компьютерах">расхождение</span>' : ""}
         ${t.can && t.can.confirm ? ' <span class="ct-you">ждёт вашего подтверждения</span>' : ""}</td></tr>`).join("")}</tbody></table>`
-      : `<div class="empty"><b>За этот день передач денег нет</b><span class="muted">${can("cash_transfer") ? "Деньги директору, инкассатору или другому сотруднику — кнопкой «Передать деньги» у кассовой смены." : "Здесь появятся передачи, которые вам оформят."}</span></div>`}</div>`;
+      : `<div class="empty"><b>За этот день передач денег нет</b><span class="muted">${can("cash_transfer") ? "Деньги директору, инкассатору или другому сотруднику — плиткой «Передача денег» вверху «Кассы»." : "Здесь появятся передачи, которые вам оформят."}</span></div>`}</div>`;
   $$("tr[data-ct]", host).forEach(tr => tr.onclick = () => ctOpen(tr.dataset.ct));
   $("#ctRep", host).onclick = () => ctReport();
   $("#ctJr", host).onclick = () => ctJournal();

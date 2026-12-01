@@ -387,6 +387,9 @@ METHOD_PERMS = {
     "memberships": ("payments", "billing", "patients_view"), "membership_cancel": "accounting",
     "cash_shift": ("cash_report", "payments"), "cash_shift_open": "payments", "cash_move": "payments",
     "cash_shift_close": "payments", "cash_shifts": ("cash_report", "accounting"), "cash_shift_info": ("cash_report", "accounting"),
+    # 3.23: «Оплата лечения» from «Касса» — the payment taken before the doctor entered the services, and its check
+    "pay_context": "payments", "treatment_pay": "payments", "treatment_link": "payments", "treatment_unlink": "payments",
+    "treatment_to_advance": "payments", "treatment_pending": ("payments", "cash_report", "billing", "accounting"),
     "insurers": ("billing", "payments", "accounting", "patients_view"), "insurer_save": ("accounting", "refs"),
     "ins_docs": ("billing", "payments", "patients_view"), "ins_doc_save": ("patients_edit", "billing"),
     "ins_doc_delete": ("patients_edit", "billing"), "ins_summary": ("accounting", "reports"), "ins_candidates": "accounting",
@@ -565,6 +568,8 @@ AUDITED = {
     "crm_lead_link": "Заявка связана с пациентом", "crm_lead_patient": "Пациент из заявки",
     "crm_segment_save": "Сегмент пациентов", "crm_segment_delete": "Удаление сегмента", "crm_settings_save": "Настройки CRM",
     "crm_review_save": "Оценка визита", "crm_review_delete": "Удаление оценки визита",
+    "treatment_pay": "Оплата лечения без услуг (ждёт сверки)", "treatment_link": "Оплата без услуг привязана к счёту",
+    "treatment_unlink": "Оплата без услуг отвязана от счёта", "treatment_to_advance": "Оплата без услуг переведена в аванс",
     "deposit_use": "Оплата счёта из аванса", "refund": "Возврат денег пациенту", "schedule_save": "График платежей (рассрочка)",
     "schedule_delete": "Удаление графика платежей", "membership_type_save": "Вид абонемента",
     "membership_type_delete": "Вид абонемента убран из продажи", "membership_sell": "Продажа абонемента",

@@ -11,6 +11,12 @@ count them without changes:
 - a refund is a negative payment (kind 'refund') taken from such a pocket.
 Invoices paid by an insurance company (`invoices.insurer_id`) are not the patient's debt; the company pays them
 by a registry, and then every invoice gets a payment «Страховая».
+
+3.23 «Оплата лечения без услуг» (a clinic's request): the doctor is busy, says the sum and enters the services later — the
+administrator takes the money at once. It is a money payment without an invoice, kind 'treatment', with the doctor, the visit and
+the day of the treatment and a short comment; it is NOT the advance (pockets() leaves it out), it «ждёт сверки» until someone
+links it to the invoice the doctor made (the whole payment moves onto the invoice: invoice_id is set, the day's money stays the
+same; more than the invoice leaves an overpayment, as any payment does). At the check it can also become an advance.
 """
 from __future__ import annotations
 
@@ -50,6 +56,8 @@ CREATE TABLE IF NOT EXISTS client_requests(rid TEXT PRIMARY KEY, result TEXT, at
 """
 
 DEPOSIT = "Из аванса"
+TREAT = "treatment"  # 3.23: the payment for a treatment whose services the doctor has not entered yet
+NOT_TREAT = "COALESCE(kind,'')<>'treatment'"
 INSURANCE = "Страховая"
 MONEY = ("Наличные", "Карта", "СБП", "Перевод")
 CASH, CARD, SBP = "Наличные", "Карта", "СБП"
@@ -129,7 +137,7 @@ class Finance:
     def pockets(self, pid) -> list[dict]:
         """The patient's money not used yet: the advance (payments without an invoice) and overpaid invoices."""
         out = []
-        free = self.db.one("SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE patient_id=? AND COALESCE(invoice_id,'')=''",
+        free = self.db.one(f"SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE patient_id=? AND COALESCE(invoice_id,'')='' AND {NOT_TREAT}",
                            (pid,))["s"]
         if free > 0.009:
             out.append({"invoice_id": None, "amount": round(free, 2), "title": "Аванс"})
@@ -257,11 +265,152 @@ class Finance:
             return self.db.q("SELECT * FROM payments WHERE link_id=? AND kind=?", (p["link_id"], p["kind"]))
         return [p]
 
+    # ===================================================== 3.23: оплата лечения без услуг --
+    def treatment_pay(self, f, who="") -> str:
+        """Take money for a treatment whose services the doctor has not entered yet. Returns the payment id."""
+        f = f or {}
+        pid = f.get("patient_id")
+        self._patient(pid)
+        amount = _money(f.get("amount"))
+        if amount <= 0:
+            raise ValueError("Сумма должна быть больше нуля")
+        method = f.get("method") or CASH
+        if method not in MONEY:
+            raise ValueError("Оплата лечения без услуг принимается деньгами: наличными, картой, по СБП или переводом")
+        today = date.today().isoformat()
+        day = _day(f.get("treated_on") or today, "Дата лечения")
+        if day > today:
+            raise ValueError("Дата лечения не может быть позже сегодняшней")
+        if day < (date.today() - timedelta(days=366)).isoformat():
+            raise ValueError("Дата лечения — больше года назад: проверьте дату")
+        doc = str(f.get("doctor_id") or "").strip() or None
+        if doc and not self.db.one("SELECT 1 AS x FROM doctors WHERE id=?", (doc,)):
+            raise ValueError("Врач не найден — выберите врача из списка")
+        visit = str(f.get("visit_id") or "").strip() or None
+        comment = " ".join(str(f.get("comment") or "").split())[:200]
+        pay_id = _id("P")
+        with self.db.tx() as c:
+            c.execute("""INSERT INTO payments(id, invoice_id, patient_id, amount, method, comment, created_at, kind, doctor_id, visit_id,
+                                              treated_on) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                      (pay_id, None, pid, amount, method, comment, _now(), TREAT, doc, visit, day))
+        return pay_id
+
+    def _treat_rows(self, where, args) -> list[dict]:
+        return self.db.q(f"""SELECT pay.*, pt.name AS patient_name, pt.phone AS patient_phone, d.name AS doctor_name
+                             FROM payments pay LEFT JOIN patients pt ON pt.id=pay.patient_id LEFT JOIN doctors d ON d.id=pay.doctor_id
+                             WHERE pay.kind='{TREAT}' AND {where}
+                             ORDER BY COALESCE(pay.treated_on, substr(pay.created_at,1,10)), pay.created_at""", args)
+
+    def treatment_pending(self, pid=None) -> list[dict]:
+        """The payments waiting for the check (no invoice yet), each with the patient's invoices it may go to."""
+        where, args = "COALESCE(pay.invoice_id,'')=''", []
+        if pid:
+            where += " AND pay.patient_id=?"
+            args.append(pid)
+        rows = self._treat_rows(where, args)
+        due = {}
+        today = date.today()
+        for r in rows:
+            if r["patient_id"] not in due:
+                due[r["patient_id"]] = self.open_invoices(r["patient_id"])
+            day = r["treated_on"] or (r["created_at"] or "")[:10]
+
+            def rank(i, r=r, day=day):  # the invoice of the same visit, then the same doctor and day, then the rest by date
+                same_visit = r["visit_id"] and i["visit_id"] == r["visit_id"]
+                same_day = (i["doctor_id"] or "") == (r["doctor_id"] or "") and (i["created_at"] or "")[:10] == day
+                return (0 if same_visit else 1 if same_day else 2, i["created_at"] or "")
+            r["invoices"] = sorted(due[r["patient_id"]], key=rank)
+            r["match"] = r["invoices"][0]["id"] if r["invoices"] and rank(r["invoices"][0])[0] < 2 else None
+            try:
+                r["days"] = (today - date.fromisoformat(day)).days
+            except ValueError:
+                r["days"] = 0
+        return rows
+
+    def treatment_summary(self, day=None) -> dict:
+        """How many payments wait for the check — all of them, and those taken on `day`."""
+        all_ = self.db.one(f"SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS s FROM payments WHERE kind='{TREAT}' "
+                           "AND COALESCE(invoice_id,'')=''")
+        out = {"n": all_["n"], "sum": round(all_["s"], 2)}
+        if day:
+            d = self.db.one(f"SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS s FROM payments WHERE kind='{TREAT}' "
+                            "AND substr(created_at,1,10)=?", (day,))
+            w = self.db.one(f"SELECT COUNT(*) AS n, COALESCE(SUM(amount),0) AS s FROM payments WHERE kind='{TREAT}' "
+                            "AND substr(created_at,1,10)=? AND COALESCE(invoice_id,'')=''", (day,))
+            out.update(day_n=d["n"], day_sum=round(d["s"], 2), day_wait_n=w["n"], day_wait_sum=round(w["s"], 2))
+        return out
+
+    def open_invoices(self, pid) -> list[dict]:
+        """The patient's invoices with something left to pay (not the insurer's), oldest first."""
+        out = []
+        for r in self.db.q(f"""SELECT i.id, i.created_at, i.total, i.visit_id, i.doctor_id, d.name AS doctor_name,
+                                      (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS paid
+                               FROM invoices i LEFT JOIN doctors d ON d.id=i.doctor_id
+                               WHERE i.patient_id=? AND {INV} AND COALESCE(i.insurer_id,'')='' ORDER BY i.created_at""", (pid,)):
+            if (r["total"] or 0) < 0:
+                continue
+            left = round((r["total"] or 0) - (r["paid"] or 0), 2)
+            if left > 0.009:
+                out.append({**r, "paid": round(r["paid"] or 0, 2), "due": left})
+        return out
+
+    def _treat(self, pay_id):
+        p = self.db.one("SELECT * FROM payments WHERE id=?", (pay_id,))
+        if not p or p["kind"] != TREAT:
+            raise ValueError("Оплата не найдена — обновите окно")
+        return p
+
+    def treatment_link(self, pay_id, invoice_id, who="") -> dict:
+        """The check: the payment goes onto the invoice the doctor made (the same day's money; the doctor gets it on his invoice)."""
+        p = self._treat(pay_id)
+        if p["invoice_id"]:
+            raise ValueError("Эта оплата уже привязана к счёту")
+        inv, due = self._due(invoice_id)
+        if inv["patient_id"] != p["patient_id"]:
+            raise ValueError("Счёт другого пациента")
+        if inv["insurer_id"]:
+            raise ValueError("Этот счёт оплачивает страховая компания")
+        if due < 0.009:
+            raise ValueError("Счёт уже оплачен")
+        with self.db.tx() as c:
+            n = c.execute("UPDATE payments SET invoice_id=? WHERE id=? AND COALESCE(invoice_id,'')=''", (invoice_id, pay_id)).rowcount
+        if not n:
+            raise ValueError("Эта оплата уже привязана к счёту")
+        self._status(invoice_id)
+        return {"amount": p["amount"], "due": due, "over": round(max(0.0, p["amount"] - due), 2),
+                "left": round(max(0.0, due - p["amount"]), 2)}
+
+    def treatment_unlink(self, pay_id, who="") -> dict:
+        """A payment linked to the wrong invoice waits for the check again."""
+        p = self._treat(pay_id)
+        if not p["invoice_id"]:
+            raise ValueError("Эта оплата ещё не привязана к счёту")
+        used = self.db.one("SELECT COUNT(*) AS n FROM payments WHERE invoice_id=? AND kind IN ('deposit_use','refund') AND amount<0",
+                           (p["invoice_id"],))["n"]
+        if used:
+            raise ValueError("Переплату по этому счёту уже потратили или вернули — отвязать оплату нельзя")
+        with self.db.tx() as c:
+            c.execute("UPDATE payments SET invoice_id=NULL WHERE id=?", (pay_id,))
+        self._status(p["invoice_id"])
+        return {"amount": p["amount"], "invoice_id": p["invoice_id"]}
+
+    def treatment_to_advance(self, pay_id, who="") -> dict:
+        """At the check: the money was not for a treatment after all — it becomes the patient's advance."""
+        p = self._treat(pay_id)
+        if p["invoice_id"]:
+            raise ValueError("Эта оплата уже привязана к счёту")
+        note = f"аванс (была оплата лечения от {_fmt(p['treated_on'] or p['created_at'])})"
+        if p["comment"]:
+            note += " " + p["comment"]
+        with self.db.tx() as c:
+            c.execute("UPDATE payments SET kind='', comment=? WHERE id=? AND kind=?", (note[:200], pay_id, TREAT))
+        return {"amount": p["amount"]}
+
     def can_delete(self, pay_id):
         """An advance that was already spent cannot disappear: the money went to other invoices or back."""
         p = self.db.one("SELECT * FROM payments WHERE id=?", (pay_id,))
         if p and not p["invoice_id"] and (p["kind"] or "") == "" and p["amount"] > 0:
-            free = self.db.one("SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE patient_id=? AND COALESCE(invoice_id,'')=''",
+            free = self.db.one(f"SELECT COALESCE(SUM(amount),0) AS s FROM payments WHERE patient_id=? AND COALESCE(invoice_id,'')='' AND {NOT_TREAT}",
                                (p["patient_id"],))["s"]
             if free - p["amount"] < -0.009:
                 raise ValueError("Часть этого аванса уже потрачена на счета или возвращена. Сначала удалите оплату из аванса или возврат.")
@@ -626,8 +775,8 @@ class Finance:
         expected = round((sh["open_cash"] or 0) + cash + cert_cash + m_in - m_out - tr["out"] + tr["back"], 2)
         card = round(pays(CARD) + certs(CARD), 2)
         sbp = round(pays(SBP) + certs(SBP), 2)
-        n = self.db.one(f"SELECT COUNT(*) AS n FROM payments WHERE created_at>=? AND created_at{le}? AND amount>0 AND COALESCE(kind,'')=''",
-                        (a, b))["n"]
+        n = self.db.one(f"SELECT COUNT(*) AS n FROM payments WHERE created_at>=? AND created_at{le}? AND amount>0 AND COALESCE(kind,'') IN ('',?)",
+                        (a, b, TREAT))["n"]
         return {"cash_in": round(cash - refunds, 2), "refunds_cash": round(-refunds, 2), "cert_cash": cert_cash, "moves_in": m_in,
                 "moves_out": m_out, "transfers_out": tr["out"], "transfers_back": tr["back"], "expected_cash": expected, "card": card,
                 "sbp": sbp, "moves": sorted(moves + tr["rows"], key=lambda m: m["at"] or ""), "payments": n}
@@ -721,8 +870,8 @@ class Finance:
         if not reason:
             raise ValueError("Укажите, зачем")
         if kind == "out" and expense_id is None and any(w in reason.lower() for w in BY_TRANSFER):
-            raise ValueError("Деньги, которые получает человек (директор, инкассатор, другой сотрудник), передаются кнопкой "
-                             "«Передать деньги»: программа напечатает акт, а получатель подтвердит получение")
+            raise ValueError("Деньги, которые получает человек (директор, инкассатор, другой сотрудник), передаются через «Касса» → "
+                             "«Передача денег»: программа напечатает акт, а получатель подтвердит получение")
         if kind == "out" and amount > cur["expected_cash"] + 0.009:
             raise ValueError(f"В кассе по расчёту {_rub(cur['expected_cash'])} — столько изъять нельзя")
         with self.db.tx() as c:

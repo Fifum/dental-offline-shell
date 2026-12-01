@@ -11,6 +11,7 @@ function payLabel(p) {
   if (p.kind === "refund") return "Возврат · " + p.method;
   if (p.kind === "deposit_use") return p.amount < 0 ? "Аванс ушёл в оплату счёта" : "Из аванса";
   if (p.kind === "insurance") return "Страховая (реестр)";
+  if (p.kind === "treatment") return p.invoice_id ? p.method : "Оплата лечения, ждёт сверки · " + p.method;  // 3.23
   return !p.invoice_id && p.amount > 0 ? "Аванс · " + p.method : p.method;
 }
 async function finReloadPatient(pid) { if (P && P.id === pid) { P = await api.patient(pid); renderPatient(S.patientTab); } afterChange(); }
@@ -34,6 +35,7 @@ async function finPatientTab(p) {
   const ms = m.memberships, sch = m.schedules.filter(s => s.left > 0.009), docs = m.ins_docs;
   box.innerHTML = `<div class="fin-bar">
       <span class="fin-dep">Аванс: <b class="${m.deposit > 0 ? "ok-t" : m.deposit < 0 ? "bad-t" : ""}">${money(m.deposit)}</b>${m.pockets.length > 1 ? ` <small class="muted">(${m.pockets.map(x => esc(x.title.toLowerCase()) + " " + money(x.amount)).join(", ")})</small>` : ""}${m.pockets.some(x => !x.invoice_id && x.amount < 0) ? ` <span class="bad-t">— аванс потратили дважды (на компьютерах без сети): пациент должен клинике</span>` : ""}</span>
+      ${m.pending && m.pending.length ? `<span class="fin-dep fin-wait" title="Оплата лечения без услуг: её привяжут к счёту, когда врач внесёт услуги">Ждёт сверки: <b>${money(m.pending.reduce((a, x) => a + x.amount, 0))}</b></span>` : ""}
       ${pay ? `<button class="btn ghost small" id="fpDep">Внести аванс</button>` : ""}
       ${pay && m.deposit > 0 ? `<button class="btn ghost small" id="fpRef">Вернуть деньги</button>` : ""}
       ${bill ? `<button class="btn ghost small" id="fpMs">Продать абонемент</button>` : ""}
@@ -74,6 +76,7 @@ function openDeposit(p) {
       <label class="fl">Комментарий<input class="input" id="fxC" placeholder="например, предоплата за брекеты"></label>${finFiscalBox()}
       <div class="auth-err" id="fxErr"></div></div>
     <div class="m-f"><span class="muted"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="fxOk">Принять аванс</button></div>`);
+  if (typeof cdMethodTiles === "function") cdMethodTiles($("#fxM", box));  // 3.23
   const rid = reqId(), ok = $("#fxOk", box);
   ok.onclick = () => busy(ok, async () => {
     const rc = $("#fxRcpt", box);
@@ -91,6 +94,7 @@ function openRefund(p, {invoice_id = null, max = 0, after} = {}) {
       <label class="fl">Причина<input class="input" id="fxR" placeholder="например, отказ от лечения"></label>${finFiscalBox()}
       <div class="auth-err" id="fxErr"></div></div>
     <div class="m-f"><span class="muted"></span><button class="btn ghost" data-close>Отмена</button><button class="btn danger" id="fxOk">Вернуть</button></div>`);
+  if (typeof cdMethodTiles === "function") cdMethodTiles($("#fxM", box));  // 3.23
   const rid = reqId(), ok = $("#fxOk", box);
   ok.onclick = () => busy(ok, async () => {
     const rc = $("#fxRcpt", box);
@@ -141,6 +145,12 @@ function finPayerValues(box) {
 }
 function finInvoicePays(box, inv, pat, reopen) {
   const pays = $(".pays", box); if (!pays || !inv || inv.kind === "plan") return;
+  const bindLink = host => $$("[data-tplink]", host).forEach(b => b.onclick = () => busy(b, async () => {  // 3.23: the check
+    try { const r = await api.treatment_link(b.dataset.tplink, inv.id);
+      toast(r.over > 0.009 ? `Оплата привязана к счёту. Переплата ${money(r.over)} осталась у пациента — её можно зачесть в другой счёт или вернуть`
+        : r.left > 0.009 ? `Оплата привязана к счёту. По счёту осталось ${money(r.left)}` : "Оплата привязана — счёт оплачен");
+      afterChange(); reopen(); }
+    catch (e) { toast(errText(e), true); } }));
   const due = Math.round((inv.total - inv.paid) * 100) / 100;
   const el = document.createElement("div"); el.className = "fin-inv";
   let html = "";
@@ -148,6 +158,18 @@ function finInvoicePays(box, inv, pat, reopen) {
   if (can("payments") && !inv.insurer_id && inv.deposit > 0.009 && due > 0.009)
     html += `<button class="btn ghost small" id="fiDep">Оплатить из аванса — есть ${money(inv.deposit)}</button>`;
   if (can("payments") && inv.overpaid > 0.009) html += `<button class="btn ghost small" id="fiRef">Вернуть переплату ${money(inv.overpaid)}</button>`;
+  // 3.23: «оплата лечения без услуг» — the money the administrator took before the doctor entered the services
+  // it stands at the top of «Оплаты», above «Принять»: the patient has paid already, the money must not be taken twice
+  const pend = inv.pending || [], tied = (inv.payments || []).filter(x => x.kind === "treatment");
+  if (can("payments") && !inv.insurer_id && due > 0.009 && pend.length) {
+    const ln = document.createElement("div"); ln.className = "cd-link";
+    ln.innerHTML = `<b>${typeof CD_IC !== "undefined" ? CD_IC.clock : ""}Пациент уже заплатил — оплата ждёт сверки</b><span class="muted">Деньги приняли до того, как врач внёс услуги. Привяжите оплату к этому счёту — не принимайте её второй раз.</span>${pend.map(x => `<div class="cd-link-row">
+      <span>${fmtDate(x.treated_on || x.created_at)} · ${esc(x.method)}${x.doctor_name ? " · " + esc(x.doctor_name) : ""}${x.comment ? `<small class="muted">${esc(x.comment)}</small>` : ""}</span>
+      <b>${money(x.amount)}</b><button class="btn small" data-tplink="${esc(x.id)}">Привязать к этому счёту</button></div>`).join("")}`;
+    const head = $(".pb-head", pays); if (head) head.after(ln); else pays.prepend(ln);
+    bindLink(ln);
+  }
+  if (tied.length) html += `<div class="cd-tied">${tied.map(x => `<span>Оплата ${money(x.amount)} от ${fmtDate(x.treated_on || x.created_at)} принята до внесения услуг${can("payments") ? ` · <button class="linkbtn" data-tpun="${esc(x.id)}">отвязать</button>` : ""}</span>`).join("")}</div>`;
   const s = inv.schedule;
   if (s) {
     html += `<div class="sch-box"><div class="pb-head"><b>График платежей</b><span>${s.overdue ? `<span class="pill st-cancel">просрочено ${money(s.overdue)}</span>` : ""}
@@ -164,6 +186,9 @@ function finInvoicePays(box, inv, pat, reopen) {
     catch (e) { toast(errText(e), true); }
   });
   on("#fiRef", () => openRefund(pat, {invoice_id: inv.id, max: inv.overpaid, after: () => { afterChange(); reopen(); }}));
+  $$("[data-tpun]", el).forEach(b => b.onclick = async () => {
+    if (!await ask("Отвязать оплату от счёта?", {ok: "Отвязать", text: "Оплата снова будет ждать сверки, а по счёту появится долг. Деньги дня и кассы не меняются."})) return;
+    try { await api.treatment_unlink(b.dataset.tpun); toast("Оплата отвязана — снова ждёт сверки"); afterChange(); reopen(); } catch (e) { toast(errText(e), true); } });
   on("#fiSch", () => openSchedule(inv, pat, reopen));
   on("#fiSchP", () => printSchedule(inv, pat, s));
 }
@@ -281,16 +306,16 @@ function editMembershipType(t) {
 /* ============================================================== cash shifts */
 async function finCashPanel(c) {
   const el = $("#cashShift"); if (!el) return;
-  const r = await api.cash_shift().catch(() => null); if (!r) { el.innerHTML = ""; return; }
+  const r = await api.cash_shift().catch(() => null);
+  if (!r) { el.innerHTML = ""; if (typeof cashTiles === "function") cashTiles($("#cdTiles"), null); return; }
   const sh = r.shift, act = can("payments");
   if (!sh) {
     el.innerHTML = `<div class="sh-card off"><div><b>Кассовая смена не открыта</b><span class="muted">${r.last_closed ? `Прошлая закрыта ${fmtDT(r.last_closed)}, в кассе осталось ${money(r.last_left)}` : "Откройте смену в начале дня: программа посчитает, сколько наличных должно быть в кассе"}</span></div>
-      <span class="grow"></span>${act ? `<button class="btn small" id="shOpen">Открыть смену</button>` : ""}<button class="btn ghost small" id="shHist">Смены</button></div>`;
+      <span class="grow"></span><button class="btn ghost small" id="shHist">Смены</button></div>`;
   } else {
     el.innerHTML = `<div class="sh-card"><div><b>Смена открыта ${fmtDT(sh.opened_at)}${sh.opened_by ? " · " + esc(sh.opened_by) : ""}</b>
         <span>В кассе по расчёту: <b class="sh-exp">${money(sh.expected_cash)}</b></span></div><span class="grow"></span>
-        ${can("cash_transfer") ? `<button class="btn small" id="shGive" title="Деньги директору, инкассатору или другому сотруднику — по акту, с подтверждением получателя">Передать деньги</button>` : ""}
-        ${act ? `<button class="btn ghost small" id="shIn">Внести</button><button class="btn ghost small" id="shOut">Изъять</button><button class="btn small" id="shClose">Закрыть смену</button>` : ""}<button class="btn ghost small" id="shHist">Смены</button></div>
+        <button class="btn ghost small" id="shHist">Смены</button></div>
       <div class="sh-chips"><span>На начало <b>${money(sh.open_cash)}</b></span><span>Наличные <b>+${money(sh.cash_in)}</b></span>${sh.refunds_cash ? `<span>Возвраты <b>−${money(sh.refunds_cash)}</b></span>` : ""}
         ${sh.cert_cash ? `<span>Сертификаты <b>+${money(sh.cert_cash)}</b></span>` : ""}${sh.moves_in ? `<span>Внесено <b>+${money(sh.moves_in)}</b></span>` : ""}${sh.moves_out ? `<span>Изъято <b>−${money(sh.moves_out)}</b></span>` : ""}
         ${sh.transfers_out ? `<span>Передано по актам <b>−${money(sh.transfers_out)}</b></span>` : ""}${sh.transfers_back ? `<span>Возвращено в кассу <b>+${money(sh.transfers_back)}</b></span>` : ""}
@@ -301,18 +326,14 @@ async function finCashPanel(c) {
   if (r.extra && r.extra.length) el.innerHTML = `<div class="warn-line bad">${esc(r.warning)} ${r.extra.map(x => `Смена от ${fmtDT(x.opened_at)}${x.opened_by ? " · " + esc(x.opened_by) : ""}: по расчёту ${money(x.expected_cash)}${act ? ` <button class="linkbtn" data-shx="${esc(x.id)}">закрыть</button>` : ""}`).join("; ")}</div>` + el.innerHTML;
   $$("[data-shx]", el).forEach(b => b.onclick = () => closeShift(r.extra.find(x => x.id === b.dataset.shx)));
   const on = (id, fn) => { const b = $(id, el); if (b) b.onclick = fn; };
-  on("#shOpen", async () => { const v = await askInput("Открыть смену", [{label: "Наличных в кассе сейчас, ₽", type: "number", value: String(r.last_left || 0)}], {ok: "Открыть"});
-    if (!v) return; try { await api.cash_shift_open({open_cash: v[0]}); toast("Смена открыта"); loadCash(); } catch (e) { toast(errText(e), true); } });
-  on("#shGive", () => typeof ctForm === "function" && ctForm());  // 3.22: «Передача денежных средств» (cash-transfer.js)
-  on("#shIn", () => cashMove("in", r, sh));
-  on("#shOut", () => cashMove("out", r, sh));
-  on("#shClose", () => closeShift(sh));
   on("#shHist", openShifts);
+  // 3.23: «Открыть смену», «Передать деньги», «Внести», «Изъять», «Закрыть смену» are the tiles of «Касса» (cash-desk.js)
+  if (typeof cashTiles === "function") cashTiles($("#cdTiles"), r);
 }
 function cashMove(kind, r, sh) {
   const reasons = kind === "in" ? r.in_reasons : r.out_reasons;
   const box = modal(`<div class="m-h"><h3>${kind === "in" ? "Внести деньги в кассу" : "Изъять деньги из кассы"}</h3><button class="x" data-close>×</button></div>
-    <div class="m-b">${kind === "out" ? `<p class="hint">В кассе по расчёту ${money(sh.expected_cash)}. Деньги директору, инкассатору или другому сотруднику передаются кнопкой «Передать деньги»: по акту, с подтверждением получателя.</p>` : ""}
+    <div class="m-b">${kind === "out" ? `<p class="hint">В кассе по расчёту ${money(sh.expected_cash)}. Деньги директору, инкассатору или другому сотруднику передаются плиткой «Передача денег»: по акту, с подтверждением получателя.</p>` : ""}
       <div class="grid2"><label class="fl">Сумма, ₽<input class="input" id="cmA" type="number" min="1" step="0.01" autofocus></label>
         <label class="fl">Зачем<select class="input" id="cmR">${finOpts(reasons, reasons[0])}</select></label></div>
       <label class="fl">Комментарий<input class="input" id="cmC" placeholder="${kind === "in" ? "например, размен из банка" : "например, сдали в банк, купили воду"}"></label>

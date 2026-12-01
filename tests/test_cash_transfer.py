@@ -295,7 +295,7 @@ check("the journal of actions: every step", {"Передача денег из �
 cf = finreport.cashflow(d, T, T, fin=a._fin)
 check("the cash flow: moves of the cash account, not expenses", cf["moves"].get("Изъято: Передача денег: Сейф директора") == 150000
       and cf["moves"].get("Внесено: Возврат передачи денег") == 21000 and "Передача денег" not in json.dumps(cf["out_by_category"], ensure_ascii=False), cf["moves"])
-refused("«Инкассация» is a transfer now", "cash_move", {"kind": "out", "amount": 10, "reason": "Инкассация"}, token=TA, text="Передать деньги")
+refused("«Инкассация» is a transfer now", "cash_move", {"kind": "out", "amount": 10, "reason": "Инкассация"}, token=TA, text="Передача денег")
 check("the reasons of «Изъять»", finance.MOVE_OUT == ["Расход из кассы", "Размен"])
 
 # ------------------------------------------------------------------ the day report; the shift closes right
@@ -368,7 +368,7 @@ daily.save_settings({"tg_on": False})
 
 # ------------------------------------------------------------------ replication: one rule on every computer
 check("replicated, in order, caught up on the computers of 3.21", [t.name for t in replica.TABLES if t.name.startswith("cash_transfer")]
-      == ["cash_transfers", "cash_transfer_log", "cash_transfer_files"] and replica.CATCHUP == "3.22"
+      == ["cash_transfers", "cash_transfer_log", "cash_transfer_files"] and tuple(map(int, replica.CATCHUP.split("."))) >= (3, 22)
       and replica.ORDER["cash_transfers"] > replica.ORDER["cash_shifts"])
 check("in the demo sandbox (what the demo made goes)", {"cash_transfers", "cash_transfer_log", "cash_transfer_files"} <= set(demo_sandbox.SANDBOX))
 # a return on one computer and a confirmation on another meet: the confirmation wins, the drawer gets nothing back
@@ -434,7 +434,9 @@ check("the page loads the script and its styles", re.search(r'<script src="cash-
       and re.search(r'href="styles-cashtransfer\.css\?v=[\d.]+"', html))
 check("«Касса» for a recipient too, with a badge", 'data-perm-any="cash_report,expenses_day,cash_transfer,cash_receive,cash_control"' in html
       and 'id="cashBadge"' in html)
-check("«Передать деньги» at the shift", 'id="shGive"' in fin and "ctForm()" in fin)
+desk = (UI / "cash-desk.js").read_text(encoding="utf-8")  # 3.23: the actions of «Касса» are tiles
+check("«Передача денег» among the tiles of «Касса», by its right", '"give", CD_IC.give, "Передача денег"' in desk and "ctForm()" in desk
+      and 'can("cash_transfer")' in desk)
 check("the act of the spec", "Акт приёма-передачи денежных средств" in js and "Денежные средства пересчитаны и получены в полном объёме" in js
       and "Внутренний документ финансового контроля" in js and "ctWords(t.amount)" in js)
 check("two copies at once, with a line to cut", "${ctActHtml(t, 1)}<div class=\"ct-cut\">линия отреза</div>${ctActHtml(t, 2)}" in js

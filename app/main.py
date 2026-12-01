@@ -1610,6 +1610,7 @@ class Api:
                 inv["deposit"] = round(sum(x["amount"] for x in pk if x["invoice_id"] != iid), 2)
                 inv["overpaid"] = round(sum(x["amount"] for x in pk if x["invoice_id"] == iid), 2)
                 inv["schedule"] = self._fin.schedule(iid)
+                inv["pending"] = self._fin.treatment_pending(inv["patient_id"])  # 3.23: оплата без услуг, ждёт сверки
                 if inv.get("insurer_id"):
                     ins = self._db.one("SELECT name FROM insurers WHERE id=?", (inv["insurer_id"],))
                     inv["insurer_name"] = ins["name"] if ins else ""
@@ -1808,7 +1809,7 @@ class Api:
     def money_patient(self, patient_id):
         """Everything about the patient's money besides invoices: advance, memberships, schedules, insurance."""
         return {"deposit": self._fin.deposit(patient_id), "pockets": self._fin.pockets(patient_id),
-                "memberships": self._fin.memberships(patient_id), "schedules": self._fin.schedules(patient_id),
+                "pending": self._fin.treatment_pending(patient_id), "memberships": self._fin.memberships(patient_id), "schedules": self._fin.schedules(patient_id),
                 "ins_docs": self._fin.ins_docs(patient_id), "insurers": self._fin.insurers()}
 
     def deposit_use(self, invoice_id, amount=None, receipt=None, contact=""):
@@ -1839,6 +1840,60 @@ class Api:
                     out.append({"status": "error", "error": str(e)})
             r["receipt"] = out[0] if len(out) == 1 else {"status": out[-1].get("status"), "many": out}
         return r
+
+    # ------------------------------------------- 3.23: «Касса» → «Оплата лечения», оплата без услуг --
+    def pay_context(self, patient_id):
+        """What the window «Оплата лечения» shows for the chosen patient: the visits of the last days (the doctor), the invoices
+        with something left to pay, the advance, the payments waiting for the check and the last payments."""
+        p = self._db.one("SELECT id, name, phone FROM patients WHERE id=?", (patient_id,))
+        if not p:
+            raise ValueError("Пациент не найден")
+        today = date.today()
+        a, b = (today - timedelta(days=7)).isoformat(), (today + timedelta(days=1)).isoformat()
+        visits = self._db.q(f"""SELECT {self._db.VISIT_COLS} FROM ({self._db.ALL_VISITS}) a {self._db.VISIT_JOINS}
+                                WHERE a.patient_id=? AND a.start >= ? AND a.start < ? ORDER BY a.start DESC""", (patient_id, a, b))
+        visits = [{k: v[k] for k in ("id", "origin_id", "start", "doctor_id", "doctor_name", "status", "title")} for v in visits
+                  if not str(v.get("status") or "").lower().startswith(("отмен", "не приш", "cancel"))]
+        hist = self._db.q("""SELECT pay.id, pay.created_at, pay.amount, pay.method, pay.kind, pay.invoice_id, pay.treated_on
+                             FROM payments pay WHERE pay.patient_id=? AND COALESCE(pay.kind,'') NOT IN ('deposit_use')
+                             ORDER BY pay.created_at DESC LIMIT 6""", (patient_id,))
+        return {"patient": p, "visits": visits, "invoices": self._fin.open_invoices(patient_id),
+                "deposit": self._fin.deposit(patient_id), "debt": round(-min(0.0, self._local.balance(patient_id)), 2),
+                "pending": self._fin.treatment_pending(patient_id), "history": hist,
+                "doctors": self._db.q("SELECT id, name FROM doctors ORDER BY name")}
+
+    def treatment_pay(self, f):
+        f = f or {}
+        return self._once(f.get("request_id"), "treatment_pay", lambda: self._treatment_pay(f))
+
+    def _treatment_pay(self, f):
+        pid = self._fin.treatment_pay(f, self._who())
+        pay = self._db.one("SELECT * FROM payments WHERE id=?", (pid,))
+        try:
+            self._loyal.on_payment(pay, self._who())
+        except ValueError:
+            pass
+        out = {"ok": True, "id": pid, "amount": pay["amount"]}
+        import fiscal
+        fs = fiscal.settings()
+        if fs["enabled"] and f.get("receipt", fs["auto"]):
+            try:
+                out["receipt"] = self._fiscal.for_payment(pid, f.get("contact", ""), self._who())
+            except ValueError as e:  # the payment stays; the receipt can be printed later from the cash screen
+                out["receipt"] = {"status": "error", "error": str(e)}
+        return out
+
+    def treatment_pending(self, patient_id=None):
+        return self._fin.treatment_pending(patient_id or None)
+
+    def treatment_link(self, payment_id, invoice_id):
+        return self._fin.treatment_link(payment_id, invoice_id, self._who())
+
+    def treatment_unlink(self, payment_id):
+        return self._fin.treatment_unlink(payment_id, self._who())
+
+    def treatment_to_advance(self, payment_id):
+        return self._fin.treatment_to_advance(payment_id, self._who())
 
     def schedule(self, invoice_id):
         return self._fin.schedule(invoice_id)
@@ -2314,6 +2369,7 @@ class Api:
         out["refunds"] = round(-sum(x["amount"] for x in out["payments"] if x.get("kind") == "refund"), 2)
         out["by_method"].pop("Из аванса", None)  # a move of the advance: +sum on the invoice, −sum on the advance
         out["shift"] = self._fin.shift_current()["shift"]
+        out["unbilled"] = self._fin.treatment_summary(day)  # 3.23: оплата лечения без услуг
         return out
 
     def journal(self, show_done=False):

@@ -103,7 +103,7 @@
     // 3.20: a click on a visit opens its menu, as in Dentist Plus; the key is new, so everyone sees the changed hint once more
     schedule: {key: "schedule.320", at: () => $("#nextCard"), text: "Расписание устроено как в Dentist Plus. Щёлкните по записи — откроется меню: статус, перенос, счёт и оплата, медкарта, отмена (то же меню — по правой кнопке мыши или <b>⋮</b>). Панель записи справа — приход, оплата, медкарта — открывает пункт <b>«Открыть запись»</b> или двойной щелчок по записи. Чтобы записать пациента, щёлкните по свободному времени или нажмите <b>F2</b>. Щелчок по имени врача над колонкой покажет его рабочие дни."},
     patients: {at: () => $("#view-patients .search-row"), text: "Найдите пациента по фамилии, телефону или номеру карты. Поиск в верхней строке (<b>Ctrl+K</b>) работает из любого раздела и понимает действия: «записать», «оплата», «новый пациент»."},
-    cash: {at: () => $("#cashBody"), text: "Здесь оплаты за день и кассовая смена. Оплату удобнее принимать прямо из записи («Счёт и оплата») или из карточки пациента («Принять оплату»)."},
+    cash: {at: () => $("#cashBody"), text: "Здесь оплаты за день и кассовая смена. «Оплата лечения» принимает деньги, даже если врач ещё не внёс услуги: оплата ждёт сверки и потом привязывается к счёту."},
     settings: {at: () => $("#view-settings .set-wrap"), text: "Разделы настроек слева. Не знаете, где нужная настройка? Начните вводить слово в поиске справа вверху: «касса», «пароль», «планшет»."},
     patient: {at: () => $("#patientCard .phead2"), after: true, text: "Долг и бонусы видны в шапке карточки, аллергии и замечания сразу под ней. «Принять оплату» открывает неоплаченный счёт, «Записать» создаёт запись на приём. Ниже вкладки: визиты, формула, лечения, оплаты, документы."},
   };
@@ -256,7 +256,8 @@
     sel.classList.add("pay-sel-hidden");
     const row = document.createElement("div");
     row.className = "pay-chips"; row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", "Способ оплаты");
-    row.innerHTML = [...sel.options].map(o => `<button type="button" role="radio" data-m="${esc(o.value)}">${esc(o.value)}</button>`).join("");
+    const ic = m => typeof CD_METHOD_IC !== "undefined" ? (CD_METHOD_IC[m] || CD_METHOD_IC._) : "";  // 3.23: tiles with icons (cash-desk.js)
+    row.innerHTML = [...sel.options].map(o => `<button type="button" role="radio" data-m="${esc(o.value)}">${ic(o.value)}<span>${esc(o.value)}</span></button>`).join("");
     add.parentNode.insertBefore(row, add);
     const cash = document.createElement("div");
     cash.className = "pay-cash";

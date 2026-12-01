@@ -1,0 +1,110 @@
+/* 3.23 «Касса администратора»: the actions as tiles, the window «Оплата лечения», «Ждут сверки», the ways of paying as tiles.
+   The shape comes from a mock-up the client sent; the colors, fonts, radii and shadows are the program's tokens (the dark theme
+   comes with them). Loaded before styles-skin.css. */
+
+/* ---------------------------------------------------------------- the tiles of «Касса» */
+#cdTiles:empty,#tpHost:empty{display:none}
+/* four in a row at most (two rows of four, as in the mock-up); fewer when the screen is narrow */
+.cd-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(178px,calc((100% - 36px) / 4)),1fr));gap:12px;margin:0 0 14px}
+.cd-tile{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  min-height:104px;padding:14px 12px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);box-shadow:var(--shadow-card);
+  text-align:center;color:var(--ink);transition:border-color 120ms ease,background-color 120ms ease,box-shadow 120ms ease,transform 120ms var(--ease-out,ease)}
+.cd-tile svg{width:30px;height:30px;stroke-width:1.5;color:var(--accent);margin-bottom:3px}
+.cd-tile b{font-size:15px;font-weight:600;line-height:1.2}
+.cd-tile small{font-size:12.5px;line-height:1.3;color:var(--muted)}
+.cd-tile:hover{border-color:var(--accent-line);background:var(--panel2)}
+.cd-tile:active{transform:scale(.98)}
+.cd-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cd-tile.main{background:var(--primary);border-color:var(--primary);color:var(--on-primary);box-shadow:0 2px 8px -2px var(--focus-ring)}
+.cd-tile.main svg{color:var(--on-primary)}
+.cd-tile.main small{color:var(--on-primary);opacity:.85}
+.cd-tile.main:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+@media (max-width:760px){.cd-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.cd-tile{min-height:92px;padding:12px 10px}}
+@media (max-width:380px){.cd-tile b{font-size:14px}.cd-tile small{font-size:12px}}
+
+/* ---------------------------------------------------------------- «Ждут сверки» */
+.cd-wait{margin-top:12px;border-left:3px solid var(--warn)}
+.cd-wait .pb-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.cd-wait .pb-head b{display:inline-flex;align-items:center;gap:6px}
+.cd-wait .pb-head b svg{width:17px;height:17px;color:var(--warn)}
+.cd-wait tbody tr{cursor:pointer}
+
+/* ---------------------------------------------------------------- the ways of paying as tiles */
+.cd-mt,.pay-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:4px 0 2px}
+.cd-mt button,.pay-chips button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  min-height:62px;height:auto;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink2);
+  font-size:13px;font-weight:500;line-height:1.2;text-align:center;transition:border-color 120ms ease,background-color 120ms ease}
+.cd-mt button svg,.pay-chips button svg{width:22px;height:22px;color:var(--ink2)}
+.cd-mt button:hover,.pay-chips button:hover{border-color:var(--faint);color:var(--ink)}
+.cd-mt button.on,.pay-chips button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--accent)}
+.cd-mt button.on svg,.pay-chips button.on svg{color:var(--accent)}
+.cd-mt button:focus-visible,.pay-chips button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pay-chips{margin:8px 0}
+
+/* ---------------------------------------------------------------- the window «Оплата лечения» */
+.modal.wide.cd-modal{width:1060px;height:auto;max-height:100%}
+.cd-pay{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start}
+.cd-col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cd-pay .pat-pick,.cd-pay .pat-pick .input{width:100%;max-width:none}
+.modal .pat-pick .pp-list:empty{display:none}
+.cd-pay .fl > span{font-size:12.5px;color:var(--ink2)}
+.cd-amount{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;height:46px}
+.cd-cnt{align-self:flex-end;font-size:11.5px;color:var(--muted)}
+.cd-visit .cd-vsel{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;background:var(--panel2);border:1px solid var(--line2)}
+.cd-visit .cd-vsel svg{width:17px;height:17px;flex:none;color:var(--ink2)}
+.cd-visit select{border:0;background:transparent;padding:0;height:auto;min-width:0;flex:1;font-size:13px}
+.cd-purp{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.cd-pc{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);cursor:pointer;
+  transition:border-color 120ms ease,background-color 120ms ease}
+.cd-pc input{margin:0;accent-color:var(--accent);flex:none}
+.cd-pc span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.cd-pc b{font-size:13.5px;font-weight:600;color:var(--ink)}
+.cd-pc small{font-size:12px;color:var(--muted)}
+.cd-pc:hover{border-color:var(--faint)}
+.cd-pc.on{border-color:var(--accent);background:var(--accent-soft)}
+.cd-side{gap:12px}
+.cd-box{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.cd-box h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.cd-note{display:flex;gap:10px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);border:1px solid var(--warn-line)}
+.cd-note svg{width:20px;height:20px;flex:none;color:var(--warn)}
+.cd-note div{display:flex;flex-direction:column;gap:2px}
+.cd-note b{font-size:13px;color:var(--warn-ink,var(--ink))}
+.cd-note span{font-size:12.5px;color:var(--ink2)}
+.cd-inv{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line2);border-radius:10px}
+.cd-inv:hover{border-color:var(--accent-line);background:var(--panel2)}
+.cd-inv span{display:flex;flex-direction:column;font-size:13px}
+.cd-inv small{font-size:12px;color:var(--muted)}
+.cd-inv b{font-variant-numeric:tabular-nums}
+.cd-bal{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:0;font-size:13px}
+.cd-bal dt{display:flex;align-items:center;gap:8px;color:var(--ink2)}
+.cd-bal dt svg{width:18px;height:18px;color:var(--muted)}
+.cd-bal dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.cd-hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.cd-hist li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0;border-bottom:1px solid var(--line2);font-size:13px}
+.cd-hist li:last-child{border-bottom:0}
+.cd-hist li span{display:flex;flex-direction:column}
+.cd-hist small{font-size:11.5px;color:var(--muted)}
+.cd-hist b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cd-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:36px 18px;border:1px dashed var(--line);border-radius:var(--r);color:var(--muted);text-align:center;font-size:13px}
+.cd-empty svg{width:34px;height:34px;color:var(--faint)}
+.cd-foot{gap:10px}
+.cd-total{display:flex;align-items:center;gap:12px;margin-right:auto}
+.cd-total > span{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--accent-soft)}
+.cd-total > span svg{width:22px;height:22px;color:var(--accent)}
+.cd-total div{display:flex;flex-direction:column}
+.cd-total small{font-size:12px;color:var(--muted)}
+.cd-total b{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.cd-foot .muted:empty{display:none}
+#cdOk{min-width:190px;justify-content:center}
+@media (max-width:820px){.cd-pay{grid-template-columns:1fr}.cd-total b{font-size:19px}#cdOk{min-width:0}}
+
+/* ---------------------------------------------------------------- the invoice: link the payment that waits */
+.cd-link{display:flex;flex-direction:column;gap:6px;margin:6px 0 4px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);border:1px solid var(--warn-line)}
+.cd-link > b{display:flex;align-items:center;gap:6px;font-size:13px}
+.cd-link > b svg{width:16px;height:16px;flex:none;color:var(--warn)}
+.cd-link > .muted{font-size:12.5px}
+.cd-link-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.cd-link-row span{flex:1;min-width:180px;font-size:13px;display:flex;flex-direction:column}
+.cd-link-row b{font-variant-numeric:tabular-nums}
+.cd-tied{display:flex;flex-direction:column;gap:2px;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.fin-wait b{color:var(--warn-ink,var(--ink))}

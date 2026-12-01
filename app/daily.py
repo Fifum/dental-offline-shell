@@ -512,6 +512,12 @@ class Daily:
                     lines.append(f"  {m}: {_rub(v)}")
             if c.get("refunds"):
                 lines.append(f"  Возвраты: {_rub(c['refunds'])}")
+            ub = c.get("unbilled") or {}
+            if ub.get("day_n"):  # 3.23: оплата лечения без услуг
+                lines.append(f"  Оплаты лечения без услуг: {ub['day_n']} на {_rub(ub['day_sum'])}"
+                             + (f", ждут сверки {ub['day_wait_n']} на {_rub(ub['day_wait_sum'])}" if ub.get("day_wait_n") else ", все сверены"))
+            if ub.get("n"):
+                lines.append(f"  Всего ждут сверки (врач ещё не внёс услуги): {ub['n']} на {_rub(ub['sum'])}")
             lines.append("")
         lines.append(f"Расходы за день: {_rub(rep['total'])} (с документами {_rub(rep['doc'])}, без документов {_rub(rep['nodoc'])})")
         for r in rep["rows"]:
@@ -587,6 +593,11 @@ class Daily:
             main.append(("Передано из кассы по актам (не расход)", ct["made_sum"], "money", ""))
         if ct and ct["open"]:
             main.append(("Не подтверждено получателями", ct["open_sum"], "money", "bad"))
+        ub = c.get("unbilled") or {}
+        if ub.get("day_n"):  # 3.23: оплата лечения без услуг
+            main.append(("Оплаты лечения без услуг за день", ub["day_sum"], "money", ""))
+        if ub.get("n"):
+            main.append(("Ждут сверки (врач ещё не внёс услуги)", ub["sum"], "money", "bad"))
         s.section("Главное")
         s.pairs(main, big=True)
 

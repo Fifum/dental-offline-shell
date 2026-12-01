@@ -259,7 +259,7 @@ cur = a.cash_shift()["shift"]
 check("expected cash", cur["expected_cash"] == 1000 + 2000 - 500 + 3000 and cur["refunds_cash"] == 500 and cur["card"] == 700, cur)
 refuses("take out more than in the drawer", lambda: a.cash_move({"kind": "out", "amount": 99999, "reason": "Размен"}), "по расчёту")
 # 3.22: money a person takes away (a collector, the director) leaves only by «Передать деньги» — an act and the recipient's confirmation
-refuses("a collection is a transfer by an act now", lambda: a.cash_move({"kind": "out", "amount": 100, "reason": "Инкассация"}), "Передать деньги")
+refuses("a collection is a transfer by an act now", lambda: a.cash_move({"kind": "out", "amount": 100, "reason": "Инкассация"}), "Передача денег")
 refuses("move needs a reason", lambda: a.cash_move({"kind": "out", "amount": 100, "reason": ""}), "зачем")
 e0 = d.one("SELECT COUNT(*) AS n FROM expenses")["n"]
 a.cash_move({"kind": "out", "amount": 300, "reason": "Расход из кассы", "comment": "вода", "expense": True, "category": "Прочее"})

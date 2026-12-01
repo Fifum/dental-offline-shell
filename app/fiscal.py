@@ -443,6 +443,11 @@ class Fiscal:
                 items.append({"name": f"Стоматологические услуги ({titles})" if titles else "Стоматологические услуги",
                               "quantity": 1, "price": amount, "amount": amount, "paymentMethod": method,
                               "paymentObject": "service" if method == "partialPayment" else "payment", "tax": s["tax"]})
+        elif (p.get("kind") or "") == "treatment":  # 3.23: оплата лечения без услуг — the service is rendered, its lines come later
+            day = str(p.get("treated_on") or p["created_at"] or "")[:10]
+            when = f" от {day[8:10]}.{day[5:7]}.{day[:4]}" if len(day) == 10 else ""
+            items.append({"name": f"Стоматологические услуги (лечение{when})", "quantity": 1, "price": amount, "amount": amount,
+                          "paymentMethod": "fullPayment", "paymentObject": "service", "tax": s["tax"]})
         else:
             items.append({"name": "Аванс за стоматологические услуги", "quantity": 1, "price": amount, "amount": amount,
                           "paymentMethod": "advance", "paymentObject": "payment", "tax": s["tax"]})
