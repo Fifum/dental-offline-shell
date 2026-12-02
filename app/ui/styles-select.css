@@ -1,0 +1,34 @@
+/* ===== 3.25 Our own list of a <select> (select-menu.js) =====
+   The clinic chose variant «Б» of three mock-ups, the calm one: the theme's card (the panel's color, a thin edge, the corners
+   and the shadow of the other menus); the item under the mouse or the keys softly grey; the chosen one grey too, its text
+   semibold, a red check on the right; long items wrap instead of being cut. The theme's tokens only (styles-brand.css,
+   styles-theme.css, styles-type.css), so the dark theme comes with them. Loaded before styles-type.css. */
+
+.sel-pop{--sel-act:var(--hover);--sel-on:var(--gray-soft);--sel-on-act:var(--sunken);
+  position:fixed;inset:auto;margin:0;z-index:2147483000;box-sizing:border-box;width:max-content;min-width:120px;
+  padding:5px;border:1px solid var(--line);border-radius:var(--r,12px);background:var(--panel);color:var(--ink);
+  box-shadow:var(--shadow-pop,0 12px 32px -8px rgba(20,24,31,.18));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+  font-family:var(--font);font-weight:400;line-height:1.3;letter-spacing:0;text-align:left;user-select:none;outline:none;
+  animation:selIn 150ms var(--ease-out,ease) both;transform-origin:top left}
+@media screen{:root[data-theme="dark"] .sel-pop{--sel-on-act:var(--line)}}  /* the dark --sunken is darker than the card */
+.sel-pop[hidden]{display:none}
+.sel-pop.up{animation-name:selInUp;transform-origin:bottom left}
+@keyframes selIn{from{opacity:0;transform:translateY(-4px) scale(.98)}}
+@keyframes selInUp{from{opacity:0;transform:translateY(4px) scale(.98)}}
+
+.sel-opt{display:flex;align-items:flex-start;gap:10px;padding:7px 8px 7px 12px;border-radius:8px;cursor:pointer;color:var(--ink);
+  white-space:normal;overflow-wrap:anywhere}
+.sel-opt>span{flex:1;min-width:0;order:1}
+.sel-opt>svg{order:2;flex:none;width:16px;height:16px;margin-top:.05em;fill:none;stroke:var(--accent);stroke-width:2.4;
+  stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
+.sel-opt.act{background:var(--sel-act)}
+.sel-opt[aria-selected="true"]{background:var(--sel-on);font-weight:600}
+.sel-opt[aria-selected="true"]>svg{visibility:visible}
+.sel-opt[aria-selected="true"].act{background:var(--sel-on-act)}
+.sel-opt.empty>span{color:var(--muted)}
+.sel-opt.off{color:var(--faint);cursor:default}
+.sel-opt.off.act{background:none}
+.sel-grp{padding:8px 12px 3px;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.sel-grp~.sel-grp{margin-top:4px;border-top:1px solid var(--line2,var(--line));padding-top:9px}
+
+@media (prefers-reduced-motion:reduce){.sel-pop{animation:none}}
