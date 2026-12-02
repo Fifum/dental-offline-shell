@@ -228,6 +228,9 @@ for x in a.settings_overview()["items"]:
     check(f"the overview's card leads to a block: {x['panel']}", x["panel"] in ids)
 check("the search: words, not letters inside words", "startsWith(w)" in nav and "setLayout" in nav)
 check("the toast is read out", 'id="toast" role="status" aria-live="polite"' in html)
+css = (ROOT / "app/ui/styles-settings.css").read_text(encoding="utf-8")
+check("3.24.1: the block lights up inside its edge (an outline outside was cut by the scrolling box)",
+      ".settings>.panel::before" in css and "isolation:isolate" in css and "outline-offset:2px;animation" not in css)
 
 # every «Настройки → «X»» in the program names a section or a block that exists
 names = {t for _, t, _ in secs} | set(titles)

@@ -33,11 +33,15 @@
 .set-found .sf-item small{color:var(--muted);font-size:12px}
 .set-found .sf-other b{color:var(--ink2)}
 .set-found .sf-note{padding:8px 10px;color:var(--muted);font-size:12.5px}
-@keyframes setFlash{0%,55%{outline-color:var(--accent);box-shadow:0 0 0 7px var(--accent-soft)}100%{outline-color:transparent;box-shadow:0 0 0 0 transparent}}
-.settings>.panel{scroll-margin-top:12px}
-.settings .set-flash{outline:2px solid transparent;outline-offset:2px;animation:setFlash 2.3s ease-out both}
-.settings .set-flash:not(.panel){border-radius:6px}
-@media (prefers-reduced-motion:reduce){.settings .set-flash{animation:none;outline-color:var(--accent)}}
+/* 3.24.1: the block lights up inside its own edge — a soft tint of the accent and a thin ring on its border that come and fade
+   (a red outline outside the block was cut by the scrolling box and looked like a stray frame). The layer sits under the text. */
+.settings>.panel{scroll-margin-top:12px;position:relative;isolation:isolate}
+.settings>.panel::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;
+  border:1.5px solid color-mix(in srgb,var(--accent) 55%,transparent);background:linear-gradient(180deg,var(--accent-soft),transparent 75%)}
+@keyframes setGlow{0%{opacity:0}14%,58%{opacity:1}100%{opacity:0}}
+.settings>.panel.set-flash::before{animation:setGlow 2.3s cubic-bezier(.2,.7,.3,1) both}
+.settings .set-flash:not(.panel){outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:2px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){.settings>.panel.set-flash::before{animation:none;opacity:1}}
 
 /* 3.24: «Обзор» — the cards of what is set up (tiles.js «status») and the settings needed most often */
 .set-ov-panel .act-tiles{margin:4px 0 14px}
