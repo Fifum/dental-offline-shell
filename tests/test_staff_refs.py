@@ -151,7 +151,9 @@ check("one shift row per person and day after the round trip", dA.one("SELECT CO
       and dB.one("SELECT COUNT(*) AS n FROM work_shifts WHERE person='login:anna' AND date=?", (D1,))["n"] == 1)
 
 # ------------------------------------------------------------------ the timesheet against the schedule on the other laptop
-past = T - timedelta(days=1)
+# a past day outside this month: «yesterday» was D1 on the 2nd (it overwrote the 10:00 shift «Я пришёл» checks below and
+# marked Anna there) and D3 on the 4th (Anna got a real shift on the day of the foreign one); a mark cannot be in the future
+past = T.replace(day=1) - timedelta(days=1)
 aB.save_shift({"person": annaB, "date": past.isoformat(), "start": "09:00", "end": "18:00"})
 aB.time_mark_save({"person": annaB, "date": past.isoformat(), "came": "09:30", "left": "18:00"})
 both(dA, dB)
