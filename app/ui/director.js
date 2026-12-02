@@ -113,7 +113,7 @@ async function openKpi(month) {
         <tr class="sub"><th></th>${keys.map(() => `<th>План</th><th class="num">Факт</th>`).join("")}</tr></thead>
         <tbody>${rows.map(r => `<tr class="${r.scope === "clinic" ? "kpi-clinic" : ""}"><td><b>${esc(r.name)}</b></td>${keys.map(x => cell(r, x)).join("")}</tr>`).join("")}</tbody></table></div>
       <div class="grid2 kpi-set"><label class="fl">Кресел в клинике (для загрузки)<input class="input num" id="kpChairs" type="number" min="1" max="60" value="${st.chairs ?? ""}" placeholder="по записям: ${st.chairs_seen || "—"}"></label>
-        <div class="muted note-line">Рабочие часы — ${st.hours[0]}:00–${st.hours[1]}:00 (Настройки → «Расписание»). Поступления — оплаты по счетам врача. Приёмы — визиты, которые состоялись; прогноз приёмов — с учётом уже записанных.</div></div>
+        <div class="muted note-line">Рабочие часы — ${st.hours[0]}:00–${st.hours[1]}:00 (Настройки → «Dentist Plus» → «Что хранить»). Поступления — оплаты по счетам врача. Приёмы — визиты, которые состоялись; прогноз приёмов — с учётом уже записанных.</div></div>
       <div class="auth-err" id="kpErr"></div></div>
     <div class="m-f"><span class="muted">Пустое поле — план не задан</span><button class="btn ghost" data-close>Закрыть</button><button class="btn" id="kpOk">Сохранить</button></div>`, {wide: true});
   $("#kpPrev", box).onclick = () => openKpi(shiftMonth(month, -1));

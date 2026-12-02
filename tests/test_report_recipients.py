@@ -179,6 +179,7 @@ check("a recipient found in the window: who and when", c779["by"] == "Дирек
 daily.save_settings({"tg_chats": [{"id": 501, "name": "Разработчик"}, {"id": 777, "name": "Ольга"}]})
 
 # ------------------------------------------------------------------ every recipient gets a report once
+config.save_settings({"demo": False})  # 3.24: a computer in the demo sends no report; these stand for a clinic's real ones
 TG["fail"] = {777}
 TG["calls"].clear()
 refuses("one recipient failed: the report waits for them", lambda: a.day_report_send(T, True), "Ольга")

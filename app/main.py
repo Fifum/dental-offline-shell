@@ -42,6 +42,12 @@ def _eq_ai_ask(task, text):
     return ai.generate(task, text, base=False, timeout=120, max_chars=40)
 
 
+def _dt(v) -> str:
+    """«02.12 16:40» from «2026-12-02 16:40:05» or «2026-12-02T16:40:05» (3.24: the cards of «Настройки → Обзор»)."""
+    v = str(v or "")
+    return f"{v[8:10]}.{v[5:7]} {v[11:16]}" if len(v) >= 16 else v
+
+
 class Api:
     """Methods exposed to the web UI as window.pywebview.api.*"""
 
@@ -728,7 +734,7 @@ class Api:
         return {"dp": {"visits": va["n"] or 0, "chairs": va["c"] or 0, "places": len(places),
                        "linked": sum(1 for p in places if p["chair"]), "configured": bool(config.load_settings().get("login"))},
                 "pnl": {"amort": stock_auto.amort_in_pnl(self._db), "capex": capex},
-                "report": {"channels": daily.channels(), "to_report": self._stock.eq_module()["to_report"]},
+                "report": {"channels": daily.channels(), "to_report": self._stock.eq_module()["to_report"], "delivery": daily.delivery()},
                 "phone": {"url": self._stock.phone_url()},
                 "excel": "export" in self._my_perms()[0], "report_on": bool(ds.get("enabled") or ds.get("tg_on"))}
 
@@ -998,7 +1004,7 @@ class Api:
         import daily
         rep = self._prep.build(kind, start)
         return {**rep, "text": self._prep.text(rep), "subject": self._prep.subject(rep), "state": self._prep.state(rep["key"]),
-                "channels": daily.channels()}
+                "channels": daily.channels(), "delivery": daily.delivery()}
 
     def period_report_send(self, kind="week", start=None, force=True):
         return self._prep.send(kind, start, self._who(), force=bool(force))
@@ -1965,7 +1971,8 @@ class Api:
         out = self._fin.shift_close(f, self._who())
         import daily
         s = daily.settings()
-        if daily.channels(s) and s["on_close"]:  # 2.14: the day report goes to the owner when the shift is closed (3.21.3: Telegram too)
+        if daily.channels(s) and s["on_close"] and not daily.is_demo():  # 2.14: the report goes to the owner when the shift is closed
+            # (3.21.3: Telegram too; 3.24: never from the demo)
             day = date.today().isoformat()
             threading.Thread(target=self._send_day_quiet, args=(day,), name="day-report", daemon=True).start()
             out["report_sending"] = True
@@ -2013,7 +2020,8 @@ class Api:
             raise ValueError("Отчёты прошлых дней видит только директор")
         full = bool(perms & {"cash_report", "accounting"})  # without them: one's own expenses, no cash figures
         rep = self._daily.report(day, self._cash_for(day) if full else {}, None if full else ((u or {}).get("login") or ""), shifts=full)
-        return {**rep, "text": self._daily.text(rep), "state": self._daily.report_state(day)}
+        import daily
+        return {**rep, "text": self._daily.text(rep), "state": self._daily.report_state(day), "delivery": daily.delivery()}
 
     def day_report_send(self, day=None, force=True):
         perms, _ = self._my_perms()
@@ -2626,7 +2634,7 @@ class Api:
         import dp_main
         if not dp_main._in_network():
             raise ValueError("Обмен с Dentist Plus можно передать только компьютеру, подключённому к сети клиники. "
-                             "Подключите его к сети клиники (Настройки → Сеть клиники) и повторите")
+                             "Подключите его к сети клиники (Настройки → «Компьютеры и сеть» → «Сеть клиники») и повторите")
         s = config.load_settings()
         if not (s.get("login") and s.get("pass_enc")):
             raise ValueError("Сначала укажите на этом компьютере логин и пароль API Dentist Plus")
@@ -3400,6 +3408,132 @@ class Api:
         return self._db.patient(pid)["notes"]
 
     # ---------------------------------------------------------- settings --
+    def settings_overview(self):
+        """3.24: «Настройки → Обзор» — what is set up and what is not, one line each, and the block a card leads to. A director spent
+        long looking for settings; `state`: ok (works), warn (needs attention), off (not used), info (something to do)."""
+        import daily
+        out = []
+
+        def add(key, panel, title, state, text):
+            out.append({"key": key, "panel": panel, "title": title, "state": state, "text": text})
+
+        def safe(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001 — one card never breaks the others
+                log.exception("settings overview")
+
+        def dp():
+            s = config.load_settings()
+            w = self._worker.status() or {}
+            m = {}
+            try:
+                import dp_main
+                m = dp_main.status(self._db)
+            except Exception:  # noqa: BLE001
+                pass
+            when = f" · данные на {_dt(w.get('last_ok'))}" if w.get("last_ok") else ""
+            if s.get("demo"):
+                add("dp", "dpConnPanel", "Dentist Plus", "warn", "Демо-режим: показаны тестовые данные, отчёты не отправляются")
+            elif m.get("role") == "follower":
+                add("dp", "dpConnPanel", "Dentist Plus", "warn" if m.get("online") is False else "ok",
+                    f"Данные приходят через «{m.get('name') or 'основной компьютер'}»"
+                    + (" — сейчас он не в сети" if m.get("online") is False else when))
+            elif not (s.get("login") and s.get("pass_enc")):
+                add("dp", "dpConnPanel", "Dentist Plus", "warn", "Не подключено: укажите логин и пароль API")
+            elif w.get("last_error"):
+                add("dp", "dpConnPanel", "Dentist Plus", "warn", str(w["last_error"])[:160])
+            else:
+                add("dp", "dpConnPanel", "Dentist Plus", "ok", "Подключено" + when)
+
+        def reports():
+            d = daily.delivery()
+            add("reports", "dayRepPanel", "Отчёты владельцу", "warn" if d["warn"] else "off" if d["state"] == "demo" else "ok",
+                "Демо-режим: отчёты не отправляются" if d["state"] == "demo" else d["text"])
+
+        def backups():
+            import backup
+            st = backup.status()
+            warn = backup.warning()
+            if warn:
+                add("backup", "backupPanel", "Резервные копии", "warn", warn)
+                return
+            last = st.get("last") or {}
+            ex = st.get("extra")
+            add("backup", "backupPanel", "Резервные копии", "ok",
+                (f"Последняя копия {_dt(last.get('created') or '')}" if last else "Копии делаются сами")
+                + (" · вторая папка (флешка) есть" if ex else " · второй папки (флешки) нет"))
+
+        def disk():
+            import security
+            d = security.disk_status(False)
+            st = d.get("state")
+            if st in ("on", "encrypting"):
+                add("security", "securityPanel", "Шифрование диска", "ok", f"Диск {d.get('drive', '')} зашифрован" if st == "on" else "Диск шифруется")
+            elif st == "unknown":
+                add("security", "securityPanel", "Шифрование диска", "off", "Не удалось проверить")
+            else:
+                add("security", "securityPanel", "Шифрование диска", "warn", f"Диск {d.get('drive', '')} не зашифрован")
+
+        def kkt():
+            import fiscal
+            f = fiscal.settings()
+            if not f.get("enabled"):
+                add("fiscal", "fiscalPanel", "Касса (ККТ)", "off", "Чеки не печатаются")
+            elif f.get("driver") == "emulator":
+                add("fiscal", "fiscalPanel", "Касса (ККТ)", "off", "Тестовый режим, без кассы")
+            else:
+                add("fiscal", "fiscalPanel", "Касса (ККТ)", "ok", fiscal.DRIVERS.get(f.get("driver"), "Подключена").split(" (")[0])
+
+        def tablet():
+            n = len(self._tablets.list() or [])
+            add("tablet", "tabletPanel", "Планшет для пациентов", "ok" if n else "off",
+                f"Подключено планшетов: {n}" if n else "Не подключён")
+
+        def xray():
+            d = self._files.inbox_dir()
+            add("files", "filesPanel", "Снимки визиографа", "ok" if d else "off", "Папка снимков указана" if d else "Папка не указана")
+
+        def voice():
+            import speech
+            st = speech.status()
+            if not st.get("engine"):
+                add("voice", "aiPanel", "Голос и ИИ", "off", "Диктовки нет в этой сборке")
+            else:
+                add("voice", "aiPanel", "Голос и ИИ", "ok" if st.get("ready") else "off",
+                    "Диктовка готова" if st.get("ready") else "Модель для диктовки не скачана")
+
+        def net():
+            import p2p
+            if not p2p.NODE:
+                add("net", "netPanel", "Сеть клиники", "off", "Сеть клиники не запущена")
+                return
+            ps = p2p.NODE.status()["peers"]
+            on = sum(1 for p in ps if p["online"])
+            add("net", "netPanel", "Сеть клиники", "ok" if ps else "off",
+                f"Компьютеров клиники на связи: {on} из {len(ps)}" if ps else "Этот компьютер работает один")
+
+        def cloud_card():
+            import cloud
+            if not cloud.configured():
+                add("cloud", "cloudPanel", "Облако", "off", "Не подключено")
+                return
+            c = self._cloud_obj().status()
+            add("cloud", "cloudPanel", "Облако", "warn" if c.get("error") else "ok",
+                str(c["error"])[:160] if c.get("error") else ("Подключено" + (f" · обмен {_dt(c['last_ok'])}" if c.get("last_ok") else "")))
+
+        def upd():
+            import updates
+            us = updates.UPDATER.state
+            if us.get("available"):
+                add("update", "updatePanel", "Обновления", "info", f"Доступна версия {us.get('latest')}")
+            else:
+                add("update", "updatePanel", "Обновления", "ok", f"Версия {config.VERSION}")
+
+        for fn in (dp, reports, backups, disk, kkt, net, cloud_card, upd, tablet, xray, voice):
+            safe(fn)
+        return {"items": out}
+
     def get_settings(self):
         s = config.load_settings()
         s["has_password"] = bool(s.pop("pass_enc", ""))

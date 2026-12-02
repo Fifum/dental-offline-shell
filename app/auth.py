@@ -272,7 +272,7 @@ METHOD_PERMS = {
     "dp_transfer_settings_save": "settings", "dp_text": ("medcard_edit", "medcard_view"),
     "dp_copy": ("medcard_view", "medcard_edit", "transfer"), "dp_mark": ("transfer", "medcard_edit"),
     "dp_pending": ("transfer", "reports", "medcard_edit"), "dp_reconcile": ("reports", "transfer"),
-    "write_map_default": "settings", "get_settings": "settings", "save_settings": "settings",
+    "write_map_default": "settings", "get_settings": "settings", "settings_overview": "settings", "save_settings": "settings",
     "test_connection": "settings", "diagnostics": "settings", "open_data_dir": "settings",
     "dev_report": "settings", "show_dev_report": "settings",
     "guide": ANY_USER,  # 3.19.1: «Руководство» — for every position

@@ -143,7 +143,7 @@ check("a follower whose main computer is offline says so",
       and ': mainOff ? "Основной компьютер не в сети"' in rs and '"Ошибка обмена данными"' in rs
       and "Данные Dentist Plus приходят через «${st.dp_main.name}»" in rs)
 check("…and what to check, without «данные на —» when nothing came yet",
-      "Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники»." in rs
+      "Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → «Компьютеры и сеть» → «Сеть клиники»." in rs
       and '(st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "")' in rs)
 check("an empty schedule of a follower: it comes from the main computer",
       "Расписание придёт с основного компьютера «${st.dp_main.name}», когда он будет в сети клиники — сейчас он недоступен" in js

@@ -34,7 +34,7 @@ log = logging.getLogger("finreport")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS period_reports(
     key TEXT PRIMARY KEY, kind TEXT, start TEXT, status TEXT, sent_at TEXT, sent_to TEXT, by TEXT, error TEXT,
-    channels TEXT, updated_at TEXT);
+    channels TEXT, updated_at TEXT, sender TEXT);
 """
 ACCOUNTS = {"cash": "Касса (наличные)", "bank": "Безналичные: счёт, карта, СБП", "staff": "Свои деньги сотрудников",
             "other": "Другие способы"}
@@ -260,6 +260,8 @@ class PeriodReports:
         self.db, self.api = db, api
         with db._lock:
             db.conn.executescript(SCHEMA)
+            if "sender" not in {r[1] for r in db.conn.execute("PRAGMA table_info(period_reports)")}:  # 3.24: the computer it went from
+                db.conn.execute("ALTER TABLE period_reports ADD COLUMN sender TEXT")
             db.conn.commit()
         self._last_tick = 0.0
         self._sending = threading.Lock()
@@ -370,7 +372,8 @@ class PeriodReports:
                              + (f"; {', '.join(extra)}" if extra else ""))
             if not bad:
                 lines.append("  опозданий и пропусков нет")
-        lines += ["", DP_NOTE, "Отчёт отправлен программой автоматически. Файл Excel — во вложении."]
+        import daily  # noqa: PLC0415
+        lines += ["", DP_NOTE, f"{daily.foot()} Файл Excel — во вложении."]
         return "\n".join(lines)
 
     def xlsx(self, rep) -> bytes:
@@ -529,10 +532,12 @@ class PeriodReports:
 
     def send(self, kind, start=None, who="", force=False) -> dict:
         import daily  # noqa: PLC0415
+        if daily.is_demo():  # 3.24: the demo's numbers never reach the owner
+            raise ValueError(daily.DEMO_OFF)
         s = daily.settings()
         chans = daily.channels(s)
         if not chans:
-            raise ValueError("Отправка отчётов не настроена: Настройки → «Касса и оплаты» → «Отчёт за день»")
+            raise ValueError("Отправка отчётов не настроена: Настройки → «Отчёты владельцу» → «Отчёт за день»")
         key, a, _ = period_of(kind, start)
         st = self.state(key)
         done = json.loads(st["channels"] or "{}") if st and st.get("channels") else {}
@@ -572,11 +577,12 @@ class PeriodReports:
                     errs.append(("почта: " + daily._why(e)) if ch == "mail" else f"Telegram: {e}")
             ok = all(done.get(c) == "sent" for c in chans)
             with self.db.tx() as c:
-                c.execute("""INSERT INTO period_reports(key, kind, start, status, sent_at, sent_to, by, error, channels, updated_at)
-                             VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET status=excluded.status, sent_at=excluded.sent_at,
-                             sent_to=excluded.sent_to, by=excluded.by, error=excluded.error, channels=excluded.channels, updated_at=excluded.updated_at""",
+                c.execute("""INSERT INTO period_reports(key, kind, start, status, sent_at, sent_to, by, error, channels, updated_at, sender)
+                             VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET status=excluded.status, sent_at=excluded.sent_at,
+                             sent_to=excluded.sent_to, by=excluded.by, error=excluded.error, channels=excluded.channels, updated_at=excluded.updated_at,
+                             sender=excluded.sender""",
                           (key, kind, a.isoformat(), "sent" if ok else "error", _now() if ok else None, json.dumps(where, ensure_ascii=False),
-                           who or "", "; ".join(errs) or None, json.dumps(done), _now()))
+                           who or "", "; ".join(errs) or None, json.dumps(done), _now(), daily.computer()))
             if errs:
                 raise ValueError(f"Отчёт отправлен не везде: {'; '.join(errs)}. Программа повторит отправку сама.")
             return self.state(key)
@@ -588,7 +594,7 @@ class PeriodReports:
         from the 1st until the 3rd. Only when a channel is on and the report of that kind is switched on."""
         import daily  # noqa: PLC0415
         s = daily.settings()
-        if not daily.channels(s):
+        if not daily.channels(s) or daily.is_demo():  # 3.24: never from the demo
             return []
         now = now or datetime.now()
         t, hm = now.date(), now.strftime("%H:%M")

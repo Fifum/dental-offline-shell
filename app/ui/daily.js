@@ -2,6 +2,13 @@
 /* 2.14: expenses of the day in «Касса» (an administrator sees only today's own entries, «Бухгалтерия» sees all)
    and the day report by e-mail and Telegram (2.14.1): preview, «Отправить сейчас», settings of the bot and the mailbox. */
 const DX = {data: null};
+/** 3.24: whether the owner's reports really go (daily.delivery): a line, with «Настроить отчёт» when they do not.
+ *  A director read «Отправка отчёта не настроена» while reports came to him — from a computer outside the clinic. */
+function deliveryLine(dv, cls = "") {
+  if (!dv || !dv.text) return "";
+  const kind = dv.warn ? "warn-line bad" : dv.state === "demo" ? "warn-line" : "ok-line";
+  return `<div class="${kind} dr-dv ${cls}">${esc(dv.text)}${dv.warn || dv.state === "demo" ? setLink("dayRepPanel", "Настроить отчёт") : ""}</div>`;
+}
 
 async function dayExpensesPanel(host) {
   if (!host || !canAny("expenses_day", "accounting")) return;
@@ -47,14 +54,16 @@ async function dayExpensesPanel(host) {
 async function openDayReport(day) {
   let r;
   try { r = await api.day_report(day || null); } catch (e) { return toast(errText(e), true); }
-  const st = r.state;
+  const st = r.state, dv = r.delivery || {};
+  const canSend = !dv.channels || (dv.channels.length > 0 && !dv.demo);  // 3.24: no «Отправить» where nothing can go
   const box = modal(`<div class="m-h"><h3>Отчёт за ${esc(fmtDate(r.day))}</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><pre class="dx-text">${esc(r.text)}</pre>
-      ${st ? `<div class="${st.status === "sent" ? "ok-line" : "warn-line"}">${st.status === "sent" ? `Отправлен ${esc(fmtDT(st.sent_at))} — ${esc(st.where || "")}` : `Не отправлен: ${esc(st.error || "")}`}</div>` : ""}</div>
+      ${st ? `<div class="${st.status === "sent" ? "ok-line" : "warn-line"}">${st.status === "sent" ? `Отправлен ${esc(fmtDT(st.sent_at))} — ${esc(st.where || "")}${st.sender ? ` (с компьютера «${esc(st.sender)}»)` : ""}` : `Не отправлен: ${esc(st.error || "")}`}</div>` : ""}
+      ${!st || st.status !== "sent" || dv.warn ? deliveryLine(dv) : ""}</div>
     <div class="m-f"><span class="muted">Отчёт уходит владельцу в Telegram или на почту, с файлом Excel</span><button class="btn ghost" data-close>Закрыть</button>
-      <button class="btn ghost" id="drPrint">Печать</button><button class="btn" id="drSend">${st && st.status === "sent" ? "Отправить ещё раз" : "Отправить владельцу"}</button></div>`, {wide: true});
+      <button class="btn ghost" id="drPrint">Печать</button>${canSend ? `<button class="btn" id="drSend">${st && st.status === "sent" ? "Отправить ещё раз" : "Отправить владельцу"}</button>` : ""}</div>`, {wide: true});
   $("#drPrint", box).onclick = () => { $("#printArea").innerHTML = `<pre style="font:13px/1.5 inherit;white-space:pre-wrap">${esc(r.text)}</pre>`; window.print(); };
-  $("#drSend", box).onclick = async () => {
+  if (canSend) $("#drSend", box).onclick = async () => {
     const b = $("#drSend", box); b.disabled = true; b.textContent = "Отправляю…";
     try { const s = await api.day_report_send(r.day, true); toast(`Отчёт отправлен: ${s.where}`); closeModal(); if (S.view === "cash") loadCash(); }
     catch (e) { toast(errText(e), true); b.disabled = false; b.textContent = "Отправить владельцу"; }
@@ -75,7 +84,8 @@ async function loadDaySettings() {
     $$("[data-ci]", box).forEach(x => x.onchange = () => { chats[+x.dataset.ci].on = x.checked; });
   };
   const who = s.sends_here ? "этот компьютер" : `основной компьютер клиники${s.sender ? ` («${esc(s.sender)}»)` : ""}`;
-  box.innerHTML = `<div class="dr-ch">
+  const dv = s.delivery || {};  // 3.24: does the report go now, from which computer, when the last one went
+  box.innerHTML = `${dv.text ? `<div class="${dv.warn ? "warn-line bad" : dv.state === "demo" ? "warn-line" : "ok-line"} dr-dv">${esc(dv.text)}</div>` : ""}<div class="dr-ch">
       <label class="switch-row"><input type="checkbox" id="tgOn" ${s.tg_on ? "checked" : ""}><span class="sw"></span><b>Telegram</b> — отправлять отчёт владельцу в Telegram</label>
       <ol class="dr-steps">
         <li>В Telegram откройте <b>@BotFather</b>, отправьте <code>/newbot</code>, придумайте имя бота (например «Отчёты клиники») — BotFather пришлёт токен.</li>

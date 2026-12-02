@@ -224,8 +224,9 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.23"  # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash;
-                  # 3.23: payments.doctor_id / visit_id / treated_on of «оплата лечения без услуг»
+CATCHUP = "3.24"  # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash;
+                  # 3.23: payments.doctor_id / visit_id / treated_on of «оплата лечения без услуг»;
+                  # 3.24: day_reports.sender / period_reports.sender — the computer the owner's report went from
 CATCHUP_COLS = {"materials": ["photo_id",
                               # 3.14: the material card
                               "number", "manufacturer", "description", "form", "shelf_life", "storage", "opt_qty", "lead_days",
@@ -244,7 +245,8 @@ CATCHUP_COLS = {"materials": ["photo_id",
                 "equipment_plans": ["reg_id"],
                 "users": ["phone_pin_hash", "phone_pin_at"],  # 3.13: the PIN of the stock app on a phone
                 "stock_requests": ["accepted_by", "accepted_name", "accepted_at"],  # 3.13: «Принята»
-                "payments": ["doctor_id", "visit_id", "treated_on"]}  # 3.23: the payment taken before the doctor entered the services
+                "payments": ["doctor_id", "visit_id", "treated_on"],  # 3.23: the payment taken before the doctor entered the services
+                "day_reports": ["sender"], "period_reports": ["sender"]}  # 3.24: the computer the report went from
 
 
 def _catch_up(conn):

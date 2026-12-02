@@ -312,6 +312,7 @@ rw = a.period_report("week", days[2])
 check("week report: from Monday, the week's lines, the timesheet", rw["from"] == days[0] and rw["to"] == days[6] and "Табель:" in rw["text"]
       and "Анна" in rw["text"] and "опозданий 1" in rw["text"] and rw["lines"], rw["text"][-600:])
 check("no channels — nothing due, sending explains", a._prep.due(datetime.combine(T, datetime.min.time()).replace(hour=23)) == [])
+config.save_settings({"demo": False})  # 3.24: a computer in the demo sends no report or note; these stand for a clinic's real ones
 refuses("not configured", lambda: a.period_report_send("week"), "не настроена")
 check("report xlsx", a._prep.xlsx(rw)[:2] == b"PK")
 check("subject neutral", rw["subject"].startswith((config.BRAND.get("name") or "Клиника") + ": отчёт за неделю"), rw["subject"])
@@ -399,6 +400,7 @@ a._prep._last_tick = 0
 a._prep.tick()
 check("tick waits 5 minutes", a._prep._last_tick > 0 and a._prep.tick() is None)
 daily.save_settings({"tg_on": False})
+config.save_settings({"demo": True})
 
 # ------------------------------------------------------------------ sync of the new tables
 names = {t.name for t in replica.TABLES}

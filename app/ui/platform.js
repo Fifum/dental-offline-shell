@@ -247,7 +247,7 @@ function platformStatus(st) {
     const warn = c.state === "expired" ? "Подписка на облако закончилась: компьютеры клиники перестали обмениваться данными. Работа на каждом компьютере продолжается."
       : c.state === "grace" ? "Оплата облака просрочена — через несколько дней синхронизация остановится."
       : (c.state === "trial" || c.state === "active") && c.days_left <= 5 ? `Облако оплачено ещё на ${PL_DAYS(c.days_left)}.` : "";
-    if (warn && S.cloudWarned !== warn) { S.cloudWarned = warn; toast(warn + " Настройки → «Облако и подписка».", c.state !== "trial" && c.state !== "active"); }
+    if (warn && S.cloudWarned !== warn) { S.cloudWarned = warn; toast(warn, c.state !== "trial" && c.state !== "active", {go: "cloudPanel", label: "Открыть облако"}); }
   }
 }
 /* 3.1: «Вышла новая версия X.Y.Z» bottom right for every employee; «Обновить» downloads, checks and installs.

@@ -128,6 +128,7 @@ own = D.report(T, {}, "anna", shifts=False)
 check("own report: own rows, no shift", {r["login"] for r in own["rows"]} == {"anna"} and not own["shifts"])
 
 # ------------------------------------------------------------------ mail settings and sending (fake SMTP)
+config.save_settings({"demo": False})  # 3.24: a computer in the demo sends no report; these stand for a clinic's real ones
 refuses("enabled needs an address", lambda: daily.save_settings({"enabled": True, "to": "", "login": "x@y.ru", "password": "p"}), "куда отправлять")
 refuses("enabled needs a mailbox", lambda: daily.save_settings({"enabled": True, "to": "boss@mail.ru"}), "пароль приложения")
 refuses("time format", lambda: daily.save_settings({"time": "9 вечера"}), "21:00")

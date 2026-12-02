@@ -18,6 +18,39 @@
 .set-find{position:relative;display:flex;align-items:center}
 .set-find svg{position:absolute;left:10px;width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;pointer-events:none}
 .set-find .input{width:300px;padding-left:32px}
+.set-nav .cnt.bad{background:var(--danger-strong);color:#fff}
+
+/* 3.24: what the search found — a list under the field (↑ ↓ Enter); the block it leads to lights up for a moment */
+.set-found{position:absolute;top:calc(100% + 6px);right:0;z-index:30;width:min(430px,calc(100vw - 32px));max-height:min(420px,70vh);overflow:auto;
+  padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 14px 36px rgba(0,0,0,.14)}
+.set-found .sf-item{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:9px;cursor:pointer;color:var(--ink)}
+.set-found .sf-item:hover,.set-found .sf-item.on{background:var(--accent-soft)}
+.set-found .sf-item>i{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:var(--gray-soft);color:var(--ink2)}
+.set-found .sf-item.on>i{color:var(--accent-ink,var(--accent))}
+.set-found .sf-item svg{position:static;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.set-found .sf-item span{display:flex;flex-direction:column;gap:1px;min-width:0}
+.set-found .sf-item b{font-weight:500;font-size:13.5px;line-height:1.3}
+.set-found .sf-item small{color:var(--muted);font-size:12px}
+.set-found .sf-other b{color:var(--ink2)}
+.set-found .sf-note{padding:8px 10px;color:var(--muted);font-size:12.5px}
+@keyframes setFlash{0%,55%{outline-color:var(--accent);box-shadow:0 0 0 7px var(--accent-soft)}100%{outline-color:transparent;box-shadow:0 0 0 0 transparent}}
+.settings>.panel{scroll-margin-top:12px}
+.settings .set-flash{outline:2px solid transparent;outline-offset:2px;animation:setFlash 2.3s ease-out both}
+.settings .set-flash:not(.panel){border-radius:6px}
+@media (prefers-reduced-motion:reduce){.settings .set-flash{animation:none;outline-color:var(--accent)}}
+
+/* 3.24: «Обзор» — the cards of what is set up (tiles.js «status») and the settings needed most often */
+.set-ov-panel .act-tiles{margin:4px 0 14px}
+.set-often{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.set-often>span:last-child{display:flex;flex-wrap:wrap;gap:6px}
+.set-chip{font:inherit;font-size:13px;color:var(--ink2);background:var(--gray-soft);border:1px solid transparent;border-radius:999px;padding:4px 11px;cursor:pointer}
+.set-chip:hover{border-color:var(--accent-line);color:var(--ink)}
+.set-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* a button to a block of «Настройки» inside a warning (setLink) and who sets it up when this person may not */
+.set-go{margin-left:8px;white-space:nowrap}
+.set-who{margin-left:8px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.warn-line .set-go,.ok-line .set-go{vertical-align:baseline}
+
 #view-settings{display:flex;flex-direction:column}
 #view-settings[hidden]{display:none}
 #setNone[hidden]{display:none}
@@ -28,4 +61,5 @@
   .set-nav button{width:auto;flex:none}
   .set-nav small{display:none}
   .set-find .input{width:200px}
+  .set-found{right:auto;left:0}
 }

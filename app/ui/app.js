@@ -147,9 +147,36 @@ const ask = (title, opts = {}) => askLayer({title, ...opts});
 const askInput = (title, fields, opts = {}) => askLayer({title, icon: "edit", ok: "Сохранить", ...opts, fields});
 
 let toastT;
-function toast(t, bad) {
-  const el = $("#toast"); el.textContent = t; el.className = "toast" + (bad ? " bad" : ""); el.hidden = false; clearTimeout(toastT);
-  toastT = setTimeout(() => { el.classList.add("out"); toastT = setTimeout(() => { el.hidden = true; el.classList.remove("out"); }, 160); }, bad ? 4800 : 3200);
+/** A message at the bottom; `bad` — red. 3.24: a red message that leads to a setting has a button to that block of «Настройки»:
+ *  `o.go` — a panel («dayRepPanel»), a section or {view} and `o.label`; without them the block is found by the message's words
+ *  (settingsLinkFor: only a message that speaks of a setting); `o.go: false` — no button. Without the right «Настройки» the
+ *  button gives way to «Настраивает директор». Such a message stays longer and waits while the mouse is over it. */
+function toast(t, bad, o) {
+  const el = $("#toast");
+  o = o && typeof o === "object" ? o : {};
+  const link = o.go === false ? null : o.go ? {go: o.go, label: o.label || "Открыть настройки"}
+    : bad && typeof settingsLinkFor === "function" ? settingsLinkFor(t) : null;
+  el.className = "toast" + (bad ? " bad" : "") + (link ? " has-act" : "");
+  el.textContent = "";
+  const msg = document.createElement("span"); msg.className = "t-msg"; msg.textContent = t; el.appendChild(msg);
+  if (link) {
+    const view = link.go && typeof link.go === "object" ? link.go.view : "settings";
+    if (canView(view)) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "t-act"; b.textContent = link.label;
+      b.onclick = () => { toastHide(); if (typeof settingsOpen === "function") settingsOpen(link.go); };
+      el.appendChild(b);
+    } else {
+      const w = document.createElement("span"); w.className = "t-who"; w.textContent = "Настраивает директор"; el.appendChild(w);
+    }
+  }
+  el.hidden = false; el.classList.remove("out"); clearTimeout(toastT);
+  toastT = setTimeout(toastHide, link ? 9000 : bad ? 4800 : 3200);
+  el.onmouseenter = () => clearTimeout(toastT);
+  el.onmouseleave = () => { clearTimeout(toastT); toastT = setTimeout(toastHide, 2500); };
+}
+function toastHide() {
+  const el = $("#toast"); clearTimeout(toastT);
+  el.classList.add("out"); toastT = setTimeout(() => { el.hidden = true; el.classList.remove("out"); }, 160);
 }
 /** В6: the button stays off until the action ends — a double click or a second Enter does nothing. */
 async function busy(btn, fn) {
@@ -385,9 +412,11 @@ async function refreshStatus() {
     sub.textContent = mainOff ? `Данные Dentist Plus приходят через «${st.dp_main.name}»` : msg;
     banner.hidden = false; banner.classList.add("err");
     const html = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg><span>${esc(msg)}`
-      + (mainOff && !netOnly ? ` Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → Общие → «Сеть клиники».` : "")
+      + (mainOff && !netOnly ? ` Что проверить: на «${esc(st.dp_main.name)}» программа открыта, компьютеры в одной сети Wi-Fi (не в гостевой), Настройки → «Компьютеры и сеть» → «Сеть клиники».` : "")
       + (st.last_ok ? ` · сохранённые данные на ${esc(fmtDT(st.last_ok))}` : "") + "</span>"
-      + (mainOff ? dpClaimBanner(st.dp_main, netOnly) : "");
+      + (mainOff ? dpClaimBanner(st.dp_main, netOnly) : "")
+      // 3.24: a wrong login or password of the API leads to the block where they are typed
+      + (!mainOff && typeof setLink === "function" && /логин|парол|\b40[13]\b|авториз/i.test(msg) ? setLink("dpConnPanel", "Открыть подключение") : "");
     // the button is not redrawn under the mouse every few seconds; another branch's text replaces the nodes, then it is drawn anew
     if (banner._dpHtml !== html || !banner._dpNode || !banner.contains(banner._dpNode)) {
       banner.innerHTML = html; banner._dpHtml = html; banner._dpNode = banner.firstElementChild;
@@ -414,7 +443,7 @@ async function refreshStatus() {
     toast("Директор изменил ваши права — меню обновлено");
     if (!canView(S.view)) show(firstView());
   }
-  if (st.backup_warn && st.backup_warn !== S.backupWarned) { S.backupWarned = st.backup_warn; toast(st.backup_warn + " Настройки → «Резервные копии».", true); }
+  if (st.backup_warn && st.backup_warn !== S.backupWarned) { S.backupWarned = st.backup_warn; toast(st.backup_warn, true, {go: "backupPanel", label: "Открыть резервные копии"}); }
   for (const id of ["#pendingBadge", "#pendingBadge2"]) { const pb = $(id); pb.hidden = !st.pending; pb.textContent = st.pending || ""; }
   if (typeof dpStatus === "function") dpStatus(st);  // 3.3: records not transferred, the reminder at the end of the day
   // data changed -> refresh current screen
@@ -1370,6 +1399,7 @@ async function loadSettings() {
   if (typeof loadAddonPanel === "function") { loadAddonPanel(); applyAddon(); }
   if (typeof loadDpSettings === "function") loadDpSettings();  // 3.3: the sections of the copy for Dentist Plus, the reminder
   if (typeof loadDaySettings === "function") loadDaySettings();
+  if (typeof loadSettingsOverview === "function") { drawSettingsOften(); loadSettingsOverview(); }  // 3.24: «Обзор»
   api.network_info().then(n => {
     $("#netBox").innerHTML = (typeof netClinicHtml === "function" ? netClinicHtml(n.clinic) : "")
       + (n.urls.length ? `Адрес этого компьютера в сети: ${n.urls.map(u => `<code>${esc(u)}</code>`).join(" или ")}`

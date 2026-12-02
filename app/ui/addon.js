@@ -39,8 +39,10 @@ function applyAddon() {
   const on = addonOn();
   document.body.classList.toggle("addon", on);
   document.body.classList.toggle("addon-hide-docs", on && S.settings.addon_docs === "hide");
-  const nav = typeof SET_SECS !== "undefined" && SET_SECS.find(s => s[0] === "data");
-  if (nav) nav[2] = on ? "Копии, шифрование" : "Копии, шифрование, облако, перенос базы";
+  const nav = typeof SET_SECS !== "undefined" && SET_SECS.find(s => s[0] === "data");  // 3.24: the cloud is in «Компьютеры и сеть»
+  if (nav) nav[2] = on ? "Резервные копии, шифрование, база из DP" : "Резервные копии, шифрование, перенос базы";
+  const net = typeof SET_SECS !== "undefined" && SET_SECS.find(s => s[0] === "net");
+  if (net) net[2] = on ? "Сеть клиники, обновления" : "Сеть клиники, облако, обновления";
   const ih = $("#importHint");
   if (ih) ih.textContent = on ? "Пациенты приходят из Dentist Plus сами — по записям на приём. Кнопка ниже скачает всю базу пациентов, а не только тех, у кого есть записи."
     : "Из IDENT, Dentist Plus или любой таблицы: выгрузите список пациентов в Excel (.xlsx) или CSV и выберите файл. Программа сама найдёт колонки (ФИО, телефон, дата рождения, номер карты), покажет, что загрузит, и пропустит пациентов, которые уже есть.";

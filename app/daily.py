@@ -20,13 +20,19 @@ person who set the bot up: the bot lived on one computer with one recipient). Th
 (two computers adding two people never lose one). One computer sends — the one that talks to Dentist Plus for the
 clinic (dp_main), any computer outside a clinic network. A recipient adds themselves: «Добавить получателя» shows a
 link t.me/<bot>?start=<code> and its QR, the person presses «Старт» and the program finds that chat by the code.
-Every recipient gets a report once: a retry goes only to those who did not get it."""
+Every recipient gets a report once: a retry goes only to those who did not get it.
+
+3.24: a computer in the demo sends nothing (a clinic's owner got the month report of the demo's numbers — «712 приёмов» and no
+cleaner in the salaries — from a computer someone was showing the demo on); every sent report keeps the computer it went from
+(`sender`, replicated) and says it at its foot; `delivery()` says whether the reports really go, so the warning «не настроен»
+shows only when nothing goes, and «отправляет компьютер «X», последний — …» when another computer sends them."""
 from __future__ import annotations
 
 import json
 import logging
 import secrets
 import smtplib
+import socket
 import ssl
 import threading
 import time
@@ -39,13 +45,16 @@ import config
 TG_API = "https://api.telegram.org"
 TG_LIMIT = 3900  # one Telegram message holds 4096 characters
 INVITE_H = 24    # a «start» link works for a day (Telegram keeps what was written to a bot for a day as well)
+RECENT_D = 8     # 3.24: a report sent within 8 days (the week's goes on Mondays) means the reports go
+DEMO_OFF = ("Демо-режим: отчёты владельцу не отправляются — в них были бы демо-данные, а не данные клиники. "
+            "Отправка начнётся сама, когда программа выйдет из демо-режима.")
 
 log = logging.getLogger("daily")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS day_reports(
     day TEXT PRIMARY KEY, status TEXT, sent_at TEXT, sent_to TEXT, by TEXT, error TEXT, totals TEXT, updated_at TEXT,
-    channels TEXT);
+    channels TEXT, sender TEXT);
 CREATE TABLE IF NOT EXISTS report_settings(k TEXT PRIMARY KEY, v TEXT, updated_at TEXT);
 """
 _DB = None  # 3.21.3: the clinic's database (Daily binds it) — where the settings of the report live
@@ -193,6 +202,22 @@ def _move_local(db):
                         _put(c, k, _seal(field, plain))
 
 
+def is_demo() -> bool:
+    """3.24: the program shows the demo's data: no report and no note of the bot leaves this computer."""
+    try:
+        return bool(config.load_settings().get("demo"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def computer() -> str:
+    """The name of this computer, as the clinic sees it (the same as in «Сеть клиники» and dp_main)."""
+    try:
+        return socket.gethostname()
+    except OSError:
+        return ""
+
+
 def sends_here(db=None) -> bool:
     """One computer of the clinic sends the reports by itself: the one that talks to Dentist Plus for the clinic (its role moves
     when it is gone for long, dp_main), any computer outside a clinic network. «Отправить сейчас» works everywhere."""
@@ -226,7 +251,7 @@ def public_settings() -> dict:
         "has_pass": bool(s["pass_enc"]), "has_tg_token": bool(s["tg_token_enc"]), "methods": METHODS,
         "pass_here": bool(secret(s, "pass_enc")) if s["pass_enc"] else True,
         "token_here": bool(secret(s, "tg_token_enc")) if s["tg_token_enc"] else True,
-        "shared": _DB is not None, "sender": sender_name(), "sends_here": sends_here(),
+        "shared": _DB is not None, "sender": sender_name(), "sends_here": sends_here(), "demo": is_demo(), "delivery": delivery(),
         "invites": sum(1 for k, v in rows.items() if k.startswith("invite:") and isinstance(v, dict) and (v.get("until") or "") > now)}
 
 
@@ -234,6 +259,60 @@ def channels(s=None) -> list[str]:
     """Where the report goes: 'mail', 'tg'."""
     s = s or settings()
     return [c for c, on in (("mail", s["enabled"]), ("tg", s["tg_on"])) if on]
+
+
+def _stamp(at) -> str:
+    return f"{_fmt(at[:10])} в {at[11:16]}" if at and len(at) >= 16 else ""
+
+
+def delivery(db=None, now=None) -> dict:
+    """3.24: do the owner's reports really go? From the clinic's settings and the replicated marks of the sent reports (day and
+    period: when, from which computer). `warn` only when nothing goes: not set up and nothing sent lately, or the last one
+    failed. A director read «Отправка отчёта не настроена» while reports came to him — from a computer outside the clinic."""
+    db = db if db is not None else _DB
+    s = settings()
+    chans = channels(s)
+    now = now or datetime.now()
+    rows = []
+    if db is not None:
+        for sql in ("SELECT 'day' AS kind, status, sent_at, sender, error, updated_at FROM day_reports",
+                    "SELECT kind, status, sent_at, sender, error, updated_at FROM period_reports"):
+            try:
+                rows += db.q(sql)
+            except Exception:  # noqa: BLE001 — a table or a column of a newer version not here yet
+                try:
+                    rows += db.q(sql.replace("sender,", "'' AS sender,"))
+                except Exception:  # noqa: BLE001
+                    pass
+    sent = [r for r in rows if r["status"] == "sent" and r["sent_at"]]
+    last = max(sent, key=lambda r: r["sent_at"]) if sent else None
+    errs = [r for r in rows if r["status"] == "error"]
+    fail = max(errs, key=lambda r: r["updated_at"] or "") if errs else None
+    if fail and last and (fail["updated_at"] or "") <= last["sent_at"]:
+        fail = None  # sent again after the failure
+    recent = bool(last and last["sent_at"] >= (now - timedelta(days=RECENT_D)).strftime("%Y-%m-%d %H:%M:%S"))
+    here = sends_here(db)
+    who = "этот компьютер" if here else f"компьютер «{sender_name(db)}»"
+    lt = ""
+    if last:
+        lt = f"последний — {_stamp(last['sent_at'])}" + (f" с компьютера «{last['sender']}»" if last.get("sender") else "")
+    out = {"channels": chans, "here": here, "demo": is_demo(), "error": "",
+           "last": {"at": last["sent_at"], "sender": last.get("sender") or "", "kind": last["kind"]} if last else None}
+    if out["demo"]:
+        return {**out, "state": "demo", "warn": False, "text": DEMO_OFF}
+    if chans and fail:
+        why = str(fail.get("error") or "ошибка отправки").strip().rstrip(".")
+        return {**out, "state": "error", "warn": True, "error": why,
+                "text": f"Отчёт не ушёл {_stamp(fail['updated_at'])}: {why}. Программа повторит отправку сама."}
+    if chans:
+        where = " и ".join({"mail": "на почту", "tg": "в Telegram"}[c] for c in chans)
+        return {**out, "state": "ok", "warn": False,
+                "text": f"Отчёт уходит {where}. Отправляет {who}; " + (lt or f"первый уйдёт в {s['time']}") + "."}
+    if recent and (last.get("sender") or "") != computer():  # not this one: it was switched off here since
+        pc = f"компьютер «{last['sender']}»" if last.get("sender") else "другой компьютер клиники"
+        return {**out, "state": "elsewhere", "warn": False, "text": f"Отчёт отправляет {pc}; {lt}."}
+    return {**out, "state": "off", "warn": True,
+            "text": "Отчёт владельцу не настроен: Telegram и почта выключены — отчёт никуда не уходит."}
 
 
 def _parse_chats(items) -> list[dict]:
@@ -345,8 +424,10 @@ class Daily:
             for col in ("doc INTEGER", "login TEXT"):  # 2.14: with or without a document, who wrote it down
                 if col.split()[0] not in have:
                     db.conn.execute(f"ALTER TABLE expenses ADD COLUMN {col}")
-            if "channels" not in {r[1] for r in db.conn.execute("PRAGMA table_info(day_reports)")}:  # 2.14.1: mail and Telegram
-                db.conn.execute("ALTER TABLE day_reports ADD COLUMN channels TEXT")
+            have = {r[1] for r in db.conn.execute("PRAGMA table_info(day_reports)")}
+            for col in ("channels", "sender"):  # 2.14.1: mail and Telegram; 3.24: the computer it went from
+                if col not in have:
+                    db.conn.execute(f"ALTER TABLE day_reports ADD COLUMN {col} TEXT")
             db.conn.commit()
         bind(db)  # 3.21.3: the settings of the report are the clinic's
         self._last_tick = 0.0
@@ -561,7 +642,7 @@ class Daily:
             dl = dp_transfer.report_lines(rep["dp"])
             if dl:
                 lines += ["", *dl]
-        lines += ["", "Отчёт отправлен программой автоматически. Файл Excel — во вложении."]
+        lines += ["", f"{foot()} Файл Excel — во вложении."]
         return "\n".join(lines)
 
     def xlsx(self, rep) -> bytes:
@@ -709,7 +790,7 @@ class Daily:
                      for x in eq["items"]], filter=True, freeze=True)
 
         s.blank(10)
-        s.note("Подробно — на листах: " + ", ".join(f"«{n}»" for n in sheets) + ". Отчёт отправлен программой автоматически.")
+        s.note("Подробно — на листах: " + ", ".join(f"«{n}»" for n in sheets) + ". " + foot())
         return b.bytes()
 
     # ------------------------------------------------------------ sending --
@@ -717,10 +798,12 @@ class Daily:
         """Send the report of the day to every channel that is on (mail, Telegram). A channel that already got this day
         is skipped unless `force`. Raises ValueError with a plain reason when a channel failed (it is tried again later)."""
         import json  # noqa: PLC0415
+        if is_demo():  # 3.24: the demo's numbers never reach the owner
+            raise ValueError(DEMO_OFF)
         s = settings()
         chans = channels(s)
         if not chans:
-            raise ValueError("Отправка отчёта не настроена: Настройки → «Касса и оплаты» → «Отчёт за день»")
+            raise ValueError("Отправка отчёта не настроена: Настройки → «Отчёты владельцу» → «Отчёт за день»")
         st = self.report_state(day)
         done = json.loads(st["channels"] or "{}") if st and st.get("channels") else ({"mail": "sent"} if st and st["status"] == "sent" else {})
         todo = chans if force else [c for c in chans if done.get(c) != "sent"]
@@ -799,11 +882,13 @@ class Daily:
     def _mark(self, day, status, where, who, err, rep, done):
         import json  # noqa: PLC0415
         with self.db.tx() as c:
-            c.execute("""INSERT INTO day_reports(day, status, sent_at, sent_to, by, error, totals, updated_at, channels) VALUES(?,?,?,?,?,?,?,?,?)
+            c.execute("""INSERT INTO day_reports(day, status, sent_at, sent_to, by, error, totals, updated_at, channels, sender)
+                         VALUES(?,?,?,?,?,?,?,?,?,?)
                          ON CONFLICT(day) DO UPDATE SET status=excluded.status, sent_at=excluded.sent_at, sent_to=excluded.sent_to,
-                         by=excluded.by, error=excluded.error, totals=excluded.totals, updated_at=excluded.updated_at, channels=excluded.channels""",
+                         by=excluded.by, error=excluded.error, totals=excluded.totals, updated_at=excluded.updated_at, channels=excluded.channels,
+                         sender=excluded.sender""",
                       (day, status, _now() if status == "sent" else None, json.dumps(where, ensure_ascii=False), who or "", err,
-                       json.dumps({"total": rep["total"], "nodoc": rep["nodoc"]}), _now(), json.dumps(done)))
+                       json.dumps({"total": rep["total"], "nodoc": rep["nodoc"]}), _now(), json.dumps(done), computer()))
         return self.report_state(day)
 
     def report_state(self, day):
@@ -818,9 +903,9 @@ class Daily:
         return r
 
     def due(self, now=None) -> list[str]:
-        """Days whose report should go now: today after the set time, and up to 3 earlier days that did not go."""
+        """Days whose report should go now: today after the set time, and up to 3 earlier days that did not go. None in the demo."""
         s = settings()
-        if not channels(s):
+        if not channels(s) or is_demo():
             return []
         now = now or datetime.now()
         out = []
@@ -868,6 +953,13 @@ def _why(e) -> str:
     if isinstance(e, (TimeoutError, ConnectionError, OSError)) and not isinstance(e, smtplib.SMTPException):
         return "нет связи с почтовым сервером"
     return f"ошибка почты ({e.__class__.__name__})"
+
+
+def foot() -> str:
+    """3.24: the foot of a report says which program and which computer sent it (a report the owner did not trust was found to
+    come from a computer outside the clinic)."""
+    pc = computer()
+    return f"Отчёт отправлен программой {config.BRAND.get('name') or ''}".rstrip() + (f" с компьютера «{pc}»" if pc else "") + "."
 
 
 def _title(rep) -> str:
@@ -964,9 +1056,9 @@ def tg_ready(s=None) -> bool:
 
 def tg_notify(text) -> bool:
     """3.22: a short message (not a report) to every recipient of the reports — the director hears of a transfer of cash that is not
-    confirmed. → True when at least one recipient got it (then it is not sent again)."""
+    confirmed. → True when at least one recipient got it (then it is not sent again). Never from the demo (3.24)."""
     s = settings()
-    if not tg_ready(s):
+    if not tg_ready(s) or is_demo():
         return False
     token, ok = secret(s, "tg_token_enc"), False
     for c in s["tg_chats"]:

@@ -331,6 +331,7 @@ def fake_post(url, data=None, files=None, timeout=None):
 
 
 requests.post = fake_post
+config.save_settings({"demo": False})  # 3.24: a computer in the demo sends no report or note; these stand for a clinic's real ones
 daily.save_settings({"tg_token": TOKEN, "tg_on": True, "tg_bot": "clinic_bot", "tg_chats": [{"id": 501, "name": "Директор"}]})
 check("the bot is ready", daily.tg_ready())
 ct = a._ct
@@ -365,6 +366,7 @@ ct.tick()
 time.sleep(0.5)
 check("nothing is told twice", len([1 for m, _ in SENT if m == "sendMessage"]) == 2)
 daily.save_settings({"tg_on": False})
+config.save_settings({"demo": True})
 
 # ------------------------------------------------------------------ replication: one rule on every computer
 check("replicated, in order, caught up on the computers of 3.21", [t.name for t in replica.TABLES if t.name.startswith("cash_transfer")]
