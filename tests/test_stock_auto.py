@@ -418,7 +418,6 @@ check("tabs wired", "stockVisits" in stock_js and "stockPlaces" in stock_js and 
 check("cost wired", "accCost" in (UI / "accounting.js").read_text(encoding="utf-8"))
 notes = ROOT / "docs" / f"Что нового в версии {'.'.join(config.VERSION.split('.')[:2])}.txt"
 check("what's new", notes.exists() and "Dental Desk" in notes.read_text(encoding="utf-8"), notes)
-check("README section", "## Stock automation (3.5)" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:

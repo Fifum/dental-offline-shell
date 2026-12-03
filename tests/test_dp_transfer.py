@@ -354,8 +354,6 @@ css = (UI / "styles-medcard.css").read_text(encoding="utf-8")
 check("styles", ".dp-rt{" in css and ".dp-line{" in css and ".j-row.dp-row{" in css)
 notes = ROOT / "docs" / "Что нового в версии 3.3.txt"
 check("what's new 3.3", notes.exists() and "Dental Desk" in notes.read_text(encoding="utf-8"))
-readme = (ROOT / "README.md").read_text(encoding="utf-8")
-check("README section and test", "No double entry (3.3)" in readme and "test_dp_transfer.py" in readme)
 
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:

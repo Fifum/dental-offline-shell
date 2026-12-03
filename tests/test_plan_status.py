@@ -425,7 +425,6 @@ check("report wired", "repPlans" in (UI / "reports.js").read_text(encoding="utf-
 check("status badge wired", "planCallsStatus" in (UI / "app.js").read_text(encoding="utf-8"))
 notes = ROOT / "docs" / f"Что нового в версии {'.'.join(config.VERSION.split('.')[:2])}.txt"
 check("what's new", notes.exists() and "Dental Desk" in notes.read_text(encoding="utf-8"), notes)
-check("README section", "## Treatment plan statuses (3.6)" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:

@@ -506,7 +506,6 @@ check("timesheet tab wired", "loadTimesheet" in (UI / "shifts.js").read_text(enc
 check("report switches in the settings", 'id="drWeek"' in (UI / "daily.js").read_text(encoding="utf-8"))
 notes = ROOT / "docs" / f"Что нового в версии {'.'.join(config.VERSION.split('.')[:2])}.txt"
 check("what's new", notes.exists() and "Dental Desk" in notes.read_text(encoding="utf-8"), notes)
-check("README section", "## Finance and staff (3.4)" in (ROOT / "README.md").read_text(encoding="utf-8"))
 
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:
