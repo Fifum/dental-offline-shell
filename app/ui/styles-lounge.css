@@ -37,6 +37,10 @@
 .btn.ghost:hover{background:var(--panel2);border-color:var(--faint)}
 .btn.danger,.btn.ghost.danger{color:var(--st-cancel)}
 .btn:focus-visible,.pill-btn:focus-visible,.icon-btn:focus-visible,.nav:focus-visible,.tab:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* 3.24.4: in a box that clips or scrolls — the menu, a bar of tabs, the list of the settings, the tiles «Кто работает?», a
+   visit's card, «Что нового» — the focus ring is drawn inside the control: 2 px outside it, the box cut it (tools/visual_qa.py) */
+.rail .nav:focus-visible,.seg>button:focus-visible,.set-nav button:focus-visible,.pin-tile:focus-visible,#grid .ev .ev-k:focus-visible,
+#grid .gh-band:focus-visible,.ask-notes:focus-visible,.eqc-crumbs .linkbtn:focus-visible{outline-offset:-2px}
 .pill-btn,.icon-btn,.input,.datenav,.input.sm-sel,.seg{border-radius:var(--radius-sm)}
 .seg button.on{background:var(--beige2);color:var(--ink);font-weight:600}
 .seg.has-ind button.on{color:var(--ink)}

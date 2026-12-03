@@ -159,3 +159,9 @@
    bottom line («21:00» hung half under the grid) — the others stay centred on their lines */
 #grid .g-times div:first-child{transform:none}
 #grid .g-times div:last-child{transform:translateY(-100%)}
+
+/* 3.24.4 (fitNames, responsive.js): a name too long even as «Фамилия И. О.» in a smaller letter takes two lines, broken
+   between its words or at the hyphen of a double surname — never «…» inside a word; in the chip the role gives its line */
+.fit-2l{white-space:normal!important;overflow-wrap:normal;word-break:normal;line-height:1.12;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.user-chip .uc-t:has(b.fit-2l) small{display:none}
+.user-chip .uc-t b.fit-2l{max-width:200px}

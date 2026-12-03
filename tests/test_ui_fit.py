@@ -91,7 +91,8 @@ check("…after the picture is ready", "img.decode" in body and body.index("img.
 check("the button says what it prints", "Печать QR-кода" in mat and "Печать штрихкода" not in mat)
 check("the QR fills the sticker, in the middle", ".mt-sticker img{width:27mm;height:27mm" in eqcss and ".mt-sticker{justify-content:center;align-items:center" in eqcss)
 check("the old parts of the label are gone", "mt-st-ean" not in eqcss and "mt-st-ean" not in mat)
-check("the name on the equipment's sticker wraps instead of being cut", "overflow-wrap:anywhere;hyphens:auto}" in eqcss)
+check("the name on the equipment's sticker wraps between words (3.24.4: across the sticker, never inside a word)",
+      ".eq-sticker .eqs-nm{grid-column:1/-1;" in eqcss and "hyphens:auto" not in eqcss and "word-break:break-all" not in eqcss)
 
 print(f"OK: {OK[0]}  FAIL: {len(FAIL)}")
 for f in FAIL:

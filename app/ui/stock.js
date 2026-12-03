@@ -28,7 +28,7 @@ let STK = {units: [], move_kinds: {}, eq_status: {}};
 // the stock too, and the P&L puts what was written off of them into «Хозяйственные расходы»
 const MAT_CATS = ["Пломбировочные материалы", "Анестезия", "Эндодонтия", "Ортопедия и слепочные материалы", "Хирургия и имплантация",
   "Гигиена и профилактика", "Дезинфекция и стерилизация", "Расходные одноразовые", "Хозяйственные товары", "Канцелярия"];
-const qtyFmt = (n, u) => `${(Math.round((+n || 0) * 1000) / 1000).toLocaleString("ru-RU")}${u ? " " + esc(u) : ""}`;  // HTML: the unit is escaped
+const qtyFmt = (n, u) => `${(Math.round((+n || 0) * 1000) / 1000).toLocaleString("ru-RU")}${u ? "\u00a0" + esc(u) : ""}`;  // HTML: the unit is escaped, held to its number (3.24.4)
 const DOC_KIND = {receipt: "Приходная накладная", writeoff: "Акт списания материалов", inventory: "Инвентаризация",
   transfer: "Перемещение материалов", visit: "Списание по приёму"};  // 3.5: places and visits of Dentist Plus
 const hasPlaces = () => (STK.locations || []).length > 1;

@@ -214,7 +214,8 @@ async function busy(btn, fn) {
 }
 /** Request id of a window: the server does a money action sent twice with it only once. */
 const reqId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
-const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString("ru-RU", {minimumFractionDigits: 0, maximumFractionDigits: 2}) + " ₽";
+// 3.24.4: a no-break space before «₽»: a narrow column never leaves the sign alone on its line («520 / ₽» on a printed sheet)
+const money = n => (Math.round((+n || 0) * 100) / 100).toLocaleString("ru-RU", {minimumFractionDigits: 0, maximumFractionDigits: 2}) + "\u00a0₽";
 const nowLocal = () => { const d = new Date(); return `${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 /* 3.18.1: a popup menu is pinned to its button, the same way everywhere: under it (over it when there is no room
@@ -1659,7 +1660,7 @@ async function startApp(user) {
   if (typeof rememberUser === "function") rememberUser(user);
   if (window.DDTheme) DDTheme.useFor(ME.login);
   $("#authScreen").hidden = true;
-  $("#ucAv").textContent = initials(ME.name); $("#ucName").textContent = ME.name;
+  $("#ucAv").textContent = initials(ME.name); $("#ucName").textContent = ME.name; $("#ucBtn").title = ME.name;  // 3.24.4: fitNames()
   $("#ucRole").textContent = ME.role_title || ME.position || "";
   applyPerms();
   $("#ucServer").hidden = !(window.pywebview && window.pywebview.api && window.pywebview.api.open_setup);

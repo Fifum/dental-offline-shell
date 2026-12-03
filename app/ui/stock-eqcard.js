@@ -109,7 +109,7 @@ async function eqCard() {
   await eqGalleryWire(body, e, c, $(".eqc-top", body));  // 3.16: several photos, the main one, dropping files on the card
 }
 const eqMoney0 = v => money(Math.round(+v || 0));
-const eqPct = v => `${(+v || 0).toLocaleString("ru-RU", {minimumFractionDigits: 1, maximumFractionDigits: 1})} %`;
+const eqPct = v => `${(+v || 0).toLocaleString("ru-RU", {minimumFractionDigits: 1, maximumFractionDigits: 1})}\u00a0%`;
 function eqTab(t) { EQ.tab = t; $$("#eqTabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t)); eqPane(); const p = $("#eqPane"); if (p && t !== "main") p.scrollIntoView({block: "nearest", behavior: "smooth"}); }
 function eqViewer(url, title) {
   modal(`<div class="m-h"><h3>${esc(title)}</h3><button class="x" data-close>×</button></div><div class="m-b eqc-view"><img src="${url}" alt=""></div>`, {wide: true});
@@ -129,8 +129,8 @@ function eqPane() {
         ["Категория", nz(e.category, "Не указана")], ["Производитель", nz(e.manufacturer)], ["Модель", nz(e.model, "Не указана")], ["Серийный номер", nz(e.serial)],
         ["Дата ввода в эксплуатацию", e.in_service || e.purchase_date ? eqMonth((e.in_service || e.purchase_date).slice(0, 7)) : nz("", "Не указана")],
         ["Ответственный", nz(e.responsible)]])}</div>
-      <div class="eqc-label"><h4>Инвентарная этикетка</h4><div class="eqc-label-in"><div class="eqc-qr" id="eqQr"></div><div><b>${esc(e.inv_number || "")}</b><span>${esc(e.name)}</span><small>${esc(e.location_name || "")}</small>
-        <button class="btn ghost small eqc-dl" id="eqQrDl">${EQI.down}Скачать QR</button></div></div><small class="muted" id="eqQrNote"></small></div></div>
+      <div class="eqc-label"><h4>Инвентарная этикетка</h4><div class="eqc-label-in"><div class="eqc-qr" id="eqQr"></div><div class="eqc-label-id"><b>${esc(e.inv_number || "")}</b><small>${esc(e.location_name || "")}</small>
+        <button class="btn ghost small eqc-dl" id="eqQrDl">${EQI.down}Скачать QR</button></div><span class="eqc-label-nm">${esc(e.name)}</span></div><small class="muted" id="eqQrNote"></small></div></div>
       <div class="eqc-sels">
         <label class="eqc-sel"><span>${EQI.pin}Местонахождение</span><select class="input" id="eqLoc" ${dis}><option value="">${e.location_id ? "— не указано —" : esc(e.location || "— не указано —")}</option>${r.places.map(p => `<option value="${esc(p.id)}" ${p.id === e.location_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
         <label class="eqc-sel"><span>${EQI.heart}Техническое состояние</span><select class="input eqc-cond ${eqCondCls(e.condition)}" id="eqCond" ${dis}>${opts(r.conditions, e.condition)}</select></label>
@@ -165,7 +165,7 @@ function eqPane() {
   if (EQ.tab === "service") {
     const work = e.events.filter(x => ["service", "repair"].includes(x.kind));
     el.innerHTML = `<div class="eqc-stats"><div><span>Ближайшее ТО</span><b class="${e.service_due ? "bad-t" : ""}">${e.next_service ? fmtDate(e.next_service) : "—"}</b></div><div><span>Гарантия до</span><b>${e.warranty_until ? fmtDate(e.warranty_until) : "—"}</b></div>
-        <div><span>ТО и ремонтов за 12 мес.</span><b>${e.service_count_year}</b></div><div><span>Расходы на обслуживание за 12 мес.</span><b>${money(e.service_cost_year)}</b></div></div>
+        <div><span>ТО и ремонтов за 12&nbsp;мес.</span><b>${e.service_count_year}</b></div><div><span>Расходы на обслуживание за 12&nbsp;мес.</span><b>${money(e.service_cost_year)}</b></div></div>
       ${c.edit ? `<h3>Записать обслуживание или ремонт</h3><div class="eqc-form"><select class="input" id="evK"><option value="service">Плановое ТО</option><option value="repair" ${e.status === "repair" ? "selected" : ""}>Ремонт</option><option value="note">Заметка</option></select>
         <input class="input" type="date" id="evD" value="${iso(new Date())}"><input class="input grow" id="evT" placeholder="Что сделано: замена фильтров, ремонт мотора…">
         <input class="input" id="evC" type="number" min="0" step="any" placeholder="Стоимость, ₽"><label class="fl inline">Следующее ТО<input class="input" type="date" id="evN" value="${esc(e.next_service || "")}"></label>
@@ -227,11 +227,42 @@ async function eqQrDownload(e) {
   if (!q.png) return toast("QR недоступен", true);
   await saveDataUrl(`QR ${String(e.inv_number || e.name).replace(/[\\/:*?"<>|]/g, "-")}.png`, q.png);
 }
-/** The sticker 40 × 30 mm (a label printer): the QR, the number, the name and the clinic. */
+/** The sticker 40 × 30 mm (a label printer): the QR with the number and the clinic beside it, the name under them (3.24.4). */
 async function eqPrintLabel(e) {
   const q = await api.equipment_qr(e.id);
-  $("#printArea").innerHTML = `<div class="eq-sticker"><img src="${q.png}" alt=""><div><b>${esc(q.inv_number || "")}</b><span>${esc(q.name)}</span><small>${esc(q.clinic || "")}</small></div></div>`;
+  $("#printArea").innerHTML = await eqStickerFit(`<div class="eq-sticker"><img src="${q.png}" alt=""><div class="eqs-id"><b>${esc(q.inv_number || "")}</b>` +
+    `<small>${esc(q.clinic || "")}</small></div><span class="eqs-nm">${esc(q.name)}</span></div>`);
+  const img = $("#printArea img");
+  if (img && img.decode) await img.decode().catch(() => null);
   window.print();
+}
+/* 3.24.4: the texts of the sticker fit their boxes, measured in a hidden copy on the screen (the print area is not drawn
+   there): the clinic and then the number get a smaller letter; the name a smaller one (down to 4.5 pt) and then loses its
+   last words for «…» — a word is never cut in the middle, a line never in half. */
+async function eqStickerFit(html) {
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;left:-10000px;top:0;visibility:hidden;pointer-events:none";
+  box.innerHTML = html; document.body.appendChild(box);
+  // the letters of these very words in Inter (a face not yet used on the screen loads only now): measured with a wider
+  // fallback font, the name lost words it had room for
+  const ff = getComputedStyle(box.firstElementChild).fontFamily;
+  if (document.fonts && document.fonts.load) {
+    try { await Promise.all([document.fonts.load(`400 8px ${ff}`, box.textContent), document.fonts.load(`700 12px ${ff}`, box.textContent)]); } catch (x) { /* measured as is */ }
+  }
+  const over = el => el.scrollHeight > el.clientHeight + 0.5 || el.scrollWidth > el.clientWidth + 0.5;
+  const shrink = (el, box2, least) => {
+    let pt = parseFloat(getComputedStyle(el).fontSize) * 0.75;
+    while (over(box2) && pt > least) { pt = Math.max(least, pt - 0.25); el.style.fontSize = pt + "pt"; }
+  };
+  const id = $(".eqs-id", box), nm = $(".eqs-nm", box);
+  if (id) { const org = $("small", id), num = $("b", id); if (org) shrink(org, id, 4); if (num) shrink(num, id, 6.5); if (org && over(id)) org.remove(); }
+  if (nm) {
+    shrink(nm, nm, 4.5);
+    const words = nm.textContent.trim().split(/\s+/);
+    while (over(nm) && words.length > 1) { words.pop(); nm.textContent = words.join(" ").replace(/[\s,.;:·–—-]+$/, "") + "…"; }
+  }
+  const out = box.innerHTML; box.remove();
+  return out;
 }
 function eqOpenFile(f) {
   if ((f.mime || "").startsWith("image/")) return eqViewer(f.url, f.title || "");

@@ -50,6 +50,9 @@ const fitNumbers = (function () {
   const due = new Set();
   let queued = false;
   const fitOne = el => {
+    // 3.24.4: measured at once — with «reduce motion» on (styles-motion.css gives every element a transition of 120 ms) a
+    // new size stayed the old one until the next frame, and every number went down to 65 % and wrapped
+    el.style.transitionProperty = "none";
     el.style.fontSize = "";
     el.classList.remove("fit-wrap");
     if (!el.isConnected || !el.clientWidth || el.scrollWidth <= el.clientWidth + 1) return;
@@ -85,4 +88,53 @@ const fitNumbers = (function () {
   // the fonts of the brand arrive a moment later and change the width of every number
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => document.querySelectorAll(FIT_NUMS).forEach(later));
   return () => document.querySelectorAll(FIT_NUMS).forEach(later);
+})();
+
+/* 3.24.4: a person's name never ends in «…» in the middle of a word («Егоров Андрей Андрее…» on a visit, «Ахмедова Мадина Р…»
+   over a column of the schedule, «Новосельцева-Константинопольска…» in the work schedule, the chip of the top bar): whole when
+   it fits, else «Фамилия И. О.», else that a little smaller (down to 80 %), else on two lines (down to 70 %). Only the first text of the element is the name
+   («+2» after a doctor's name stays); the whole name is its tooltip. Measured again on a resize, a new name and the fonts. */
+const FIT_NAMES = "#ucName,#grid .ev>b,#grid .gh-nm,.sh-tbl th.sh-p>b";
+const fioShort = n => { const w = String(n || "").trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w.slice(1, 3).map(x => x[0] + ".").join(" ")}` : String(n || "").trim(); };
+const fitNames = (function () {
+  const due = new Set(), wrote = new WeakMap();
+  let queued = false;
+  const over = el => el.scrollWidth > el.clientWidth + 1;
+  const fitOne = el => {
+    const tn = [...el.childNodes].find(x => x.nodeType === 3 && x.data.trim());
+    if (!el.isConnected || !tn) return;
+    const full = tn.data === el.dataset.fioShort ? el.dataset.fio : tn.data.trim();
+    const tail = /\s$/.test(tn.data) ? " " : "";
+    el.style.transitionProperty = "none";  // measured at once (see fitNumbers)
+    el.dataset.fio = full; el.style.fontSize = ""; el.classList.remove("fit-2l"); tn.data = full + tail;
+    if (!el.title && !el.closest("[title]")) el.title = full;
+    if (el.clientWidth && over(el)) {
+      tn.data = (el.dataset.fioShort = fioShort(full)) + tail;
+      const base = parseFloat(getComputedStyle(el).fontSize) || 13;
+      let size = base;
+      while (over(el) && size > base * 0.8) { size -= 0.5; el.style.fontSize = size + "px"; }
+      if (over(el)) {  // still too long (a double surname): two lines, at its hyphen or a space, smaller still if need be
+        el.classList.add("fit-2l");
+        const tall = () => over(el) || el.scrollHeight > el.clientHeight + 1;
+        while (tall() && size > base * 0.7) { size -= 0.5; el.style.fontSize = size + "px"; }
+      }
+    }
+    wrote.set(el, el.textContent);
+  };
+  const run = () => { queued = false; const list = [...due]; due.clear(); list.forEach(fitOne); };
+  const later = el => { due.add(el); if (!queued) { queued = true; requestAnimationFrame(run); } };
+  const all = () => document.querySelectorAll(FIT_NAMES).forEach(later);
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      const b = t && t.closest && t.closest(FIT_NAMES);
+      if (b && wrote.get(b) !== b.textContent) later(b);
+      for (const n of m.addedNodes) if (n.nodeType === 1) (n.matches(FIT_NAMES) ? [n] : n.querySelectorAll(FIT_NAMES)).forEach(later);
+    }
+  }).observe(document.body, {childList: true, subtree: true, characterData: true});
+  let rt;
+  addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(all, 120); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(all);
+  all();
+  return all;
 })();

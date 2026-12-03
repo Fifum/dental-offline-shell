@@ -87,12 +87,13 @@
 .eqc-kv tr:last-child :is(th,td){border-bottom:0}
 .eqc-label{padding:14px 16px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
 .eqc-label h4{margin:0 0 12px;font-size:15px;font-weight:700}
-.eqc-label-in{display:grid;grid-template-columns:104px 1fr;gap:14px;align-items:start}
+.eqc-label-in{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px 14px;align-items:start}
 .eqc-qr{width:104px;height:104px;border-radius:10px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;overflow:hidden}
 .eqc-qr img{width:100%;height:100%;image-rendering:pixelated}
-.eqc-label-in>div:last-child{display:flex;flex-direction:column;gap:4px;min-width:0}
+.eqc-label-in>.eqc-label-id{display:flex;flex-direction:column;gap:4px;min-width:0}
 .eqc-label-in b{font-size:17px;font-weight:700}
-.eqc-label-in span{font-size:13.5px;color:var(--ink2);line-height:1.3}
+/* 3.24.4: the name under the QR across the card, as on the sticker («пьезоэлектричес|кий» broke in the column beside it) */
+.eqc-label-in>.eqc-label-nm{grid-column:1/-1;font-size:13.5px;color:var(--ink2);line-height:1.3;overflow-wrap:break-word}
 .eqc-label-in small{font-size:13.5px;color:var(--ink)}
 .eqc-dl{margin-top:8px;align-self:flex-start;display:inline-flex;align-items:center;gap:7px;border-color:var(--accent-line);color:var(--accent-ink);font-weight:600}
 .eqc-dl svg{width:16px;height:16px}
@@ -322,20 +323,26 @@
   .eqc-sels{grid-template-columns:1fr}
 }
 
-/* the inventory sticker 40 × 30 mm for a label printer */
+/* the inventory sticker 40 × 30 mm for a label printer.
+   3.24.4: the QR with the number and the clinic beside it, the name under them across the whole width. In a column of 11 mm
+   beside the QR the name broke inside its words («Апекслока|тор», «Ультразву|ковой») and its fourth line was cut in half.
+   Words never break now: a long name gets a smaller letter (eqStickerFit: down to 4.5 pt), then ends with «…» after a word. */
 @page eqlabel{size:40mm 30mm;margin:0}
-.eq-sticker{page:eqlabel;width:40mm;height:30mm;box-sizing:border-box;padding:1.6mm;display:flex;align-items:center;gap:1.6mm;
-  font-family:var(--font);color:#000;background:#fff;overflow:hidden;break-inside:avoid}
-.eq-sticker img{width:24mm;height:24mm;flex:none;image-rendering:pixelated}
-.eq-sticker div{display:flex;flex-direction:column;gap:.6mm;min-width:0}
-.eq-sticker b{font-size:8.5pt;font-weight:700;line-height:1.1;word-break:break-all}
-.eq-sticker span{font-size:6pt;line-height:1.15;max-height:4.5em;overflow:hidden;overflow-wrap:anywhere;hyphens:auto}
-.eq-sticker small{font-size:5pt;line-height:1.1;color:#333}
+.eq-sticker{page:eqlabel;width:40mm;height:30mm;box-sizing:border-box;padding:1.4mm;display:grid;grid-template-columns:21mm minmax(0,1fr);
+  grid-template-rows:21mm minmax(0,1fr);gap:.9mm 1.4mm;font-family:var(--font);color:#000;background:#fff;overflow:hidden;break-inside:avoid}
+.eq-sticker img{width:21mm;height:21mm;image-rendering:pixelated}
+.eq-sticker .eqs-id{display:flex;flex-direction:column;justify-content:center;gap:1mm;min-width:0;overflow:hidden}
+.eq-sticker b{font-size:9pt;font-weight:700;line-height:1.1;overflow-wrap:anywhere}
+.eq-sticker small{font-size:5pt;line-height:1.15;color:#333}
+.eq-sticker .eqs-nm{grid-column:1/-1;font-size:6pt;line-height:1.15;overflow:hidden}
+/* no animation on a sticker: eqStickerFit measures each smaller letter at once (a `transition: all` kept the old size) */
+.eq-sticker,.eq-sticker *{transition:none!important;animation:none!important}
 @media print{#printArea:has(.eq-sticker){padding:0!important;margin:0!important}}
 
 /* 3.18.2: the label of a material is its QR alone — 27 mm, in the middle of the 40 × 30 mm sticker, sharp squares
    for the phone's camera and a scanner (the number, the name and the barcode crowded it, the barcode ran over the text) */
 .mt-sticker{justify-content:center;align-items:center;padding:1.5mm}
+.eq-sticker.mt-sticker{display:flex}
 .mt-sticker img{width:27mm;height:27mm;flex:none}
 
 /* 3.18.1: the tabs of a card keep one line in a narrow column (1024–1366 px with the menu): tighter, then without
@@ -347,7 +354,6 @@
    1280–1366 px with the full menu); narrower — the money tiles go under the photo and the name */
 @container (max-width:860px){.eqc-top{grid-template-columns:180px minmax(0,1fr)}.eqc-top>.eqc-money{grid-column:1/-1}}
 /* long words and headers of the narrow side column wrap instead of running over the card's edge */
-.eqc-label-in>div:last-child span{overflow-wrap:anywhere}
 .eqc-docs h3{flex-wrap:wrap;row-gap:4px}
 .mtc-quick .eqc-sel>span{white-space:normal}
 

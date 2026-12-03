@@ -1,4 +1,7 @@
 "use strict";
+/* 3.24.4: the sums of «Быстрая статистика» in whole rubles — «19 154,15 ₽» ran out of its tile of 83 px at 1366 and 1920;
+   the exact sum is the tooltip */
+const snSum = n => `<b title="${esc(money(n))}">${Math.round(+n || 0).toLocaleString("ru-RU")}\u00a0₽</b>`;
 /* 3.10 «Склад — главная»: tiles «Принять поставку · Выдать в кабинет · Зафиксировать расход · Создать заявку», search with a
    barcode scanner, balances with photos, cabinets, lots and requests; on the right — tasks, critical balances, expiry dates
    and quick numbers. The four screens open in place of the home screen. A nurse's consumption or write-off waits for a
@@ -166,8 +169,8 @@ async function stockHome() {
       ${h.critical_count ? `<section class="sn-card sn-bad"><h4>${SN_ICON.alert}Критические остатки — ${h.critical_count}</h4>${h.critical.map(m => `<button class="sn-li" data-crit="${esc(m.id)}"><span>${esc(m.name)} — <b>${qtyFmt(m.balance)}</b> / ${qtyFmt(m.min_qty, m.unit)}</span>${SN_ICON.chev}</button>`).join("")}</section>` : ""}
       ${h.expiring_count ? `<section class="sn-card sn-warn"><h4>${SN_ICON.cal}Ближайшие сроки годности — ${h.expiring_count}</h4>${h.expiring.map(x => `<button class="sn-li" data-exp="${esc(x.material_id)}"><span>${esc(x.name)} — ${x.state === "expired" ? "<b>просрочено</b>" : "до " + fmtDateShort(x.expires)}</span>${SN_ICON.chev}</button>`).join("")}</section>` : ""}
       <section class="sn-card"><h4>Быстрая статистика <select class="input sm-sel" id="snDays">${h.stat_days.map(d => `<option value="${d}" ${d === h.stats.days ? "selected" : ""}>${d === 365 ? "За год" : "За " + d + " дн."}</option>`).join("")}</select></h4>
-        <div class="sn-stats"><div class="sn-st in">${SN_ICON.up}<span>Приход</span><b>${money(h.stats.income)}</b></div><div class="sn-st out">${SN_ICON.down}<span>Расход</span><b>${money(h.stats.used)}</b></div>
-          <div class="sn-st left">${SN_ICON.stack}<span>Остаток</span><b>${money(h.stats.value)}</b></div></div></section>
+        <div class="sn-stats"><div class="sn-st in">${SN_ICON.up}<span>Приход</span>${snSum(h.stats.income)}</div><div class="sn-st out">${SN_ICON.down}<span>Расход</span>${snSum(h.stats.used)}</div>
+          <div class="sn-st left">${SN_ICON.stack}<span>Остаток</span>${snSum(h.stats.value)}</div></div></section>
     </aside></div>`;
   $$("[data-tile]", body).forEach(b => b.onclick = () => ({receive: openReceiveScreen, issue: openIssueScreen, use: openUseScreen, request: openRequestScreen})[b.dataset.tile]());
   $$("#snSub button", body).forEach(b => { b.classList.toggle("on", b.dataset.s === SN.sub); b.onclick = () => { SN.sub = b.dataset.s; $$("#snSub button").forEach(x => x.classList.toggle("on", x === b)); stockHomeSub(); }; });

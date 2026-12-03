@@ -47,11 +47,16 @@ def body(src, start):
 
 ui = lambda n: (UI / n).read_text(encoding="utf-8")  # noqa: E731
 app, motion = ui("app.js"), ui("styles-motion.css")
-NOTES = (ROOT / "docs" / "Что нового в версии 3.24.txt").read_text(encoding="utf-8-sig")
+# the notes as the feed had them at 3.24.3: the parts of later releases on top (3.24.4 …) do not change what is checked here
+ALL_NOTES = (ROOT / "docs" / "Что нового в версии 3.24.txt").read_text(encoding="utf-8-sig")
+NOTES = ALL_NOTES[ALL_NOTES.index("Dental Desk 3.24.3 — "):]
 
 # ------------------------------------------------------------------ the feed: only the newest part
 newest = update_sign.newest_notes(NOTES)
 check("newest part: 3.24.3 only", newest.startswith("Dental Desk 3.24.3 — ") and "3.24.2" not in newest, newest[:200])
+now = update_sign.newest_notes(ALL_NOTES)
+check("the newest part of the file today: one release, short", now.startswith("Dental Desk 3.24") and now.count("Dental Desk 3.") == 1
+      and len(now) <= 400, now[:200])
 check("newest part: short (the dialog of 3.10 cuts at 900 and cannot scroll)", len(newest) <= 400, len(newest))
 check("newest part: no unbroken run longer than 20 letters", max(len(w) for w in newest.split()) <= 20, max(newest.split(), key=len))
 check("newest part: whole file of 3.12 → its first part, the closing rule dropped",

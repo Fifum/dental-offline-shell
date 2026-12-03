@@ -91,7 +91,7 @@ async function eqOverview() {
   const body = $("#stockBody");
   const o = await api.equipment_overview();
   const m = o.money, edit = can("equipment"), c = o.condition, tot = c.ok + c.service + c.faulty;
-  const pct = n => tot ? `${(n * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %` : "0 %";
+  const pct = n => tot ? `${(n * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})}\u00a0%` : "0\u00a0%";
   const maxCat = Math.max(1, ...o.by_category.map(g => m ? g.cost : g.count));
   // 3.23.1: the common action tiles (tiles.js), small: new equipment comes in, a repair is a fault, labels and the count check, ТО is the plan
   const acts = [edit && ["add", EQX.plus, "Добавить оборудование", "in"], edit && ["qr", EQX.qr, "Печать QR-этикеток", "move"],
@@ -106,7 +106,7 @@ async function eqOverview() {
     <div class="eqs-g2">
       <section class="eqs-card"><h3>Состояние оборудования</h3><div class="eqs-ringrow">${eqRing([{value: c.ok, cls: "ok"}, {value: c.service, cls: "warn"}, {value: c.faulty, cls: "bad"}], tot, plural(tot, "единица", "единицы", "единиц"))}
         <ul class="eqs-legend"><li class="ok"><span>Исправно</span><b>${c.ok} (${pct(c.ok)})</b></li><li class="warn"><span>На обслуживании</span><b>${c.service} (${pct(c.service)})</b></li><li class="bad"><span>Требует ремонта</span><b>${c.faulty} (${pct(c.faulty)})</b></li></ul></div></section>
-      <section class="eqs-card"><h3>${m ? "Стоимость по категориям" : "Оборудование по категориям"}</h3>${o.by_category.length ? `<div class="eqs-bars">${o.by_category.map(g => `<div class="eqs-bar"><span>${esc(g.name)}</span><i><u style="width:${Math.max(2, (m ? g.cost : g.count) / maxCat * 100)}%"></u></i><b>${m ? eqMoney(g.cost) : g.count + " шт."}</b>${m ? `<small>${g.share.toLocaleString("ru-RU")} %</small>` : ""}</div>`).join("")}</div>` : `<div class="muted">Оборудования пока нет</div>`}</section>
+      <section class="eqs-card"><h3>${m ? "Стоимость по категориям" : "Оборудование по категориям"}</h3>${o.by_category.length ? `<div class="eqs-bars">${o.by_category.map(g => `<div class="eqs-bar"><span>${esc(g.name)}</span><i><u style="width:${Math.max(2, (m ? g.cost : g.count) / maxCat * 100)}%"></u></i><b>${m ? eqMoney(g.cost) : g.count + " шт."}</b>${m ? `<small>${g.share.toLocaleString("ru-RU")}\u00a0%</small>` : ""}</div>`).join("")}</div>` : `<div class="muted">Оборудования пока нет</div>`}</section>
     </div>
     <div class="eqs-g2">
       <section class="eqs-card"><h3>${EQX.cal}Ближайшие события</h3>${o.events.length ? `<div class="eqs-ev">${o.events.slice(0, 6).map(x => `<button data-e="${esc(x.equipment_id)}" class="${x.overdue ? "late" : ""}">${x.kind === "replace" ? EQX.cart : x.kind === "use_end" ? EQX.doc : x.kind.startsWith("plan_v") ? EQX.cycle : EQX.wrench}<span><b>${esc(x.title)}</b><small>${esc(x.name)}</small></span><em>${x.overdue ? "просрочено · " : ""}${eqShortDate(x.date)}</em></button>`).join("")}</div>` : `<div class="muted">На ближайшие два месяца ничего не запланировано</div>`}</section>
@@ -426,7 +426,7 @@ async function eqRequestsTab() {
           <td class="eqs-acts2">${edit && x.status === "new" ? `<button class="linkbtn" data-a="work">в работу</button>` : ""}${edit && ["new", "work"].includes(x.status) ? `<button class="linkbtn" data-a="done">выполнено</button><button class="linkbtn danger-t" data-a="cancel">отменить</button>` : ""}</td></tr>`).join("")}</tbody></table>`
           : `<div class="empty"><b>Заявок нет</b><span>Создайте заявку на ремонт, ТО или диагностику</span></div>`}</section>
       <div class="eqs-side2"><section class="eqs-card eqs-costc"><h3>${EQX.coins}Расходы на обслуживание и ремонт</h3>
-          <div class="eqs-cost"><b>${eqMoney(r.cost)}</b>${r.cost_change != null ? `<em class="${r.cost_change <= 0 ? "ok" : "bad"}">${r.cost_change > 0 ? "+" : ""}${r.cost_change.toLocaleString("ru-RU")} %<small>к ${r.year - 1} году</small></em>` : ""}</div><small class="muted">за ${r.year} год</small></section>
+          <div class="eqs-cost"><b>${eqMoney(r.cost)}</b>${r.cost_change != null ? `<em class="${r.cost_change <= 0 ? "ok" : "bad"}">${r.cost_change > 0 ? "+" : ""}${r.cost_change.toLocaleString("ru-RU")}\u00a0%<small>к ${r.year - 1} году</small></em>` : ""}</div><small class="muted">за ${r.year} год</small></section>
         ${eqUseful([["plans", EQX.cal, "Планировать ТО", ""], ["faults", EQX.wrench, "Журнал неисправностей", ""], ["report", EQX.doc, "Отчёт по расходам", ""], ["regs", EQX.gear, "Настройки регламентов ТО", ""]])}</div></div></div>`;
   loadThumbs(body);
   $("#rqYear").onchange = e => { EQS.rqYear = +e.target.value; eqRequestsTab(); };
@@ -505,24 +505,24 @@ async function eqAmortYear() {
   body.innerHTML = `<div class="eqs">
     <div class="eqs-head"><div><h2>Амортизация</h2><span class="muted">Расчёт, учёт и контроль амортизации имущества${r.year === new Date().getFullYear() ? " · на сегодня" : ` · на конец ${r.year} года`}</span></div><span class="grow"></span>
       ${eqYearSel("amYear", r.year)}<button class="btn ghost" id="amOld" title="Помесячный отчёт за период, амортизация в ОПиУ, перенос покупок оборудования">${EQX.doc}Отчёт и ОПиУ</button></div>
-    <div class="eqs-tiles eqs-tiles5">${eqTile(EQX.box, "Общая стоимость", eqMoney(r.cost))}${eqTile(EQX.pie, "Остаточная стоимость", eqMoney(r.residual))}${eqTile(EQN.amort, "Накопленная амортизация", eqMoney(r.accumulated))}${eqTile(EQX.calc, "Амортизация в месяц", eqMoney(r.monthly))}${eqTile('<svg viewBox="0 0 24 24"><path d="M6 18 18 6"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>', "Степень износа", `${r.wear.toLocaleString("ru-RU")} %`)}</div>
+    <div class="eqs-tiles eqs-tiles5">${eqTile(EQX.box, "Общая стоимость", eqMoney(r.cost))}${eqTile(EQX.pie, "Остаточная стоимость", eqMoney(r.residual))}${eqTile(EQN.amort, "Накопленная амортизация", eqMoney(r.accumulated))}${eqTile(EQX.calc, "Амортизация в месяц", eqMoney(r.monthly))}${eqTile('<svg viewBox="0 0 24 24"><path d="M6 18 18 6"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg>', "Степень износа", `${r.wear.toLocaleString("ru-RU")}\u00a0%`)}</div>
     ${r.in_pnl ? "" : `<div class="warn-line">Амортизация сейчас не входит в ОПиУ — включите её в «Отчёт и ОПиУ».</div>`}
     <div class="eqs-g3">
       <section class="eqs-card"><h3>Динамика амортизации</h3><svg class="eqs-chart" viewBox="0 -6 ${W} ${H + 26}">${bars}<polyline points="${pts}" class="eqline"/>${r.running.map((v, i) => `<circle cx="${i * bw + bw / 2}" cy="${yR(v)}" r="3.5" class="dot"><title>${mon[i]}: накоплено ${eqMoney(v)}</title></circle>`).join("")}
           ${mon.map((m, i) => `<text x="${i * bw + bw / 2}" y="${H + 17}" text-anchor="middle">${m}</text>`).join("")}</svg>
         <div class="mtc-legend eqs-leg2"><span class="eqbar">Амортизация в месяц</span><span class="eqline">Накопленная амортизация (итогом)</span></div></section>
       <section class="eqs-card"><h3>Структура стоимости</h3><div class="eqs-ringrow">${eqRing(r.by_category.slice(0, 6).map((g, i) => ({value: g.cost, cls: "c" + (i + 1)})), eqShortMoney(r.cost), "общая стоимость")}
-        <ul class="eqs-legend">${r.by_category.slice(0, 6).map((g, i) => `<li class="c${i + 1}"><span>${esc(g.name)}</span><b>${g.share.toLocaleString("ru-RU")} %</b></li>`).join("") || '<li class="muted">Нет оборудования с амортизацией</li>'}</ul></div></section>
+        <ul class="eqs-legend">${r.by_category.slice(0, 6).map((g, i) => `<li class="c${i + 1}"><span>${esc(g.name)}</span><b>${g.share.toLocaleString("ru-RU")}\u00a0%</b></li>`).join("") || '<li class="muted">Нет оборудования с амортизацией</li>'}</ul></div></section>
       <section class="eqs-card"><h3>Ключевые показатели</h3><dl class="eqs-kpi">
         <dt>${EQX.cal}Объектов с амортизацией</dt><dd>${r.count_on}</dd><dt>${EQX.ok}Полностью амортизировано</dt><dd>${r.count_done}</dd>
         <dt>${EQX.clock}В процессе амортизации</dt><dd>${r.count_running}</dd><dt>${EQX.cycle}Средний срок службы</dt><dd>${r.avg_life.toLocaleString("ru-RU")} ${plural(Math.round(r.avg_life), "год", "года", "лет")}</dd>
-        <dt>%&nbsp;Средняя степень износа</dt><dd>${r.avg_wear.toLocaleString("ru-RU")} %</dd></dl></section></div>
+        <dt>%&nbsp;Средняя степень износа</dt><dd>${r.avg_wear.toLocaleString("ru-RU")}\u00a0%</dd></dl></section></div>
     <div class="eqs-bar2"><div class="eqs-seg">${[["on", `Реестр с амортизацией (${cnt("on")})`], ["done", `Полностью амортизировано (${cnt("done")})`], ["off", `Без амортизации (${cnt("off")})`]].map(([k, t]) => `<button data-g="${k}" class="${k === grp ? "on" : ""}">${t}</button>`).join("")}</div>
       <span class="grow"></span><button class="btn ghost small" data-xls="#amReg" data-xls-name="Амортизация ${r.year}">${EQX.down}Excel</button></div>
     <section class="eqs-card eqs-tcard">${list.length ? `<table class="tbl eqs-reg" id="amReg"><thead><tr><th>Инв. номер</th><th>Наименование</th><th>Категория</th><th class="num">Первоначальная стоимость</th><th class="num">Срок службы</th><th>Начало амортизации</th><th class="num">Накопленная амортизация</th><th class="num">Остаточная стоимость</th><th class="num">Степень износа</th><th class="num">${grp === "off" ? "Почему" : "Амортизация в месяц"}</th></tr></thead><tbody>${list.map(x => `<tr data-e="${esc(x.id)}">
         <td><b>${esc(x.inv_number || "—")}</b></td><td><div class="sn-mat sm">${phHtml(x.photo_id, "", eqPic(x.name, x.category))}<span>${esc(x.name)}</span></div></td><td>${x.category ? `<span class="eqs-cat">${esc(x.category)}</span>` : "—"}</td>
         <td class="num"><b>${eqMoney(x.cost)}</b></td><td class="num">${yrs(x.useful_months)}</td><td>${x.first ? eqMonth(x.first) : "—"}</td><td class="num">${grp === "off" ? "—" : eqMoney(x.accumulated)}</td><td class="num">${eqMoney(x.residual)}</td>
-        <td class="num">${grp === "off" ? "—" : `<span class="eqs-wear ${x.percent >= 100 ? "full" : x.percent >= 75 ? "hi" : ""}">${x.percent.toLocaleString("ru-RU")} %</span>`}</td>
+        <td class="num">${grp === "off" ? "—" : `<span class="eqs-wear ${x.percent >= 100 ? "full" : x.percent >= 75 ? "hi" : ""}">${x.percent.toLocaleString("ru-RU")}\u00a0%</span>`}</td>
         <td class="num">${grp === "off" ? `<span class="muted">${esc(x.why)}</span>` : x.monthly ? eqMoney(x.monthly) : "—"}</td></tr>`).join("")}</tbody></table><div class="eqs-foot muted">Показано: ${list.length}</div>`
       : `<div class="empty"><b>Здесь пусто</b><span>${grp === "off" ? "У всего оборудования клиники указан срок" : "Укажите стоимость и срок полезного использования в карточках"}</span></div>`}</section></div>`;
   loadThumbs(body);
@@ -592,7 +592,7 @@ async function eqPurchasesTab() {
   const pill = x => x.status === "approved" || x.status === "bought" ? eqPill("ok", x.status_title) : x.status === "pending" ? eqPill("wait", x.status_title) : x.status === "rejected" ? eqPill("bad", x.status_title) : eqPill("plan", x.status_title);
   const prio = x => `<span class="eqs-kind ${x.priority === "high" ? "bad" : x.priority === "mid" ? "warn" : "plan"}">${esc(x.priority_title)}</span>`;
   const bs = r.by_status, tot = r.total || 1;
-  const sh = v => `${(v * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %`;
+  const sh = v => `${(v * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})}\u00a0%`;
   const acts = x => [edit && ["draft", "rejected"].includes(x.status) && ["edit", "изменить"], edit && ["draft", "rejected"].includes(x.status) && ["send", "на согласование"],
     appr && x.status === "pending" && ["approve", "согласовать"], appr && x.status === "pending" && ["reject", "отклонить"], edit && x.status === "approved" && ["bought", "куплено"],
     edit && ["pending", "approved"].includes(x.status) && ["draft", "в черновик"], edit && ["draft", "rejected"].includes(x.status) && ["delete", "удалить"]].filter(Boolean);
@@ -616,7 +616,7 @@ async function eqPurchasesTab() {
       <section class="eqs-card ${view === "ana" ? "" : "eqs-tcard"}">${view === "plan" ? plan : view === "cal" ? cal : ana}</section></div>
       <div class="eqs-side2"><section class="eqs-card"><h3>Исполнение бюджета ${r.year} года</h3><div class="eqs-ringrow">${eqRing([{value: bs.approved, cls: "ok"}, {value: bs.pending, cls: "warn"}, {value: bs.draft, cls: "c4"}], eqShortMoney(r.total), "план")}
           <ul class="eqs-legend"><li class="ok"><span>Согласовано</span><b>${eqMoney(bs.approved)}</b></li><li class="warn"><span>На согласовании</span><b>${eqMoney(bs.pending)}</b></li><li class="c4"><span>Черновики</span><b>${eqMoney(bs.draft)}</b></li></ul></div></section>
-        <section class="eqs-card"><h3>План закупок по категориям</h3>${r.by_category.length ? `<div class="eqs-bars eqs-bars-v">${r.by_category.map(g => `<div class="eqs-bar"><span>${esc(g.name)}</span><i><u style="width:${g.share}%"></u></i><b>${eqMoney(g.budget)}</b><small>${g.share.toLocaleString("ru-RU")} %</small></div>`).join("")}</div>` : '<div class="muted">—</div>'}</section>
+        <section class="eqs-card"><h3>План закупок по категориям</h3>${r.by_category.length ? `<div class="eqs-bars eqs-bars-v">${r.by_category.map(g => `<div class="eqs-bar"><span>${esc(g.name)}</span><i><u style="width:${g.share}%"></u></i><b>${eqMoney(g.budget)}</b><small>${g.share.toLocaleString("ru-RU")}\u00a0%</small></div>`).join("")}</div>` : '<div class="muted">—</div>'}</section>
         <section class="eqs-card"><h3>Ближайшие действия</h3>${r.actions.length ? `<div class="eqs-ev">${r.actions.map(x => `<button data-pa="${esc(x.id)}">${x.kind === "approve" ? EQX.cal : x.kind === "buy" ? EQX.cart : EQX.doc}<span><b>${esc(x.title)}</b></span>${EQX.chev}</button>`).join("")}</div>` : '<div class="muted">Нет действий</div>'}</section></div></div></div>`;
   $("#puYear").onchange = e => { EQS.puYear = +e.target.value; eqPurchasesTab(); };
   $$(".eqs-bar2 .eqs-seg button", body).forEach(b => b.onclick = () => { EQS.puView = b.dataset.v; eqPurchasesTab(); });
@@ -680,7 +680,7 @@ async function eqThirdTab() {
   let rows = r.rows.filter(x => (!tab || grp(x) === tab) && (!q || `${x.name} ${x.contractor} ${x.inv_number}`.toLowerCase().includes(q)));
   if (EQS.tpSort === "end") rows = rows.slice().sort((a, b) => (a.end || "9999") < (b.end || "9999") ? -1 : 1);
   const k = r.kinds, cls = {doctor: "ok", lease: "warn", leasing: "c3", other: "c4", owner: "c4"};
-  const tot = r.total || 1, pc = n => `${(n * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %`;
+  const tot = r.total || 1, pc = n => `${(n * 100 / tot).toLocaleString("ru-RU", {maximumFractionDigits: 1})}\u00a0%`;
   const chip = x => `<span class="eqs-kind ${x.ownership === "doctor" ? "ok" : x.ownership === "lease" ? "warn" : "plan"}">${esc(x.ownership === "doctor" ? "Имущество врача" : x.ownership_title)}</span>`;
   const st = x => x.status === "ended" ? eqPill("bad", x.status_title) : x.status === "soon" ? eqPill("wait", x.status_title) : x.status === "active" ? eqPill("ok", x.status_title) : eqPill("plan", x.status_title);
   body.innerHTML = `<div class="eqs">
@@ -853,13 +853,13 @@ async function eqAnalyticsTab() {
   const body = $("#stockBody");
   EQS.anYear = EQS.anYear || new Date().getFullYear();
   const r = EQS.an = await api.equipment_analytics(EQS.anYear), mon = !!r.money, M = r.money || {}, c = r.condition, tot = c.ok + c.service + c.faulty;
-  const pct = (n, of) => of ? `${(n * 100 / of).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %` : "0 %";
+  const pct = (n, of) => of ? `${(n * 100 / of).toLocaleString("ru-RU", {maximumFractionDigits: 1})}\u00a0%` : "0\u00a0%";
   const growth = r.count_prev ? Math.round((r.count - r.count_prev) * 1000 / r.count_prev) / 10 : null;
   const tile2 = (ic, t, v, sub, cls = "") => `<div class="eqs-tile ${cls}"><i>${ic}</i><span>${t}</span><b>${v}${sub ? ` <small class="eqs-tsub ${sub[1]}">${sub[0]}</small>` : ""}</b></div>`;
-  const tiles = mon ? tile2(EQX.box, "Количество оборудования", r.count, growth != null ? [`${growth > 0 ? "+" : ""}${growth.toLocaleString("ru-RU")} % к ${r.year - 1}`, growth >= 0 ? "up" : "down"] : null)
+  const tiles = mon ? tile2(EQX.box, "Количество оборудования", r.count, growth != null ? [`${growth > 0 ? "+" : ""}${growth.toLocaleString("ru-RU")}\u00a0% к ${r.year - 1}`, growth >= 0 ? "up" : "down"] : null)
       + tile2(EQX.pie, "Общая стоимость", eqMoney(M.cost)) + tile2(EQX.calc, "Остаточная стоимость", eqMoney(M.residual)) + tile2(EQN.amort, "Накопленная амортизация", eqMoney(M.accumulated))
-      + tile2('<svg viewBox="0 0 24 24"><path d="m6 18 12-12"/><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg>', "Степень износа", `${(M.wear || 0).toLocaleString("ru-RU")} %`, null, M.wear >= 75 ? "bad" : M.wear >= 50 ? "warn" : "")
-    : tile2(EQX.box, "Количество оборудования", r.count, growth != null ? [`${growth > 0 ? "+" : ""}${growth.toLocaleString("ru-RU")} % к ${r.year - 1}`, growth >= 0 ? "up" : "down"] : null)
+      + tile2('<svg viewBox="0 0 24 24"><path d="m6 18 12-12"/><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="17" r="2.2"/></svg>', "Степень износа", `${(M.wear || 0).toLocaleString("ru-RU")}\u00a0%`, null, M.wear >= 75 ? "bad" : M.wear >= 50 ? "warn" : "")
+    : tile2(EQX.box, "Количество оборудования", r.count, growth != null ? [`${growth > 0 ? "+" : ""}${growth.toLocaleString("ru-RU")}\u00a0% к ${r.year - 1}`, growth >= 0 ? "up" : "down"] : null)
       + tile2(EQX.ok, "Исправно", c.ok, null, "ok") + tile2(EQX.gear, "На обслуживании", c.service, null, c.service ? "warn" : "") + tile2(EQX.wrench, "Требует ремонта", c.faulty, null, c.faulty ? "bad" : "")
       + tile2(EQX.check, "Работ за год", r.works);
   const cs = r.cat_share.slice().sort((a, b) => mon ? b.cost - a.cost : b.count - a.count), head = cs.slice(0, 5), rest = cs.slice(5);
@@ -869,7 +869,7 @@ async function eqAnalyticsTab() {
   const topMax = Math.max(1, ...topc.map(x => mon ? x.keep : x.works));
   const evIc = {wrench: EQX.wrench, cycle: EQX.cycle, clock: EQX.clock, ok: EQX.ok, check: EQX.check};
   const effRows = r.efficiency.filter(x => x.status !== "written_off").slice(0, 6), info = r.eff_info;
-  const loadPill = v => v == null ? '<span class="muted">—</span>' : `<span class="eqs-load ${v < 30 ? "lo" : v > 100 ? "hi" : "ok"}">${v.toLocaleString("ru-RU", {maximumFractionDigits: 0})} %</span>`;
+  const loadPill = v => v == null ? '<span class="muted">—</span>' : `<span class="eqs-load ${v < 30 ? "lo" : v > 100 ? "hi" : "ok"}">${v.toLocaleString("ru-RU", {maximumFractionDigits: 0})}\u00a0%</span>`;
   const reps = eqReportsList(mon), cur = reps.some(x => x[0] === EQS.anRep) ? EQS.anRep : reps[0][0];
   body.innerHTML = `<div class="eqs">
     <div class="eqs-head eqs-hico"><i>${EQN.amort}</i><div><h2>Аналитика и отчёты</h2><span class="muted">Анализ использования, затрат, амортизации и эффективности оборудования</span></div><span class="grow"></span>${eqYearSel("anYear", r.year)}</div>
@@ -884,7 +884,7 @@ async function eqAnalyticsTab() {
     <div class="eqs-g3a">
       <section class="eqs-card"><h3>${mon ? "Топ затрат на обслуживание и ремонт" : "Больше всего работ"}</h3>${topc.length ? `<div class="eqs-bars">${topc.map(x => `<div class="eqs-bar"><span>${esc(x.name)}</span><i><u style="width:${(mon ? x.keep : x.works) / topMax * 100}%"></u></i><b>${mon ? eqMoney(x.keep) : x.works + " раб."}</b></div>`).join("")}</div>` : `<div class="muted">За ${r.year} год ${mon ? "затрат" : "работ"} на обслуживание не было</div>`}</section>
       <section class="eqs-card"><h3>${EQX.cal}Ближайшие события</h3>${r.events.length ? `<div class="eqs-evk">${r.events.map(x => `<div>${evIc[x.icon] || EQX.cal}<span>${esc(x.title)}</span><em>${eqShortDate(x.date)}</em><b>${x.count} ед.</b></div>`).join("")}</div><small class="muted">Ближайшая дата и сколько единиц на 90 дней вперёд</small>` : `<div class="muted">На 90 дней вперёд ничего не запланировано</div>`}</section>
-      <section class="eqs-card"><h3>${EQX.ok}Ключевые выводы</h3><ul class="eqs-concl">${r.conclusions.map(x => `<li class="${x.level}">${x.level === "warn" ? EQX.warn : x.level === "info" ? EQR.info : EQX.ok}<span>${esc(x.text)}</span></li>`).join("")}</ul></section></div>
+      <section class="eqs-card"><h3>${EQX.ok}Ключевые выводы</h3><ul class="eqs-concl">${r.conclusions.map(x => `<li class="${x.level}">${x.level === "warn" ? EQX.warn : x.level === "info" ? EQR.info : EQX.ok}<span>${esc(x.text.replace(/(\d) (%|₽)/g, "$1\u00a0$2"))}</span></li>`).join("")}</ul></section></div>
     <div class="eqs-g2e">
       <section class="eqs-card eqs-tcard"><h3 class="eqs-tch">Эффективность использования оборудования</h3>
         ${effRows.length ? `<table class="tbl eqs-reg eqs-efft"><thead><tr><th>Оборудование</th><th class="num">Наработка (ч)</th><th class="num">Простой (ч)</th><th class="num">Загрузка</th>${mon ? '<th class="num">Затраты (ТО/ремонт)</th><th class="num">Себестоимость часа</th>' : '<th class="num">Работ</th>'}</tr></thead><tbody>${effRows.map(x => `<tr data-e="${esc(x.id)}">
@@ -1131,7 +1131,7 @@ function eqRefEdit(k, addNow) {
       save: rows => api.equipment_ref_save("eq_regs", rows.map(({plans, ...x}) => x))},
     norms: {title: "Нормы амортизации", fixed: 1, hint: "Норматив срока службы по категории подставляется в новую карточку подсказкой; срок каждой единицы ставится в карточке. Метод — линейный: годовая норма = 100 % ÷ срок в годах.",
       cols: [{k: "name", t: "Категория", ro: 1}, {k: "count", t: "Единиц", ro: 1, num: 1}, {k: "life", t: "Срок, мес.", num: 1, max: 600}, {k: "y", t: "Срок", ro: 1}, {k: "m", t: "Метод", ro: 1}, {k: "rate", t: "Норма в год", ro: 1, num: 1}],
-      rows: r.categories.map(c => ({...c, y: life(c.life), m: r.methods[r.module.method] || "Линейный", rate: c.life ? `${(1200 / c.life).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %` : "—"})),
+      rows: r.categories.map(c => ({...c, y: life(c.life), m: r.methods[r.module.method] || "Линейный", rate: c.life ? `${(1200 / c.life).toLocaleString("ru-RU", {maximumFractionDigits: 1})}\u00a0%` : "—"})),
       save: rows => api.equipment_refs_save({life: Object.fromEntries(rows.map(x => [x.name, x.life || 0]))})},
     places: {title: "Места эксплуатации", fixed: 1, hint: "Кабинеты и помещения — это «Места хранения» склада. Кресло Dentist Plus в кабинете даёт наработку оборудованию кабинета: часы приёмов этого кресла («Аналитика → Эффективность использования»). Оборудование без кресла получает часы работы клиники.",
       cols: [{k: "name", t: "Место", ro: 1}, {k: "kind_title", t: "Вид", ro: 1}, {k: "chair", t: "Кресло Dentist Plus", list: "eqLCh", ph: "Кресло 1", max: 100}, {k: "count", t: "Оборудования", ro: 1, num: 1}],
@@ -1200,7 +1200,7 @@ function eqAmortCalc() {
     const p = +$("#acP", box).value || 0, s = Math.min(+$("#acS", box).value || 0, p), n = Math.max(1, Math.round(+$("#acN", box).value || 1)), base = p - s, mon = base / n;
     const yrs = Math.ceil(n / 12), rows = [];
     for (let y = 1; y <= Math.min(yrs, 12); y++) { const k = Math.min(12, n - (y - 1) * 12), acc = Math.min(base, mon * Math.min(n, y * 12)); rows.push(`<tr><td>${y}-й год</td><td class="num">${money(mon * k)}</td><td class="num">${money(acc)}</td><td class="num">${money(p - acc)}</td></tr>`); }
-    $("#acOut", box).innerHTML = `<dl class="eqs-kpi"><dt>В месяц</dt><dd>${money(mon)}</dd><dt>В год</dt><dd>${money(mon * 12)}</dd><dt>Годовая норма</dt><dd>${(1200 / n).toLocaleString("ru-RU", {maximumFractionDigits: 2})} %</dd></dl>
+    $("#acOut", box).innerHTML = `<dl class="eqs-kpi"><dt>В месяц</dt><dd>${money(mon)}</dd><dt>В год</dt><dd>${money(mon * 12)}</dd><dt>Годовая норма</dt><dd>${(1200 / n).toLocaleString("ru-RU", {maximumFractionDigits: 2})}\u00a0%</dd></dl>
       <table class="tbl compact"><thead><tr><th>Год</th><th class="num">Амортизация</th><th class="num">Накоплено</th><th class="num">Остаточная</th></tr></thead><tbody>${rows.join("")}</tbody></table>${yrs > 12 ? `<div class="muted eqs-hint">И ещё ${yrs - 12} ${plural(yrs - 12, "год", "года", "лет")}</div>` : ""}`;
   };
   $$("#acP,#acS,#acN", box).forEach(i => i.oninput = draw); draw();
@@ -1233,7 +1233,7 @@ async function eqPrintTpl(k, e) {
       <table>${row("Дата покупки", e.purchase_date ? fmtDate(e.purchase_date) : "")}${row("Дата ввода в эксплуатацию", e.in_service ? fmtDate(e.in_service) : "")}${m ? row("Срок полезного использования", life(e.useful_months)) + row("Метод амортизации", e.useful_months ? "Линейный" : "") : ""}${row("Гарантия до", e.warranty_until ? fmtDate(e.warranty_until) : "")}</table>
       <p>Объект проверен: комплектность и техническое состояние соответствуют документации производителя, объект пригоден к эксплуатации и введён в эксплуатацию.</p>${signLines([{role: "Сдал"}, {role: "Принял"}, {role: "Председатель комиссии"}, {role: "Член комиссии"}])}`,
     tech: `<h2 style="text-align:center">АКТ № _____<br>технического состояния оборудования</h2><p style="text-align:center">«___» ____________ 20__ г.</p>${obj}
-      <table>${row("Дата ввода в эксплуатацию", e.in_service ? fmtDate(e.in_service) : "")}${row("Текущее состояние в учёте", e.condition_title || "")}${m && a.on ? row("Износ (амортизация)", `${a.percent} %`) : ""}</table>
+      <table>${row("Дата ввода в эксплуатацию", e.in_service ? fmtDate(e.in_service) : "")}${row("Текущее состояние в учёте", e.condition_title || "")}${m && a.on ? row("Износ (амортизация)", `${a.percent}\u00a0%`) : ""}</table>
       <p><b>Результаты осмотра:</b></p><p>${"_".repeat(95)}</p><p>${"_".repeat(95)}</p><p><b>Заключение:</b> ☐ исправно, пригодно к эксплуатации ☐ требует ремонта ☐ ремонт экономически нецелесообразен, подлежит списанию</p>
       ${signLines([{role: "Председатель комиссии"}, {role: "Член комиссии"}, {role: "Член комиссии"}, {role: "Сервисный специалист"}])}`,
     card: `<h2 style="text-align:center">ИНВЕНТАРНАЯ КАРТОЧКА<br>учёта объекта основных средств № ${esc(e.inv_number || "")}</h2>${obj}

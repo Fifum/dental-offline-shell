@@ -172,7 +172,10 @@
 .eqs-steps button.on{color:var(--ink);font-weight:700}
 .eqs-steps button.on i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .eqs-steps button.done i{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
-.eqs-form2{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+/* 3.24.4: the columns may be narrower than the longest option of a select («— выберите из справочника или опишите ниже —»):
+   at 1366 the fields of «Обслуживание», «Перемещения» and «Выбытие» ran under the column on the right */
+.eqs-form2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+.eqs-form2 .fl,.eqs-form2 .input{min-width:0;max-width:100%}
 .eqs-form2 .fl{margin:0}
 .eqs-span2{grid-column:1/-1}
 .eqs-wfoot{display:flex;align-items:center;gap:10px;margin-top:14px}
@@ -533,7 +536,8 @@
 .eqs-tbtn b{font-size:23px;font-weight:700;letter-spacing:-.02em}
 .eqs-tbtn:not(.on):hover{border-color:var(--accent-line)}
 .eqs-tbtn.on:not(.bad){border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.eqs-dgrid{display:grid;grid-template-columns:190px minmax(0,1fr) 290px;gap:14px;align-items:start}
+/* 3.24.4: 212 px — «Сертификаты» fits its line between the icon and the count (at 190 px it broke into «Сертификат|ы») */
+.eqs-dgrid{display:grid;grid-template-columns:212px minmax(0,1fr) 290px;gap:14px;align-items:start}
 .eqs-dcats{padding:12px;display:flex;flex-direction:column;gap:4px}
 .eqs-dcats h3{margin:2px 4px 8px;font-size:15px}
 .eqs-dcats button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:9px;font-size:13.5px}
@@ -592,7 +596,7 @@
   :root[data-theme="dark"] .eqs-dst.bad{background:#3A1B18;color:#F29C90;border-color:#5E2A24}
   :root[data-theme="dark"] :is(.eqs-dtype.contracts,.eqs-dtype.acts,.eqs-dtype.passports,.eqs-dtype.certs,.eqs-dtype.licenses,.eqs-dtype.reports){background:var(--sunken);color:var(--accent-ink)}
 }
-@media (max-width:1350px){.eqs-dgrid,.eqs-dgrid.with{grid-template-columns:200px minmax(0,1fr)}.eqs-dgrid>aside{grid-column:1/-1}}
+@media (max-width:1350px){.eqs-dgrid,.eqs-dgrid.with{grid-template-columns:212px minmax(0,1fr)}.eqs-dgrid>aside{grid-column:1/-1}}
 @media (max-width:900px){.eqs-dgrid,.eqs-dgrid.with{grid-template-columns:1fr}}
 .eqs-doct .eqs-dtype{white-space:normal;line-height:1.2;text-align:center}
 .eqs-doct td:nth-child(3){min-width:110px}
