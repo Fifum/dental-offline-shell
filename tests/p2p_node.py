@@ -18,9 +18,18 @@ import auth as authm  # noqa: E402
 import config  # noqa: E402
 import p2p  # noqa: E402
 import replica  # noqa: E402
+import server  # noqa: E402
 from db import DB  # noqa: E402
 from main import Api  # noqa: E402
 from server import ClinicServer  # noqa: E402
+
+# The computers of a test live in a Wi-Fi of their own: «who is there?» goes only to the UDP ports of this test's
+# computers (DD_DISCOVERY_PORTS), never to the standard 8766, where the program installed on this laptop (or on
+# another computer of the network) answers with its real clinic. Without this, test_p2p's «nobody found yet» failed
+# whenever that program was running, and the clinic it found could come first in B's list.
+_TEST_NET = sorted({int(x) for x in os.environ.get("DD_DISCOVERY_PORTS", "").split(",") if x.strip().isdigit()})
+if _TEST_NET:
+    server.discovery_ports = lambda own: sorted({own + 1, *_TEST_NET})
 
 config.save_settings({"port": port})
 
@@ -35,6 +44,17 @@ api = Api(db, W())
 srv = ClinicServer(api, db, port=port).start()
 auth = srv.auth
 node = p2p.Node(db, port)
+node.full_rounds = 0  # finished full rounds: a test waits for the next one instead of sleeping INTERVAL
+_round = node.round
+
+
+def _counted(full):
+    _round(full)
+    if full:
+        node.full_rounds += 1
+
+
+node.round = _counted
 node.start()
 ns = {"db": db, "api": api, "auth": auth, "p2p": p2p, "node": node, "config": config, "replica": replica, "authm": authm,
       "srv": srv}

@@ -181,6 +181,8 @@ try:
 
     # ------------------------------------------------------------ A off: B says so and keeps its data
     A.offline(True)
+    # a round of B that began before A went off may still bring A back into node.live: let one whole round pass first
+    H.full_round("B made a round without A", B)
     B.run("node.live.clear()")
     rb = B.run(SYNC)
     check("A off: B explains, no API call", rb and "не в сети" in rb["err"] and len([c for c in DP["calls"] if c[1] == "auth"]) == DP["auth"], rb)

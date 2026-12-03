@@ -1,5 +1,8 @@
-"""Helpers shared by the clinic-network tests (test_dp_main.py, test_dp_failover.py): a computer in miniature (tests/p2p_node.py in its
-own process, data folder and port), check() and wait(). Copied from test_p2p.py."""
+"""Helpers shared by the clinic-network tests (test_p2p.py, test_dp_main.py, test_dp_failover.py, test_update_lan.py): a
+computer in miniature (tests/p2p_node.py in its own process, data folder and port), check(), wait() and full_round().
+
+The computers of one test find only each other: DD_DISCOVERY_PORTS lists their UDP ports and p2p_node.py asks only
+those, not the standard 8766 of the program installed on this laptop."""
 import json
 import os
 import socket
@@ -78,13 +81,15 @@ class Node:
         return rows[0] if rows else None
 
     def offline(self, on):
-        """The router is off for this computer: it neither answers nor asks."""
+        """The router is off for this computer: it neither answers nor asks, «who is there?» (UDP) included — else the
+        next round of another computer finds it again and takes it for online."""
         if on:
-            self.run("import p2p as _p\n_p._h = _p.handle\ndef _off(*a, **k): raise _p.P2PError('нет сети', 503)\n"
+            self.run("import p2p as _p, server as _s\n_p._h = _p.handle\ndef _off(*a, **k): raise _p.P2PError('нет сети', 503)\n"
                      "_p.handle = _off\nnode._r, node._n = node.round, node.notify_all\nnode.round = lambda full: None\n"
-                     "node.notify_all = lambda: None")
+                     "node.notify_all = lambda: None\n_s._dm, _s.DISCOVER_MSG = _s.DISCOVER_MSG, b'<router off>'")
         else:
-            self.run("p2p.handle = p2p._h\nnode.round, node.notify_all = node._r, node._n\nnode.wake(full=True)")
+            self.run("import server as _s\n_s.DISCOVER_MSG = _s._dm\n"
+                     "p2p.handle = p2p._h\nnode.round, node.notify_all = node._r, node._n\nnode.wake(full=True)")
 
     def stop(self):
         try:
@@ -110,3 +115,8 @@ def wait(name, fn, timeout=25):
     return None
 
 
+def full_round(name, *nodes, timeout=30):
+    """Wait until each node has finished a whole full round that began after this call (the one under way may have
+    begun before it, so two more), instead of sleeping INTERVAL and hoping."""
+    start = {n.name: n.run("r = node.full_rounds") for n in nodes}
+    return wait(name, lambda: all(n.run("r = node.full_rounds") >= start[n.name] + 2 for n in nodes), timeout)

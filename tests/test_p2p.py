@@ -8,109 +8,19 @@ change the same rows and converge to the same data with the conflict in the jour
 computer accepted on another computer of the director; LAN and the cloud together give no duplicates or false
 conflicts; a stranger with a wrong key gets nothing."""
 import json
-import os
-import socket
-import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-BASE = Path(tempfile.mkdtemp())
-sys.path.insert(0, str(ROOT / "cloud"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import p2p_harness as H  # noqa: E402
+
+sys.path.insert(0, str(H.ROOT / "cloud"))
 import cloud_server  # noqa: E402
 
-FAIL, OK = [], [0]
-
-
-def check(name, cond, info=""):
-    if cond:
-        OK[0] += 1
-    else:
-        FAIL.append(f"{name} {str(info)[:600]}")
-
-
-def free_port():
-    while True:
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        p = s.getsockname()[1]
-        s.close()
-        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            u.bind(("0.0.0.0", p + 1))
-            return p
-        except OSError:
-            continue
-        finally:
-            u.close()
-
-
-PORTS = {n: free_port() for n in "ABC"}
-ENV = {**os.environ, "DD_DISCOVERY_PORTS": ",".join(str(p + 1) for p in PORTS.values()), "DD_P2P_DELAY": "0.3",
-       "DD_P2P_INTERVAL": "4", "DD_P2P_TICK": "0.3", "DD_CLOUD_DELAY": "3600", "PYTHONIOENCODING": "utf-8"}
-
-
-class Node:
-    def __init__(self, name):
-        self.name, self.port = name, PORTS[name]
-        self.dir = BASE / name
-        self.dir.mkdir()
-        self.p = subprocess.Popen([sys.executable, str(ROOT / "tests" / "p2p_node.py"), str(self.dir), str(self.port)],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=ENV, text=True, encoding="utf-8")
-        hello = json.loads(self.p.stdout.readline())
-        self.node = hello["node"]
-
-    def run(self, code, quiet=False):
-        self.p.stdin.write(json.dumps({"code": code}) + "\n")
-        self.p.stdin.flush()
-        ans = json.loads(self.p.stdout.readline())
-        if not ans["ok"] and not quiet:
-            FAIL.append(f"{self.name}: {ans['error']}\n{ans.get('tb', '')}")
-        return ans.get("r") if ans["ok"] else ans
-
-    def q(self, sql, args=()):
-        return self.run(f"r = db.q({sql!r}, {tuple(args)!r})")
-
-    def one(self, sql, args=()):
-        rows = self.q(sql, args)
-        return rows[0] if rows else None
-
-    def offline(self, on):
-        """The router is off for this computer: it neither answers nor asks."""
-        if on:
-            self.run("import p2p as _p\n_p._h = _p.handle\ndef _off(*a, **k): raise _p.P2PError('нет сети', 503)\n"
-                     "_p.handle = _off\nnode._r, node._n = node.round, node.notify_all\nnode.round = lambda full: None\n"
-                     "node.notify_all = lambda: None")
-        else:
-            self.run("p2p.handle = p2p._h\nnode.round, node.notify_all = node._r, node._n\nnode.wake(full=True)")
-
-    def stop(self):
-        try:
-            self.p.stdin.close()
-            self.p.wait(5)
-        except Exception:  # noqa: BLE001
-            self.p.kill()
-
-
-def wait(name, fn, timeout=25):
-    end = time.time() + timeout
-    last = None
-    while time.time() < end:
-        try:
-            last = fn()
-            if last:
-                OK[0] += 1
-                return last
-        except Exception as e:  # noqa: BLE001
-            last = e
-        time.sleep(0.3)
-    FAIL.append(f"{name} (timeout) {str(last)[:300]}")
-    return None
-
+BASE, Node, check, wait, free_port, FAIL, OK = H.BASE, H.Node, H.check, H.wait, H.free_port, H.FAIL, H.OK
 
 SNAP = """
 import json as _j
@@ -151,7 +61,7 @@ try:
 
     # ================================================================= a new computer finds it and asks
     found = wait("B finds the clinic of A in the network", lambda: B.run("r = p2p.scan(1.5)"))
-    check("found clinic is A's", found and found[0]["computers"][0]["node"] == A.node, found)
+    check("found clinic is A's, and only it", found and len(found) == 1 and found[0]["computers"][0]["node"] == A.node, found)
     clinic = found[0]["clinic"]
     check("clinic id is not the key", clinic == A.run("r = p2p.clinic_id()") and len(clinic) == 16)
     jr = B.run(f"r = node.join([{{'ip': '127.0.0.1', 'port': {A.port}}}])")
@@ -251,7 +161,7 @@ except Exception as e:
     noise = A.q("SELECT tbl, field FROM sync_conflicts WHERE tbl<>'invoices'") + B.q("SELECT tbl, field FROM sync_conflicts WHERE tbl<>'invoices'")
     check("no false conflicts (seed data, timestamps, merges coming back)", not noise, noise)
     n1 = A.one("SELECT COUNT(*) AS n FROM sync_conflicts")["n"]
-    time.sleep(5)  # another full round: merged versions must not bounce
+    H.full_round("another full round on both", A, B)  # merged versions must not bounce
     check("merged rows do not bounce between computers", A.one("SELECT COUNT(*) AS n FROM sync_conflicts")["n"] == n1
           and not A.q("SELECT * FROM sync_dirty") and not same_data(A, B))
     cid = (A.one("SELECT id FROM sync_conflicts WHERE tbl='invoices' AND field='comment'") or {}).get("id")
@@ -286,7 +196,9 @@ except Exception as e:
           and rb["conflicts"] == 0, rb)
     c0 = A.one("SELECT COUNT(*) AS n FROM sync_conflicts")["n"] + B.one("SELECT COUNT(*) AS n FROM sync_conflicts")["n"]
     B.run(f"db.conn.execute(\"UPDATE patients SET phone='+70000000001' WHERE id=?\", ({pid!r},)); db.conn.commit()")
-    time.sleep(1.5)
+    # the scenario is «the LAN was quicker than the cloud»: wait for it, a fixed pause is a race on a busy laptop
+    wait("B's change reached A by LAN", lambda: (A.one("SELECT phone FROM patients WHERE id=?", (pid,)) or {}).get("phone")
+         == "+70000000001")
     B.run("r = api._cloud_obj().sync()")
     ra = A.run("r = api._cloud_obj().sync()")
     check("A got B's change by LAN first: the cloud copy is the same version", ra and ra["conflicts"] == 0 and ra["pushed"] == 0, ra)

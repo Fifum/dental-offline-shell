@@ -176,12 +176,18 @@ w.START_DELAY = 0
 w.start()
 w.join(timeout=0.01)
 import time  # noqa: E402
-for _ in range(50):
-    if backup.status()["count"]:
-        break
+end = time.monotonic() + 30
+while not backup.status()["count"] and time.monotonic() < end:
     time.sleep(0.1)
 check("copy at start", backup.status()["count"] == 1 and backup.status()["last"]["reason"] == "start", backup.status()["last"])
 w.stop()
+# the zip is in the folder as soon as it is complete, but the worker still reads it (the copy to the second folder):
+# renaming it under the worker failed now and then with WinError 32 — wait until the copy is made to the end
+# (status «running»; not w.join(): BackupWorker._stop, the event, hides Thread._stop and join() raises TypeError)
+end = time.monotonic() + 30
+while backup.status()["running"] and time.monotonic() < end:
+    time.sleep(0.05)
+check("the start copy is finished", not backup.status()["running"])
 check("no extra copy on exit right after one", backup.status()["count"] == 1)
 old = backup.folder() / backup.status()["last"]["name"]
 os.replace(old, backup.folder() / "clinic-2026-01-01_00-00-00-start.zip")
