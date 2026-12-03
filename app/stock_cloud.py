@@ -56,7 +56,7 @@ import replica
 log = logging.getLogger("stock_cloud")
 
 DEFAULT_URL = "https://jdqlcvmcfqtvzuymxhgg.supabase.co/functions/v1/stock"
-PHONE_URL = "https://dental-desk-stock.vercel.app"
+PHONE_URL = config.PHONE_URL
 TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
           "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs")
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")
@@ -239,11 +239,16 @@ class StockCloud:
         return ((r or {}).get("v") or PHONE_URL).rstrip("/")
 
     def _ensure_phone_url(self):
-        """The address of the phone app, once for the clinic (a replicated setting of the stock)."""
+        """The address of the phone app, once for the clinic (a replicated setting of the stock). 3.24.7: a build with its own
+        domain moves the clinic off the neutral address once — the QR codes, the stickers printed from now on and the links
+        then lead there; the old address keeps working for the phones and stickers made before."""
         try:
-            if not self.db.one("SELECT 1 AS x FROM stock_settings WHERE k='phone_url'"):
+            r = self.db.one("SELECT v FROM stock_settings WHERE k='phone_url'")
+            if not r or (PHONE_URL != config.DEFAULT_PHONE_URL
+                         and str(r.get("v") or "").rstrip("/") == config.DEFAULT_PHONE_URL):
                 with self.db.tx() as c:
-                    c.execute("INSERT OR IGNORE INTO stock_settings(k, v, updated_at) VALUES('phone_url', ?, ?)",
+                    c.execute("INSERT INTO stock_settings(k, v, updated_at) VALUES('phone_url', ?, ?) "
+                              "ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=excluded.updated_at",
                               (PHONE_URL, time.strftime("%Y-%m-%d %H:%M:%S")))
         except Exception as e:  # noqa: BLE001
             log.info("phone_url: %s", e)

@@ -53,13 +53,24 @@ class E extends Error {
 }
 
 const ORIGINS = [/^https:\/\/dental-desk-stock(-[a-z0-9-]+)?\.vercel\.app$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
+// 3.24.7: more addresses of the phone app (a build's own domain, app/brand.json «phone_url») are rows of dd.origins, not code:
+// the repository stays without a clinic's name. Read at most once a minute; a failed read keeps the last list.
+let extraOrigins = new Set<string>(), originsAt = 0;
+async function loadOrigins() {
+  if (Date.now() - originsAt < 60_000) return;
+  originsAt = Date.now();
+  try {
+    const rows = await sql`select origin from dd.origins`;
+    extraOrigins = new Set(rows.map((r: any) => String(r.origin)));
+  } catch { /* the table is not there yet: the built-in addresses only */ }
+}
 
 function cors(req: Request): Record<string, string> {
   const o = req.headers.get("origin") || "";
   const h: Record<string, string> = { "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "content-type, x-dd-token, x-dd-device, x-dd-session", "Access-Control-Max-Age": "86400",
     "Vary": "Origin" };
-  if (ORIGINS.some((r) => r.test(o))) h["Access-Control-Allow-Origin"] = o;
+  if (ORIGINS.some((r) => r.test(o)) || extraOrigins.has(o)) h["Access-Control-Allow-Origin"] = o;
   return h;
 }
 
@@ -1176,6 +1187,7 @@ async function op(ctx: Ctx, f: any) {
 
 // ------------------------------------------------------------------------------------------------------------- router --
 Deno.serve(async (req: Request) => {
+  await loadOrigins();
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   const path = new URL(req.url).pathname.replace(/^.*?\/stock(?=\/|$)/, "").replace(/\/+$/, "");
   try {

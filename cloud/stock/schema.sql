@@ -397,3 +397,11 @@ revoke all on all functions in schema dd from public, anon, authenticated;
 -- is empty, `material_id` says which material; `inv_number` is the material's number). A laptop of 3.19 takes them into the
 -- photos of the card (material_docs «MDP-<id>»); laptops before 3.19 are not given them (they would not know where to put them).
 alter table dd.photos add column if not exists material_id text not null default '';
+
+-- 3.24.7 (migration «dd_origins»): more addresses the phone app may be opened at (a build's own domain on Vercel), beside the
+-- built-in ones of the edge function. Rows are data of the cloud, not of the repository, which carries no clinic's name.
+create table if not exists dd.origins(
+  origin text primary key check (origin ~ '^https://[a-z0-9.-]+$'),
+  created_at timestamptz not null default now());
+alter table dd.origins enable row level security;
+revoke all on dd.origins from public, anon, authenticated;

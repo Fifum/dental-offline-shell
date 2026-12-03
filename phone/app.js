@@ -8,7 +8,7 @@
    /s/ of its address; its API is app/phone_lan.py): the app through the internet hands the phone over there by a link
    (#/link/<the device>), on http without the camera scanner, on https (the clinic's certificate) with it; photos of materials. */
 const API = window.DD_API;
-const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || "https://dental-desk-stock.vercel.app";
+const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
 const CAM = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 const MAIN = "Основной склад", SOON = 30, DAY = 864e5;

@@ -6,11 +6,12 @@ import ctypes
 import ctypes.wintypes as wt
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
 
-VERSION = "3.24.6"
+VERSION = "3.24.7"
 
 # Updates: latest.json signed with Ed25519 (tools/update_sign.py). The secret key stays with the developer outside
 # every repository; this public key only checks signatures. The address can also come from brand.json or settings
@@ -45,6 +46,15 @@ EARLIER_NAMES = [n for n in dict.fromkeys([_was] if isinstance(_was, str) else _
                  if isinstance(n, str) and n.strip() and n != BRAND["name"]]
 WINDOW_TITLES = [APP_TITLE] + [f"{n}{TITLE_SUFFIX}" for n in EARLIER_NAMES]
 UPDATE_KEY = str(BRAND.get("update_key") or "")  # hex AES-256 key of this build's updates; never in git
+# 3.24.7: where the phone app of the stock lives on the internet. A build may have its own domain (brand.json → "phone_url",
+# added to the same Vercel project, its origin allowed in the cloud's dd.origins); the neutral build keeps the project's own.
+DEFAULT_PHONE_URL = "https://dental-desk-stock.vercel.app"
+def phone_url_of(brand: dict) -> str:
+    u = str(brand.get("phone_url") or "").strip().rstrip("/")
+    return u if re.fullmatch(r"https://[a-z0-9.-]+", u) else DEFAULT_PHONE_URL
+
+
+PHONE_URL = phone_url_of(BRAND)
 
 
 def data_dir() -> Path:
