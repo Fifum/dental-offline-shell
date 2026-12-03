@@ -5,7 +5,9 @@
 # Once per clinic build, before building: .venv\Scripts\python.exe tools\update_sign.py feed --github <repo>
 # 3.12: also the update «только изменения» from the version now in the feed (its list of files: release\manifests\
 # or manifest-<v>.bin of that release) and the list of files of this version for the next release.
-param([string]$Repo = "Fifum/dental-desk-updates", [string]$Version = "")
+# 3.24.3: -NewestOnly — the feed gets only the newest version's part of «Что нового» (the update dialog of programs up
+# to 3.10 does not scroll: the whole file of a minor version pushed its title and buttons off a laptop's screen).
+param([string]$Repo = "Fifum/dental-desk-updates", [string]$Version = "", [switch]$NewestOnly)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $py = ".\.venv\Scripts\python.exe"
@@ -27,7 +29,7 @@ if (Test-Path $prev) { Remove-Item $prev -Force }
 $signArgs = @("tools\update_sign.py", "release", $exe.FullName, "--version", $Version, "--out", $out,
               "--app-zip", "build\app.zip", "--manifests", "release\manifests")
 if (Test-Path $prev) { $signArgs += @("--prev-manifest", $prev) }
-if ($notes) { $signArgs += @("--notes", $notes.FullName) }
+if ($notes) { $signArgs += @("--notes", $notes.FullName); if ($NewestOnly) { $signArgs += "--notes-newest" } }
 & $py @signArgs
 if ($LASTEXITCODE -ne 0) { throw "Не удалось подписать обновление" }
 & $py tools\publish_update.py $out --github $Repo

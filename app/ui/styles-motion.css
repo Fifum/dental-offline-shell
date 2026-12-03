@@ -141,6 +141,11 @@ body.app-enter .topbar{animation:fadeIn 400ms ease 100ms both}
 .ask-c{min-width:0;min-height:0;overflow:auto;overflow-wrap:anywhere}
 .ask.has-notes{width:min(600px,100%)}
 .ask-notes{margin-top:14px;max-height:min(48vh,420px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel2);padding:10px 16px 12px}
+/* 3.24.3: in a low window the block of «Что нового» gets shorter first — the title, the text and the buttons stay in view
+   and only the notes scroll (no second scrollbar around them) */
+.ask.has-notes .ask-c{display:flex;flex-direction:column}
+.ask.has-notes .ask-c>*{flex-shrink:0}
+.ask.has-notes .ask-c>.ask-notes{flex:0 1 auto;min-height:96px;overscroll-behavior:contain}
 .ask-notes:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ask-notes-h{font:600 11px var(--font);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
 /* release notes as text: title, headings, paragraphs, lists (the update dialog and Settings → Updates) */
@@ -149,6 +154,8 @@ body.app-enter .topbar{animation:fadeIn 400ms ease 100ms both}
 .nt p{margin:0 0 8px}
 .nt h5{margin:12px 0 4px;padding-top:10px;border-top:1px solid var(--line);font:600 11.5px var(--font);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
 .nt h5:first-child{border-top:0;padding-top:0;margin-top:2px}
+.nt .nt-ver{margin:12px 0 6px;padding-top:10px;border-top:1px solid var(--line);font-weight:600;color:var(--ink)}
+.nt .nt-ver:first-child{border-top:0;padding-top:0;margin-top:2px}
 .nt ul,.nt ol{margin:0 0 8px;padding-left:18px}
 .nt li{margin:3px 0}
 .nt li::marker{color:var(--accent)}

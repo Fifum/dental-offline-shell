@@ -73,27 +73,40 @@ const ASK_ICONS = {
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
 };
 /** 3.11: release notes («Что нового») as headings, paragraphs and lists instead of raw text: the «━━━» rules of the
-    notes file are dropped, the line between two rules (or an all-caps line) becomes a heading, «•» lines become a list. */
+    notes file are dropped, the line between two rules (or an all-caps line) becomes a heading, «•» lines become a list.
+    3.24.3: the notes are written in short lines (since 3.18.3) — a line that goes on the one above (no bullet, no heading,
+    no empty line between) joins it, so the text reads as whole paragraphs and list items instead of a narrow column of
+    scraps; «Dental Desk 3.24.2 — …» lines head their version's part. */
 function notesHtml(text) {
   const lines = String(text || "").replace(/\r/g, "").split("\n");
   const rule = s => /^\s*[━─═=_*~·-]{3,}\s*$/.test(s);
   const bullet = /^\s*[•●▪◦*–—-]\s+/, num = /^\s*\d{1,2}[.)]\s+/;
   const caps = s => s.length <= 70 && /[A-ZА-ЯЁ]/.test(s) && !/[a-zа-яё]/.test(s);
-  let html = "", list = "";
-  const closeList = () => { if (list) { html += `</${list}>`; list = ""; } };
+  const ver = s => s.length <= 140 && /^[^\s•].{0,40}?\d+\.\d+(?:\.\d+)?\s+—\s/.test(s);
+  const blocks = [];  // {kind: "title" | "h5" | "p" | "ul" | "ol", text}
+  let open = null;    // the paragraph or list item the next line may go on
   lines.forEach((raw, i) => {
     const s = raw.trim();
-    if (!s || rule(s)) { closeList(); return; }
+    if (!s || rule(s)) { open = null; return; }
     const prev = (lines[i - 1] || "").trim(), next = (lines[i + 1] || "").trim();
-    if (!html && /что нового/i.test(s)) { html += `<div class="nt-title">${esc(s)}</div>`; return; }
-    if ((rule(prev) && rule(next)) || caps(s)) { closeList(); html += `<h5>${esc(s)}</h5>`; return; }
+    if (!blocks.length && /что нового/i.test(s)) { blocks.push({kind: "title", text: s}); return; }
+    if ((rule(prev) && rule(next)) || caps(s)) { blocks.push({kind: "h5", text: s}); open = null; return; }
     const kind = bullet.test(s) ? "ul" : num.test(s) ? "ol" : "";
-    if (kind) {
-      if (list !== kind) { closeList(); html += `<${kind}>`; list = kind; }
-      html += `<li>${esc(s.replace(kind === "ul" ? bullet : num, ""))}</li>`;
+    if (kind) { open = {kind, text: s.replace(kind === "ul" ? bullet : num, "")}; blocks.push(open); return; }
+    if (open) { open.text += " " + s; return; }
+    open = {kind: "p", text: s}; blocks.push(open);
+  });
+  let html = "", list = "";
+  const closeList = () => { if (list) { html += `</${list}>`; list = ""; } };
+  blocks.forEach(b => {
+    if (b.kind === "ul" || b.kind === "ol") {
+      if (list !== b.kind) { closeList(); html += `<${b.kind}>`; list = b.kind; }
+      html += `<li>${esc(b.text)}</li>`;
       return;
     }
-    closeList(); html += `<p>${esc(s)}</p>`;
+    closeList();
+    html += b.kind === "title" ? `<div class="nt-title">${esc(b.text)}</div>` : b.kind === "h5" ? `<h5>${esc(b.text)}</h5>`
+      : ver(b.text) ? `<div class="nt-ver">${esc(b.text)}</div>` : `<p>${esc(b.text)}</p>`;
   });
   closeList();
   return `<div class="nt">${html}</div>`;
@@ -125,12 +138,27 @@ function askLayer({title, text = "", icon = "question", ok = "Да", cancel = "�
       if (miss >= 0) { $(".ask-err", el).textContent = `Заполните поле «${fields[miss].label}»`; $$("input", el)[miss].focus(); return; }
       done(vals);
     };
+    // 3.24.3: «Что нового» scrolls by the wheel or the touchpad anywhere over the dialog (not only over its block) and by
+    // the keys ↑ ↓ PgUp PgDn Home End while the focus is on a button (the clinic's laptop: «не прокручивается сообщение»)
+    const nb = $(".ask-notes", el), col = $(".ask-c", el);
+    const notesBy = top => { const was = nb.scrollTop; nb.scrollTop = top; return nb.scrollTop !== was; };
+    if (nb) el.addEventListener("wheel", e => {
+      if (e.ctrlKey || !e.deltaY || nb.contains(e.target)) return;
+      if (col.contains(e.target) && col.scrollHeight > col.clientHeight + 1) return;  // the column above scrolls itself
+      if (notesBy(nb.scrollTop + e.deltaY * (e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? nb.clientHeight : 1))) e.preventDefault();
+    }, {passive: false});
+    const SCROLL_KEYS = {ArrowDown: 40, ArrowUp: -40, PageDown: 0.9, PageUp: -0.9, Home: -Infinity, End: Infinity};
     const onKey = e => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(fields ? null : false); }
       else if (e.key === "Enter" && !(e.target.tagName === "BUTTON" && e.target.dataset.a === "no")) { e.preventDefault(); e.stopPropagation(); yes(); }
       else if (e.key === "Tab") {  // keep focus inside the dialog
         const f = $$("input, button, [tabindex='0']", el); const i = f.indexOf(document.activeElement);
         if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+      }
+      else if (nb && e.key in SCROLL_KEYS && !e.altKey && !e.ctrlKey && !e.metaKey && e.target !== nb && e.target.tagName !== "INPUT") {
+        const k = SCROLL_KEYS[e.key];  // the block itself in focus scrolls the usual way
+        e.preventDefault(); e.stopPropagation();
+        notesBy(Math.abs(k) === Infinity ? (k > 0 ? nb.scrollHeight : 0) : nb.scrollTop + (Math.abs(k) < 1 ? k * nb.clientHeight : k));
       }
     };
     document.addEventListener("keydown", onKey, true);

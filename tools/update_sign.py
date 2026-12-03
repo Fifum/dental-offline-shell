@@ -131,6 +131,25 @@ def make_delta(prev: dict, app_zip, out_zip) -> dict:
     return {"changed": len(changed), "removed": len(removed)}
 
 
+NOTES_VER = re.compile(r"^\S.{0,40}?\d+\.\d+(?:\.\d+)?\s+—\s")  # «Dental Desk 3.24.3 — …»
+NOTES_RULE = re.compile(r"^\s*[━─═=_*~·-]{3,}\s*$")
+
+
+def newest_notes(text: str) -> str:
+    """3.24.3, --notes-newest: only the newest version's part of «Что нового» — from the top to the next «Dental Desk X.Y —
+    …» line after an empty line or a «━━━» rule. Programs up to 3.10 put the notes into their update dialog as plain text
+    that cannot scroll: the whole file of a minor version pushed its title and buttons off a laptop's screen."""
+    lines = str(text or "").replace("\r\n", "\n").split("\n")
+    for i in range(1, len(lines)):
+        prev = lines[i - 1].strip()
+        if NOTES_VER.match(lines[i].strip()) and (not prev or NOTES_RULE.match(prev)):
+            lines = lines[:i]
+            break
+    while lines and (not lines[-1].strip() or NOTES_RULE.match(lines[-1])):
+        lines.pop()
+    return "\n".join(lines).strip()
+
+
 def release(a):
     exe = Path(a.exe)
     if not exe.exists():
@@ -139,6 +158,9 @@ def release(a):
     notes = ""
     if a.notes:
         notes = Path(a.notes).read_text(encoding="utf-8-sig").strip()
+        if getattr(a, "notes_newest", False):
+            notes = newest_notes(notes)
+            print(f"«Что нового» в ленте — только новая версия: {len(notes)} знаков, {notes.count(chr(10)) + 1} строк")
     key = _load_key()
     if _pub_hex(key) != config.UPDATE_PUBKEY:
         sys.exit("Ключ подписи не совпадает с открытым ключом в app/config.py — программа отклонит такое обновление")
@@ -259,6 +281,8 @@ def main():
     s.add_argument("exe")
     s.add_argument("--out", required=True)
     s.add_argument("--notes", default="")
+    s.add_argument("--notes-newest", action="store_true",
+                   help="only the newest version's part of the notes (3.24.3: the dialog of programs up to 3.10 does not scroll)")
     s.add_argument("--version", default="")
     s.add_argument("--app-zip", default="", help="build\\app.zip: the manifest of this version (3.12)")
     s.add_argument("--prev-manifest", default="", help="manifest of the version the clinic has now: build the delta")
