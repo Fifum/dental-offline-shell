@@ -182,7 +182,10 @@ r = ask(f"Запиши её на {vday.strftime('%d.%m')} к Гусевой", {"
 check("first free slot, patient from the open card", r["action"]["args"][0]["patient_id"] == pf
       and r["action"]["args"][0]["start"] != f"{vday} 11:00", r)
 r = ask(f"Запиши Зарецкую на {vday.strftime('%d.%m')} к Гусевой")
-check("a date is not a time", r["action"]["args"][0]["start"][11:] not in (f"{vday.day:02d}:{vday.month:02d}", f"{vday.day:02d}:00"), r)
+# not «08:03» from «на 08.03», and the time is the first free one — «08:00» itself is a fair first slot on the 8th
+# (the old check forbade DD:00 and failed whenever the day of the visit was the 8th: on Saturday 6 March, say)
+check("a date is not a time", r["action"]["args"][0]["start"][11:] != f"{vday.day:02d}:{vday.month:02d}"
+      and any("первое свободное" in x for x in r["lines"]), r)
 r = ask("Запиши Зарецкую на вчера к Гусевой")
 check("no booking in the past", "прошёл" in r["text"], r["text"])
 r = ask("Запиши Зарецкую на завтра")
