@@ -224,7 +224,7 @@ async function snBalanceSub(el) {
     ${shown.length ? `<table class="tbl sn-tbl"><thead><tr><th>Материал</th><th>Остаток</th><th class="num">Минимум</th><th>Срок годности</th><th>Местонахождение</th><th></th></tr></thead><tbody>${shown.map(m => {
       const pct = m.min_qty ? Math.max(4, Math.min(100, m.balance / (m.min_qty * 2) * 100)) : (m.balance > 0 ? 100 : 0);
       const pl = (where[m.id] || []).slice(0, 2);
-      return `<tr data-m="${esc(m.id)}"><td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${esc(m.name)}</b><small>${m.code ? "Арт. " + esc(m.code) : esc(m.category || "")}</small></span></div></td>
+      return `<tr data-m="${esc(m.id)}"><td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${glueUnits(esc(m.name))}</b><small>${m.code ? "Арт. " + esc(m.code) : esc(m.category || "")}</small></span></div></td>
         <td>${balPill(m)}<i class="sn-prog ${m.low || m.balance < 0 ? "bad" : ""}"><i style="width:${pct}%"></i></i></td><td class="num">${m.min_qty ? qtyFmt(m.min_qty) : "—"}</td>
         <td class="${m.exp_state === "expired" ? "bad-t" : m.exp_state === "soon" ? "warn-t" : ""}">${m.expires ? "до " + fmtDateShort(m.expires) : '<span class="muted">—</span>'}</td>
         <td>${pl.length ? pl.map(p => `<span class="sn-place">${esc(p.name)}</span>`).join("") : '<span class="sn-place">' + esc(SN.place != null ? snPlaceName(SN.place) : "Основной склад") + "</span>"}${(where[m.id] || []).length > 2 ? `<small class="muted"> +${where[m.id].length - 2}</small>` : ""}</td>
@@ -402,7 +402,7 @@ function bindPicker(st, o) {
       (!ql || `${m.name} ${m.code} ${m.barcode} ${m.category}`.toLowerCase().includes(ql)));
     $("#pkRows").innerHTML = list.length ? list.map(m => { const n = o.qty(m.id);
       return `<tr data-pk="${esc(m.id)}" class="${n > 0 ? "on" : ""}"><td><input type="checkbox" ${n > 0 ? "checked" : ""} data-chk></td>
-        <td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${esc(m.name)}</b><small>${m.code ? "Арт. " + esc(m.code) : esc(m.category || "")}</small></span></div></td>
+        <td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${glueUnits(esc(m.name))}</b><small>${m.code ? "Арт. " + esc(m.code) : esc(m.category || "")}</small></span></div></td>
         <td>${balPill(m, o.balance ? o.balance(m) : m.balance)}</td>
         <td><div class="sn-step"><button data-d="-1" ${n > 0 ? "" : "disabled"}>−</button><input class="num" value="${n || 0}" inputmode="decimal" data-q><button data-d="1">+</button></div></td>
         <td class="muted sn-unit">${esc(m.unit || "")}</td></tr>`; }).join("") : `<tr><td colspan="5"><div class="empty"><b>Ничего не найдено</b>${o.empty ? o.empty(q) : ""}</div></td></tr>`;
@@ -444,7 +444,7 @@ function bindPicker(st, o) {
 const linesOf = obj => Object.entries(obj).filter(([, q]) => q > 0).map(([material_id, qty]) => ({material_id, qty}));
 function cartHtml(lines, byId, {qtyCls = "", removable = true} = {}) {
   return lines.length ? lines.map(l => { const m = byId[l.material_id] || {name: l.name || "?", unit: l.unit || ""};
-    return `<div class="sn-ci">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${esc(m.name)}</b><small>${m.code ? "Арт. " + esc(m.code) : ""}</small></span><em class="${qtyCls}">${qtyFmt(l.qty, m.unit)}</em>${removable ? `<button class="x" data-rm="${esc(l.material_id)}" title="Убрать">×</button>` : ""}</div>`; }).join("")
+    return `<div class="sn-ci">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${glueUnits(esc(m.name))}</b><small>${m.code ? "Арт. " + esc(m.code) : ""}</small></span><em class="${qtyCls}">${qtyFmt(l.qty, m.unit)}</em>${removable ? `<button class="x" data-rm="${esc(l.material_id)}" title="Убрать">×</button>` : ""}</div>`; }).join("")
     : `<div class="muted sn-none">Отметьте материалы слева или сканируйте штрихкод</div>`;
 }
 const placeOptions = (cur, {withMain = true, onlyCab = false} = {}) => snPlaces().filter(l => (withMain || l.id) && (!onlyCab || l.id)).map(l => `<option value="${esc(l.id)}" ${l.id === (cur ?? "") ? "selected" : ""}>${esc(l.name)}</option>`).join("");
@@ -670,7 +670,7 @@ async function openIssueScreen(preset = {}) {
     snScreen("issue", "Выдать в кабинет", "Проверьте и подтвердите выдачу", `${steps()}<section class="sn-card">
       <div class="sn-route"><span>${esc(snPlaceName(st.from))}</span>${SN_ICON.issue}<b>${esc(snPlaceName(st.to))}</b>${st.req.size ? `<em>по ${st.req.size === 1 ? "заявке" : "заявкам"} ${st.reqs.filter(r => st.req.has(r.id)).map(r => "№ " + esc(r.number)).join(", ")}</em>` : ""}</div>
       <table class="tbl sn-tbl"><thead><tr><th>Материал</th><th class="num">К выдаче</th><th class="num">${esc(snPlaceName(st.from))}: было → станет</th><th class="num">${esc(snPlaceName(st.to))}: было → станет</th></tr></thead><tbody>${lines.map(l => { const m = st.byId[l.material_id];
-        return `<tr><td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${esc(m.name)}</b><small>${m.code ? "Арт. " + esc(m.code) : ""}</small></span></div></td><td class="num"><b>${qtyFmt(l.qty, m.unit)}</b></td>
+        return `<tr><td><div class="sn-mat">${phHtml(m.photo_id, "", matPic(m.name, m.category))}<span><b>${glueUnits(esc(m.name))}</b><small>${m.code ? "Арт. " + esc(m.code) : ""}</small></span></div></td><td class="num"><b>${qtyFmt(l.qty, m.unit)}</b></td>
           <td class="num">${qtyFmt(m.balance)} → <b>${qtyFmt(snNum(m.balance - l.qty), m.unit)}</b></td><td class="num">${qtyFmt(atTo[l.material_id] || 0)} → <b>${qtyFmt(snNum((atTo[l.material_id] || 0) + l.qty), m.unit)}</b></td></tr>`; }).join("")}</tbody></table>
       ${st.comment ? `<div class="muted" style="margin-top:8px">Комментарий: ${esc(st.comment)}</div>` : ""}</section>
       <div class="sn-bar"><button class="btn ghost" id="isBack">${SN_ICON.back}Назад</button><span class="grow"></span><div class="auth-err" id="isErr"></div><button class="btn sn-big" id="isGo">${SN_ICON.ok}Выдать</button></div>`);

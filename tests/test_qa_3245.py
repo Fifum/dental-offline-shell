@@ -122,7 +122,7 @@ check("the phone greets «Ирина», «Ирина Андреевна», never
 check("a printed name keeps a number with its unit", out.get("u") == [f"Карпула 1,7{NB}мл", f"Автоклав 23{NB}л", f"шприц 4{NB}г", "Лампа 3 года",
                                                                     f"Перчатки 100{NB}шт.", "Скалер 2 мллл"], out.get("u"))
 st = ui("stock.js")
-check("…on «Остатки», the material inventory and the equipment inventory", st.count("glueUnits(esc(") == 4)
+check("…on «Остатки» (screen and print), the material inventory and the equipment inventory", st.count("glueUnits(esc(") >= 5 and ui("stock-nurse.js").count("glueUnits(esc(m.name))") >= 4)
 check("«Нормы списания» read norm_services", "api.norm_services()" in st and 'api.services(""), api.norms()' not in st)
 pf = ui("platform.js")
 check("a locked PIN greys the pad and leaves «Войти по паролю»", "if (/заблокирован/i.test(msg)) lock(msg);" in pf
