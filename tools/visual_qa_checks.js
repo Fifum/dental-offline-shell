@@ -5,7 +5,7 @@
    kinds: clipped (text cut by an overflow:hidden box), spill (text out of its own box), truncated (an ellipsis cut a
    person's name), word-break / name-break (a word broken in the middle), ring (an outline or a ring cut by a scrolling
    box), offscreen (a dialog or a menu past the window's edge that cannot be scrolled to), hscroll (the page scrolls
-   sideways), cut-window (text cut by the window's edge with nothing to scroll). */
+   sideways), cut-window (text cut by the window's edge with nothing to scroll), dup-id (one id on two elements). */
 (o) => {
   o = o || {};
   const VW = innerWidth, VH = innerHeight, TOL = 1.5;
@@ -250,6 +250,17 @@
     for (const el of document.body.querySelectorAll("*")) { const r = el.getBoundingClientRect(); if (r.right > VW + 1 && shown(el) && (!wide || r.right > wide.getBoundingClientRect().right)) wide = el; }
     add("hscroll", "bug", wide || document.body, wide ? (wide.textContent || "").trim() : "", (wide || document.body).getBoundingClientRect(),
       `the page is ${document.documentElement.scrollWidth}px wide in a window of ${VW}px`);
+  }
+  // 3.24.5: an id used twice in the document — $("#x") gets the first one and a screen changes another screen's element
+  // («Помощник» hid the block «Голос и ИИ» of «Настройки», the links to «Касса (ККТ)» led into «Касса»). The layout is right,
+  // the behaviour is broken: only this finds it.
+  if (!o.root) {
+    const byId = new Map();
+    for (const el of document.querySelectorAll("[id]")) { if (el.id) byId.set(el.id, [...(byId.get(el.id) || []), el]); }
+    for (const [id, els] of byId) {
+      if (els.length > 1) add("dup-id", "bug", els[1], `#${id}`, els[1].getBoundingClientRect(),
+        `id «${id}» is used ${els.length} times: ${els.map(e => sel(e.parentElement || e) + " > " + e.tagName.toLowerCase()).join(" | ").slice(0, 300)}`);
+    }
   }
   return {issues, n: count};
 }

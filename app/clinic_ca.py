@@ -121,7 +121,7 @@ class ClinicCA:
             key = ec.generate_private_key(ec.SECP256R1())
             host = socket.gethostname()
             name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, _cut(title or f"Склад клиники — {host}")),
-                              x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Dental Desk")])
+                              x509.NameAttribute(NameOID.ORGANIZATION_NAME, _cut(config.BRAND["name"]))])
             now = _now()
             nc = x509.NameConstraints(
                 permitted_subtrees=[x509.IPAddress(ipaddress.ip_network(n)) for n in PERMITTED_NETS]
@@ -237,7 +237,7 @@ class ClinicCA:
             "PayloadDescription": "Склад клиники со сканером через Wi-Fi клиники. Сертификат годится только для адресов внутри "
                                   "сети клиники, ключ хранится на компьютере клиники.",
             "PayloadDisplayName": "Склад клиники — сертификат", "PayloadIdentifier": f"com.dentaldesk.clinic.{u2}",
-            "PayloadOrganization": "Dental Desk", "PayloadRemovalDisallowed": False, "PayloadType": "Configuration",
+            "PayloadOrganization": config.BRAND["name"],"PayloadRemovalDisallowed": False, "PayloadType": "Configuration",
             "PayloadUUID": u2, "PayloadVersion": 1}, fmt=plistlib.FMT_XML)
 
     def state(self) -> dict:

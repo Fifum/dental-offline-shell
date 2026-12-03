@@ -2,6 +2,7 @@
 /* 2.14: expenses of the day in «Касса» (an administrator sees only today's own entries, «Бухгалтерия» sees all)
    and the day report by e-mail and Telegram (2.14.1): preview, «Отправить сейчас», settings of the bot and the mailbox. */
 const DX = {data: null};
+const DX_BIG = 50000;  // 3.24.5: from this sum an expense of the day is asked about once
 /** 3.24: whether the owner's reports really go (daily.delivery): a line, with «Настроить отчёт» when they do not.
  *  A director read «Отправка отчёта не настроена» while reports came to him — from a computer outside the clinic. */
 function deliveryLine(dv, cls = "") {
@@ -24,7 +25,7 @@ async function dayExpensesPanel(host) {
     <form class="dx-add" id="dxForm">
       <input class="input" id="dxSum" inputmode="decimal" placeholder="Сумма, ₽" autocomplete="off">
       <select class="input" id="dxCat">${r.categories.map(c => `<option>${esc(c)}</option>`).join("")}</select>
-      <input class="input" id="dxCom" placeholder="На что (вода, курьер, такси…)" maxlength="300">
+      <input class="input" id="dxCom" placeholder="На что (вода, такси…)" title="На что: вода, курьер, такси…" maxlength="300">
       <select class="input" id="dxMet">${r.methods.map(m => `<option>${esc(m)}</option>`).join("")}</select>
       <label class="dx-doc"><input type="checkbox" id="dxDoc" checked>есть чек или документ</label>
       <button class="btn" type="submit">Записать</button></form>
@@ -36,6 +37,14 @@ async function dayExpensesPanel(host) {
       : `<div class="muted dx-empty">Сегодня расходов пока нет. Наличные «из кассы» сразу уменьшают кассу в открытой смене.</div>`}</div>`;
   $("#dxForm", host).onsubmit = async e => {
     e.preventDefault();
+    // 3.24.5: a big sum and cash «из кассы» without an open shift are asked about (the server refuses more than r.max)
+    const sum = parseFloat(String($("#dxSum", host).value).replace(/[\s ]/g, "").replace(",", "."));
+    const cash = $("#dxMet", host).value === r.methods[0];
+    if (sum > 0 && sum <= (r.max || Infinity)) {
+      if (sum >= DX_BIG && !(await ask(`Записать расход ${money(sum)}?`, {ok: "Записать", text: "Сумма большая для расхода за день — проверьте, нет ли лишних нулей."}))) return;
+      if (cash && !r.shift_open && !(await ask("Кассовая смена не открыта", {ok: "Записать без смены",
+        text: "Расход запишется, но наличные в кассе он не уменьшит. Чтобы касса сошлась, откройте смену в «Касса» и запишите расход после этого."}))) return;
+    }
     try {
       await api.day_expense_save({amount: $("#dxSum", host).value, category: $("#dxCat", host).value, comment: $("#dxCom", host).value,
         method: $("#dxMet", host).value, doc: $("#dxDoc", host).checked});

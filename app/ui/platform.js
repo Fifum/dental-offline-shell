@@ -421,16 +421,33 @@ function renderPinPad(u) {
     <div class="auth-err" id="aErr"></div>
     <div class="auth-switch"><button id="toTiles">← Другой сотрудник</button><button id="toLogin">Войти по паролю</button></div>`;
   const dots = () => $$("#pinDots i").forEach((d, i) => d.classList.toggle("on", i < pin.length));
+  let locked = false;
+  /* 3.24.5: the PIN is locked → the pad goes grey and only «Войти по паролю» is left (a next try would only say «Подождите») */
+  const lock = msg => {
+    locked = true;
+    $$(".pin-pad button", box).forEach(b => { b.disabled = true; });
+    $(".pin-pad", box).classList.add("locked");
+    $("#aErr").textContent = msg;
+    $(".auth-switch", box).innerHTML = `<button class="btn" id="toLoginBig">Войти по паролю</button><button id="toTiles2">← Другой сотрудник</button>`;
+    $("#toLoginBig", box).onclick = () => { document.removeEventListener("keydown", onKey, true); renderAuth("login", "ПИН-код заблокирован — войдите по паролю, и он снова заработает"); };
+    $("#toTiles2", box).onclick = () => { document.removeEventListener("keydown", onKey, true); renderPinLogin(); };
+    setTimeout(() => $("#toLoginBig", box) && $("#toLoginBig", box).focus(), 30);
+  };
   const go = async () => {
+    if (locked) return;
     if (pin.length < 4) { $("#aErr").textContent = "ПИН-код — от 4 до 6 цифр"; return; }
     try {
       const r = await authApi.pin_login(u.id, pin);
       document.removeEventListener("keydown", onKey, true);
       TOKEN = r.token; sessionStorage.setItem(SESSION_KEY, TOKEN);
       startApp(r.user);
-    } catch (e) { pin = ""; dots(); $("#aErr").textContent = errText(e); const pd = $("#pinDots"); pd.classList.remove("shake"); void pd.offsetWidth; pd.classList.add("shake"); }
+    } catch (e) {
+      pin = ""; dots(); const msg = errText(e); $("#aErr").textContent = msg;
+      const pd = $("#pinDots"); pd.classList.remove("shake"); void pd.offsetWidth; pd.classList.add("shake");
+      if (/заблокирован/i.test(msg)) lock(msg);
+    }
   };
-  const press = d => { if (pin.length < 6) { pin += d; dots(); $("#aErr").textContent = ""; } };
+  const press = d => { if (!locked && pin.length < 6) { pin += d; dots(); $("#aErr").textContent = ""; } };
   const onKey = e => {
     if ($("#authScreen").hidden || !$("#pinDots")) { document.removeEventListener("keydown", onKey, true); return; }
     if (/^\d$/.test(e.key)) { e.preventDefault(); press(e.key); }

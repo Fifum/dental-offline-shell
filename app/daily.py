@@ -62,6 +62,9 @@ WEEKDAYS = ["понедельник", "вторник", "среда", "четв�
 METHODS = ["Наличные из кассы", "Карта клиники", "Перевод", "Свои деньги сотрудника"]
 # what the front desk usually pays for during a day — first in the list
 DAY_CATEGORIES = ["Хозяйственные расходы", "Транспорт и доставка", "Материалы и закупки", "Ремонт и обслуживание", "Прочее"]
+# 3.24.5: one expense of the day is at most this much (a mistyped sum of 99 999 999 999 ₽ was written down without a word);
+# bigger payments are written in «Бухгалтерия» → «Расходы»
+DAY_EXPENSE_MAX = 1_000_000
 DEFAULTS = {"enabled": False, "to": "", "host": "smtp.yandex.ru", "port": 465, "security": "ssl", "login": "", "pass_enc": "",
             "time": "21:00", "on_close": True, "tg_on": False, "tg_token_enc": "", "tg_bot": "", "tg_chats": [],
             "week_on": True, "month_on": True}  # 3.4: the report for the last week (Mondays) and month (the 1st) by the same channels
@@ -452,7 +455,14 @@ class Daily:
         return {"day": date.today().isoformat(), "rows": rows, "total": round(sum(r["amount"] for r in rows), 2),
                 "nodoc": round(sum(r["amount"] for r in rows if not r["doc"]), 2), "categories": first + [c for c in cats if c not in first],
                 "methods": METHODS, "all": see_all, "report": self.report_state(date.today().isoformat()),
-                "mail": settings()["enabled"]}
+                "mail": settings()["enabled"], "shift_open": self._shift_open(), "max": DAY_EXPENSE_MAX}
+
+    def _shift_open(self):
+        """3.24.5: is a cash shift open — «Наличные из кассы» without one does not change the drawer (the screen warns)."""
+        try:
+            return bool(self.fin.shift_current()["shift"])
+        except Exception:  # noqa: BLE001 — no money tables in a bare database
+            return False
 
     def _check_own(self, eid, login, see_all):
         r = self.db.one("SELECT * FROM expenses WHERE id=?", (str(eid),))
@@ -469,6 +479,13 @@ class Daily:
         if not see_all:
             f["date"] = date.today().isoformat()
         method = f.get("method") if f.get("method") in METHODS else METHODS[0]
+        try:
+            amount = float(str(f.get("amount") or 0).replace(",", ".").replace(" ", "").replace(" ", ""))
+        except ValueError:
+            amount = 0.0  # save_expense refuses it with its own message
+        if amount > DAY_EXPENSE_MAX:
+            raise ValueError(f"Расход за день — не больше {_rub(DAY_EXPENSE_MAX)}. Проверьте сумму; крупные платежи "
+                             "записывайте в «Бухгалтерия» → «Расходы»")
         doc = bool(f.get("doc", True))
         f.update(method=method, comment=str(f.get("comment") or "").strip())
         if old:

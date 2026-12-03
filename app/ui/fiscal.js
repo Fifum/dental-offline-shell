@@ -26,9 +26,9 @@ function receiptToast(r, okText) {
 }
 
 async function renderFiscal(day) {
-  const el = $("#fiscalPanel"); if (!el) return;
+  const el = $("#cashFiscal"); if (!el) return;  // in «Касса»; #fiscalPanel is the block of «Настройки»
   if (!S.settings.fiscal_enabled) {
-    el.innerHTML = `<div class="warn-line">Касса не подключена: оплаты в программе не являются кассовыми чеками. ${can("settings") ? "Подключите кассу в Настройках → «Касса (ККТ)»." : "Подключить кассу может директор в Настройках."}</div>`;
+    el.innerHTML = `<div class="warn-line">Касса не подключена: оплаты в программе не являются кассовыми чеками. ${can("settings") ? `Подключите кассу в Настройках. ${setLink("fiscalPanel", "Открыть кассу (ККТ)")}` : "Подключить кассу может директор в Настройках."}</div>`;
     return;
   }
   el.innerHTML = `<div class="fiscal-bar"><div class="scan"><i></i>Связываемся с кассой…</div></div>`;
@@ -64,12 +64,12 @@ async function renderFiscal(day) {
   on("#fOpen", act(() => api.fiscal_open_shift(), "Смена открыта"));
   on("#fX", act(() => api.fiscal_x_report(), "X-отчёт напечатан"));
   on("#fZ", async () => { if (await ask("Закрыть смену?", {icon: "print", ok: "Закрыть смену", text: "Касса напечатает Z-отчёт. Новая смена откроется сама с первым чеком."})) act(() => api.fiscal_close_shift(), "Смена закрыта, Z-отчёт напечатан")(); });
-  $$("#fiscalPanel [data-retry]").forEach(b => b.onclick = async e => { e.stopPropagation();
+  $$("#cashFiscal [data-retry]").forEach(b => b.onclick = async e => { e.stopPropagation();
     const checked = b.dataset.unknown ? await askUnknownReceipt() : null; if (b.dataset.unknown && !checked) return;
     await busy(b, async () => { try { receiptToast(await api.fiscal_retry(b.dataset.retry, checked), "Повтор"); } catch (x) { toast(errText(x), true); } });
     renderFiscal(day); });
-  $$("#fiscalPanel [data-print-pay]").forEach(b => b.onclick = async () => { try { receiptToast(await api.fiscal_for_payment(b.dataset.printPay, ""), "Готово"); } catch (x) { toast(errText(x), true); } renderFiscal(day); });
-  $$("#fiscalPanel tr[data-r]").forEach(tr => tr.onclick = () => openReceipt(tr.dataset.r, () => renderFiscal(day)));
+  $$("#cashFiscal [data-print-pay]").forEach(b => b.onclick = async () => { try { receiptToast(await api.fiscal_for_payment(b.dataset.printPay, ""), "Готово"); } catch (x) { toast(errText(x), true); } renderFiscal(day); });
+  $$("#cashFiscal tr[data-r]").forEach(tr => tr.onclick = () => openReceipt(tr.dataset.r, () => renderFiscal(day)));
 }
 
 /** К6: a receipt with an unknown result: the cashier checks the register → "printed" / "not_printed" / null (cancel). */

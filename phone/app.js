@@ -463,6 +463,13 @@ function phoneName() {
 
 /* sign-in on one screen: who you are (the phone remembers the last one; the only one is chosen by itself) and the PIN */
 const initials = (n) => String(n || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
+/** 3.24.5: how to greet: a name is kept as «Фамилия Имя Отчество» — «Белова Ирина Андреевна» → «Ирина Андреевна»
+ *  (full: true) or «Ирина»; one word stays as it is. */
+const greetName = (n, full) => {
+  const w = String(n || "").trim().split(/\s+/).filter(Boolean);
+  if (w.length < 2) return w[0] || "";
+  return full && w.length > 2 ? `${w[1]} ${w[2]}` : w[1];
+};
 async function freshStaff() {  // → true when the list of who may sign in has changed
   try {
     const r = await call("/p/staff", {}, "device");
@@ -482,7 +489,7 @@ function chosen() {
 function viewPin(openList, draft = "") {
   const u = chosen(), n = S.staff.length, own = bound();
   let pin = draft;
-  gate(`${brand()}<h1>${own ? `Здравствуйте, ${esc(String(u.name || u.login).split(" ")[0])}` : "Вход по ПИН-коду"}</h1>
+  gate(`${brand()}<h1>${own ? `Здравствуйте, ${esc(u.name ? greetName(u.name, true) : u.login)}` : "Вход по ПИН-коду"}</h1>
     <p>${own ? "Введите свой ПИН-код из 6 цифр." : "Выберите себя и введите свой ПИН из 6 цифр."}</p>
     ${own ? `<div class="who own"><span class="av">${esc(initials(u.name || u.login))}</span><span class="t"><b>${esc(u.name || u.login)}</b>
       <small>${esc(u.role_title || "Сотрудник")} · это ваш телефон</small></span></div>`
@@ -579,7 +586,7 @@ async function viewPair() {
     $("#ok").onclick = () => route();
     return;
   }
-  const first = String(info.name || "").split(" ")[0];
+  const first = greetName(info.name, true);
   let one = "";
   const draw = (again, err) => {
     let pin = "";
@@ -651,7 +658,7 @@ function viewHome() {
   if (can("receive")) quick.push(`<a class="btn soft" href="#/do/receive">Приход</a>`);
   if (can("request")) quick.push(`<a class="btn soft" href="#/do/request">Заявка</a>`);
   if (can("transfer")) quick.push(`<a class="btn soft" href="#/do/transfer">Выдать в кабинет</a>`);
-  page(u.name ? `Здравствуйте, ${u.name.split(" ")[0]}` : "Склад", `
+  page(u.name ? `Здравствуйте, ${greetName(u.name)}` : "Склад", `
     <button class="finder" id="hero"><i></i><em></em><b>Сканировать</b><small>Штрихкод материала или QR-этикетка оборудования — откроется его карточка</small></button>
     <div class="list">${rows.join("") || '<div class="empty"><b>Нет доступа к складу</b>У вашей должности нет прав склада и оборудования.</div>'}</div>
     ${quick.length ? `<div class="sec">Быстро</div><div class="acts">${quick.join("")}</div>` : ""}

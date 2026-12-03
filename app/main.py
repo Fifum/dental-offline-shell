@@ -404,6 +404,12 @@ class Api:
     def norms(self, service_id=None):
         return self._stock.norms(service_id)
 
+    def norm_services(self):
+        """3.24.5: the services of «Нормы списания» for the stock's roles (a nurse, a storekeeper): code and title only —
+        `services` (prices) needs «Счета», «Справочники» or «Документы»."""
+        return [{"id": r["id"], "code": r["code"] or "", "title": r["title"] or "", "category": r["category"] or ""}
+                for r in self._local.services("")]
+
     def save_norms(self, service_id, items):
         return self._stock.save_norms(service_id, items)
 

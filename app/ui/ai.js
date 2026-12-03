@@ -17,7 +17,7 @@ function aiStart() {
   fab.onclick = e => { e.stopPropagation(); aiToggle(); };
   $(".topbar").insertBefore(fab, $("#syncCard"));  // in the top bar: never covers the buttons of a window
   const pn = document.createElement("section");
-  pn.id = "aiPanel"; pn.className = "ai-panel"; pn.hidden = true;
+  pn.id = "aiAssist"; pn.className = "ai-panel"; pn.hidden = true;
   pn.setAttribute("aria-label", "Помощник");
   pn.innerHTML = `<header><b>${AI_ICON}Помощник</b><span class="muted" id="aiCtx"></span><button class="x" id="aiClose" title="Закрыть (Esc)">×</button></header>
     <div class="ai-log" id="aiLog"></div>
@@ -34,7 +34,7 @@ function aiStart() {
 function aiStop() { const f = $("#aiFab"); if (f) f.hidden = true; aiToggle(false); AI.msgs = []; }
 function aiCtx() { return S.view === "patient" && P ? {patient_id: P.id} : {}; }
 function aiToggle(on) {
-  const pn = $("#aiPanel"); if (!pn) return;
+  const pn = $("#aiAssist"); if (!pn) return;  // not #aiPanel: that is the block «Голос и ИИ» of «Настройки»
   AI.open = on === undefined ? pn.hidden : on;
   pn.hidden = !AI.open; $("#aiFab").classList.toggle("on", AI.open);
   if (!AI.open) return;
@@ -339,7 +339,7 @@ function aiLocalExtra(box, st, ai) {
   const ready = st.installed || st.external, cu = st.custom || {}, used = ai.provider === "local" && ai.model === cu.name && cu.ready;
   const ev = st.eval, busyEval = String(st.task || "").startsWith("eval:");
   const div = document.createElement("div"); div.className = "ai-local-extra";
-  div.innerHTML = `<div class="la-step"><div class="grow"><b>3. Модель клиники «Dental Desk»</b>
+  div.innerHTML = `<div class="la-step"><div class="grow"><b>3. Модель клиники «${esc(((S.status || {}).brand || {}).name || document.title || "Dental Desk")}»</b>
       <small class="muted">${cu.base ? `строится на скачанной модели ${esc(cu.base)}: инструкции программы, стоматологические термины и настройки, проверенные на задачах программы — за несколько секунд, без скачивания` : "сначала скачайте модель выше"}</small></div>
       ${used ? '<span class="pill st-ok">используется</span>' : cu.ready ? `<button class="btn ghost small" data-lause="${esc(cu.name)}">Использовать</button>`
         : `<button class="btn small" id="laCustom" ${cu.base && ready && !st.task ? "" : "disabled"}>Подготовить</button>`}</div>

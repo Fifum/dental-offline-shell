@@ -135,9 +135,11 @@
 
   /* ------------------------------------------------------------ the keys */
   const SECTION_KEYS = ["schedule", "patients", "cash", "marketing", "lab", "stock", "equipment", "inventory"];
+  const aiOn = () => { const f = $("#aiFab"); return !!f && !f.hidden && typeof aiToggle === "function"; };  // 3.24.5: «Помощник» (ai.js)
   function keysHelp() {
     const rows = [
       ["Ctrl K", "Поиск: пациент, раздел или действие («записать», «оплата»)"],
+      ...(aiOn() ? [["Ctrl J", "Помощник: спросите о записях, деньгах, пациентах"]] : []),
       ["F2", "Записать пациента на приём"],
       ["F4", "Новый пациент"],
       ["Alt 1 … 8", "Расписание, Пациенты, Касса, CRM, Лаборатория, Склад и материалы, Оборудование, Инвентаризация"],
@@ -184,6 +186,8 @@
     {t: "Горячие клавиши", k: "клавиши горячие помощь справка", kb: "F1", ic: SVG.key, run: keysHelp},
     {t: "Руководство пользователя", k: "руководство инструкция справка помощь как работать обучение гайд pdf", ic: SVG.go,
       ok: () => typeof openGuide === "function", run: () => openGuide()},
+    {t: "Помощник: спросить о записях, деньгах, пациентах", k: "помощник ассистент ии спросить вопрос кто у меня завтра", kb: "Ctrl J",
+      ic: typeof AI_ICON === "string" ? AI_ICON : SVG.go, ok: aiOn, run: () => aiToggle(true)},
   ].filter(c => !c.ok || c.ok()).map(c => ({...c, g: "Действия"}));
   const match = (c, words) => { const hay = norm(c.t + " " + (c.k || "")); return words.every(w => hay.includes(w)); };
 

@@ -457,6 +457,8 @@ async function refreshStatus() {
       + (dm.kicked ? " · вход в Dentist Plus приостановлен" : "")
       + (dm.handover && dm.handover.held && st.transfer_mode === "auto" ? ` · ${dm.handover.held} ждут «${dm.handover.name}»` : ""); }
   $("#syncBtn").disabled = !!st.running;
+  // 3.24.5: the pill cuts its text with «…» on a laptop — the whole text is in the tooltip
+  const sc = $("#syncCard"); if (sc) sc.title = [title.textContent, sub.textContent].filter(Boolean).join(" · ");
   const sb = $("#stockBadge"); if (sb) { const n = (st.stock_alerts ?? st.stock_low ?? 0) + (st.stock_wait || 0); sb.hidden = !n; sb.textContent = n || "";  // 3.10: + what waits for approval
     sb.title = [st.stock_low ? `Заканчиваются: ${st.stock_low}` : "", st.stock_exp ? `Истекает срок: ${st.stock_exp}` : ""].filter(Boolean).join(" · "); }
   const eb = $("#eqBadge"); if (eb) { const n = st.eq_due || 0; eb.hidden = !n; eb.textContent = n || ""; eb.title = n ? "Пора на ТО: " + n : ""; }  // 3.14

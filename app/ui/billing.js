@@ -232,7 +232,7 @@ async function loadCash() {
     <div id="ctHost"></div>
     ${day === iso(new Date()) ? `<div id="dxHost"></div>` : ""}
     <div class="cash-loyal">${can("payments") ? `<button class="btn ghost small" id="cashCert">Продать сертификат</button>` : ""}<button class="btn ghost small" id="cashCerts">Сертификаты</button><button class="btn ghost small" id="cashMs">Абонементы</button>${c.cert_sales && c.cert_sales.length ? `<span class="muted">За день: ${c.cert_sales.map(x => `${esc(x.code)} — ${money(x.amount)} (${esc(x.method)})`).join("; ")}</span>` : ""}</div>
-    <div id="fiscalPanel"></div>
+    <div id="cashFiscal"></div>
     <div class="pbody" style="margin-top:12px"><div class="pb-head"><b>Оплаты</b></div>
       ${c.payments.length ? `<table class="tbl"><thead><tr><th>Время</th><th>Пациент</th><th>Способ</th><th>Сумма</th><th>В DP</th></tr></thead><tbody>${
         c.payments.map(p => `<tr data-p="${esc(p.patient_id)}"><td>${hm(p.created_at)}</td><td>${esc(p.patient_name || "")}</td><td>${esc(typeof payLabel === "function" ? payLabel(p) : p.method)}</td><td><b class="${p.amount < 0 ? "bad-t" : ""}">${money(p.amount)}</b></td>

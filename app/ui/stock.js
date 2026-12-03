@@ -29,6 +29,10 @@ let STK = {units: [], move_kinds: {}, eq_status: {}};
 const MAT_CATS = ["Пломбировочные материалы", "Анестезия", "Эндодонтия", "Ортопедия и слепочные материалы", "Хирургия и имплантация",
   "Гигиена и профилактика", "Дезинфекция и стерилизация", "Расходные одноразовые", "Хозяйственные товары", "Канцелярия"];
 const qtyFmt = (n, u) => `${(Math.round((+n || 0) * 1000) / 1000).toLocaleString("ru-RU")}${u ? "\u00a0" + esc(u) : ""}`;  // HTML: the unit is escaped, held to its number (3.24.4)
+/** 3.24.5: a typed name on a printed sheet keeps a number with its unit («Карпула 1,7 мл», «Автоклав 23 л»): the space between
+ *  them becomes a no-break one, so a narrow column never leaves «мл» alone on the next line. Takes escaped HTML. */
+const GLUE_UNIT = /(\d)[ \t]+(?=(?:мл|л|мкг|мг|г|кг|мкм|мм|см|м|шт|ед|уп|Вт|кВт|В|Гц|бар|атм|°C|°С|°|%)(?![а-яёА-ЯЁa-zA-Z]))/g;
+const glueUnits = s => String(s ?? "").replace(GLUE_UNIT, "$1 ");
 const DOC_KIND = {receipt: "Приходная накладная", writeoff: "Акт списания материалов", inventory: "Инвентаризация",
   transfer: "Перемещение материалов", visit: "Списание по приёму"};  // 3.5: places and visits of Dentist Plus
 const hasPlaces = () => (STK.locations || []).length > 1;
@@ -631,7 +635,9 @@ async function stockMoves() {
 
 /* ------------------------------------------------------- norms */
 async function stockNorms() {
-  const [svc, norms] = await Promise.all([api.services(""), api.norms()]);
+  let svc, norms;  // 3.24.5: norm_services — the stock's roles have no right to `services` (the price list)
+  try { [svc, norms] = await Promise.all([api.norm_services(), api.norms()]); }
+  catch (e) { $("#stockBody").innerHTML = `<div class="empty"><b>Не удалось открыть нормы</b><span>${esc(errText(e))}</span></div>`; return; }
   const by = {}; norms.forEach(n => (by[n.service_id] ||= []).push(n));
   const q = (S.normQ || "").toLowerCase();
   const list = svc.filter(s => !q || `${s.code} ${s.title}`.toLowerCase().includes(q));
@@ -839,14 +845,14 @@ async function printBalance(byDocs) {
   /* byDocs (2.14.1, «Бухгалтерия»): only the documented moves — the balance for the accountant */
   const rows = (S.stockRows || []).map(m => byDocs ? {...m, balance: m.balance_doc, value: m.value_doc} : m);
   $("#printArea").innerHTML = `${await clinicHead()}<h2>Остатки материалов на ${fmtDT(nowLocal())}</h2>
-    <table><tr><th>Код</th><th>Материал</th><th>Остаток</th><th>Минимум</th><th>Цена</th><th>Сумма</th></tr>${rows.map(m => `<tr><td>${esc(m.code)}</td><td>${esc(m.name)}</td><td>${qtyFmt(m.balance, m.unit)}</td><td>${m.min_qty ? qtyFmt(m.min_qty) : ""}</td><td>${money(m.price)}</td><td>${money(m.value)}</td></tr>`).join("")}
+    <table><tr><th>Код</th><th>Материал</th><th>Остаток</th><th>Минимум</th><th>Цена</th><th>Сумма</th></tr>${rows.map(m => `<tr><td>${esc(m.code)}</td><td>${glueUnits(esc(m.name))}</td><td>${qtyFmt(m.balance, m.unit)}</td><td>${m.min_qty ? qtyFmt(m.min_qty) : ""}</td><td>${money(m.price)}</td><td>${money(m.value)}</td></tr>`).join("")}
     <tr><td colspan="5" style="text-align:right"><b>Итого</b></td><td><b>${money(rows.reduce((a, m) => a + (m.balance > 0 ? m.value : 0), 0))}</b></td></tr></table>`;
   window.print();
 }
 async function printInventorySheet(mats, place) {
   const where = place != null && hasPlaces() ? (STK.locations.find(l => l.id === place) || {}).name || "" : "";
   $("#printArea").innerHTML = `${await clinicHead()}<h2>Инвентаризационная опись материалов от ${fmtDate(iso(new Date()))}</h2>${where ? `<p>Место хранения: ${esc(where)}</p>` : ""}
-    <table><tr><th>№</th><th>Материал</th><th>Ед.</th><th>По учёту</th><th style="width:110px">Фактически</th><th style="width:110px">Разница</th></tr>${mats.map((m, i) => `<tr><td>${i + 1}</td><td>${esc(m.name)}</td><td>${esc(m.unit)}</td><td>${qtyFmt(m.balance)}</td><td></td><td></td></tr>`).join("")}</table>
+    <table><tr><th>№</th><th>Материал</th><th>Ед.</th><th>По учёту</th><th style="width:110px">Фактически</th><th style="width:110px">Разница</th></tr>${mats.map((m, i) => `<tr><td>${i + 1}</td><td>${glueUnits(esc(m.name))}</td><td>${esc(m.unit)}</td><td>${qtyFmt(m.balance)}</td><td></td><td></td></tr>`).join("")}</table>
     ${signLines([{role: "Председатель комиссии"}, {role: "Член комиссии"}, {role: "Материально ответственное лицо"}])}`;
   window.print();
 }
@@ -854,7 +860,7 @@ async function printInventorySheet(mats, place) {
 async function printEquipmentSheet(list, where) {
   $("#printArea").innerHTML = `${await clinicHead()}<h2>Инвентаризационная опись основных средств от ${fmtDate(iso(new Date()))}</h2>${where ? `<p>Место: ${esc(where)}</p>` : ""}
     <table><tr><th>№</th><th>Инв. №</th><th>Наименование</th><th>Модель / серийный №</th><th>Место по учёту</th><th style="width:80px">Найдено</th><th style="width:160px">Примечание</th></tr>${
-      list.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.inv_number)}</td><td>${esc(e.name)}</td><td>${esc([e.model, e.serial].filter(Boolean).join(" / "))}</td><td>${esc(e.location || "")}</td><td></td><td></td></tr>`).join("")}</table>
+      list.map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.inv_number)}</td><td>${glueUnits(esc(e.name))}</td><td>${glueUnits(esc([e.model, e.serial].filter(Boolean).join(" / ")))}</td><td>${esc(e.location || "")}</td><td></td><td></td></tr>`).join("")}</table>
     ${signLines([{role: "Председатель комиссии"}, {role: "Член комиссии"}, {role: "Член комиссии"}, {role: "Материально ответственное лицо"}])}`;
   window.print();
 }

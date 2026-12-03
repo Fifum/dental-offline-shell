@@ -308,6 +308,7 @@ METHOD_PERMS = {
     "material": ("stock_view", "stock_edit", "stock_ops"), "stock_moves": ("stock_view", "stock_edit"),
     "stock_docs": ("stock_view", "stock_edit"), "stock_doc": ("stock_view", "stock_edit", "stock_ops"),
     "suppliers": ("stock_view", "stock_edit", "stock_ops"), "norms": ("stock_view", "stock_edit", "refs"),
+    "norm_services": ("stock_view", "stock_edit", "refs"),  # 3.24.5: «Нормы списания» without the right to the price list
     "save_material": "stock_edit", "delete_material": "stock_edit", "save_supplier": "stock_edit",
     "delete_supplier": "stock_edit", "stock_receive": ("stock_edit", "stock_ops"), "stock_write_off": "stock_edit",
     "stock_inventory": "stock_edit", "save_norms": "stock_edit",
@@ -596,6 +597,9 @@ SESSION_IDLE = timedelta(hours=12)
 PBKDF2_ROUNDS = 240_000
 MAX_FAILS, LOCK_SECONDS = 5, 60
 PIN_MAX_FAILS = 5
+# 3.24.5: wrong PINs are counted per employee; a computer (one address for every employee at it) is stopped only after
+# this many wrong PINs a minute — against guessing across many employees, never because one of them forgot the PIN
+PIN_IP_MAX_FAILS = 20
 PHONE_PIN_LEN = 6  # 3.13: the PIN of the stock app on a phone
 
 
@@ -707,13 +711,13 @@ class Auth:
             c.execute("INSERT INTO audit(at, user_id, user_name, action, detail, ip) VALUES(?,?,?,?,?,?)",
                       (_now(), uid, name, action, str(detail)[:500], ip))
 
-    def _throttle(self, key):
+    def _throttle(self, key, limit=MAX_FAILS):
         """Count the attempt now, under the lock: parallel requests cannot all see «no fails yet».
         Returns its mark; `_passed` gives it back when the attempt turns out right."""
         with self._flock:
             now = time.time()
             t = [x for x in self._fails.get(key, []) if now - x < LOCK_SECONDS]
-            if len(t) >= MAX_FAILS:
+            if len(t) >= limit:
                 self._fails[key] = t
                 raise AuthError(f"Слишком много неудачных попыток. Подождите {LOCK_SECONDS} секунд.", 429)
             t.append(now)
@@ -828,20 +832,34 @@ class Auth:
                 for u in self.db.q("SELECT * FROM users WHERE status='active' AND pin_hash IS NOT NULL ORDER BY name")]
 
     def pin_login(self, uid, pin, ip, agent):
-        key = f"pin|{ip}"
-        mark = self._throttle(key)
+        # 3.24.5: one employee's wrong PINs never stop the others at the same computer (all of them come from one address):
+        # the employee is counted on their own key, the address only against guessing across many employees
+        ip_key = f"pin|{ip}"
+        ip_mark = self._throttle(ip_key, PIN_IP_MAX_FAILS)
         try:
             u = self.db.one("SELECT * FROM users WHERE id=?", (int(uid),))
         except (TypeError, ValueError):
             u = None
         if not u or u["status"] != "active" or not u.get("pin_hash"):
             raise AuthError("Для этого сотрудника вход по ПИН-коду не включён — войдите по паролю")
+        locked = f"ПИН-код заблокирован после {PIN_MAX_FAILS} ошибок. Войдите по логину и паролю — ПИН снова заработает."
+        if (u.get("pin_fails") or 0) >= PIN_MAX_FAILS:  # said as it is, never «Подождите 60 секунд»: waiting does not unlock it
+            self._passed(ip_key, ip_mark)
+            raise AuthError(locked, 403)
+        key = f"pin|{u['id']}|{ip}"
+        try:
+            mark = self._throttle(key)
+        except AuthError:
+            self._passed(ip_key, ip_mark)
+            raise
         # take the attempt before the slow check: parallel requests cannot all see «0 fails»
         with self.db.tx() as c:
             took = c.execute("UPDATE users SET pin_fails=COALESCE(pin_fails,0)+1 WHERE id=? AND COALESCE(pin_fails,0)<?",
                              (u["id"], PIN_MAX_FAILS)).rowcount == 1
-        if not took:
-            raise AuthError(f"ПИН-код заблокирован после {PIN_MAX_FAILS} ошибок. Войдите по логину и паролю — ПИН снова заработает.", 403)
+        if not took:  # locked already: no PIN was checked, so neither the address nor the employee spends an attempt
+            self._passed(key, mark)
+            self._passed(ip_key, ip_mark)
+            raise AuthError(locked, 403)
         if not check_password(str(pin or ""), u["pin_hash"]):
             self._fail(key)
             left = PIN_MAX_FAILS - ((self.db.one("SELECT pin_fails FROM users WHERE id=?", (u["id"],)) or {}).get("pin_fails") or 0)
@@ -849,6 +867,7 @@ class Auth:
             raise AuthError("Неверный ПИН-код" + (f". Осталось попыток: {left}" if left > 0 else
                                                   ". ПИН заблокирован — войдите по логину и паролю"))
         self._passed(key, mark)
+        self._passed(ip_key, ip_mark)
         with self.db.tx() as c:
             c.execute("UPDATE users SET pin_fails=0 WHERE id=?", (u["id"],))
         self.log(u, "Вход по ПИН-коду", ip=ip)

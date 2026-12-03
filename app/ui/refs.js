@@ -111,8 +111,8 @@ async function loadRefs() {
         <div class="grid3"><label class="fl">Код<input class="input" id="sC" value="${esc(s.code || "")}"></label>
         <label class="fl">Цена, ₽<input class="input" id="sP" type="number" value="${esc(s.price || 0)}"></label>
         <label class="fl">Раздел<input class="input" id="sG" value="${esc(s.category || "")}"></label></div></div>
-        <div class="m-f"><span class="muted"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="sSave">Сохранить</button></div>`);
-      $("#sSave", box).onclick = async () => { if (!$("#sT", box).value.trim()) return toast("Укажите название", true);
+        <div class="m-f"><span class="muted"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="svcSave">Сохранить</button></div>`);
+      $("#svcSave", box).onclick = async () => { if (!$("#sT", box).value.trim()) return toast("Укажите название", true);
         await api.save_service({id: s.id, title: $("#sT", box).value.trim(), code: $("#sC", box).value.trim(), price: +$("#sP", box).value, category: $("#sG", box).value.trim(), source: s.source || "local"});
         closeModal(); loadRefs(); };
     };

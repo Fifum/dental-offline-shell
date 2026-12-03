@@ -323,7 +323,11 @@ async def screen_list(t, ids):
     """What this person may open: the views of the menu, the tabs of the three sections of the stock, the cards."""
     p = t.page
     views = await p.evaluate("(vs) => vs.filter(v => canView(v))", VIEWS)
-    out = [(v, f"async () => {{ closeModal(); show('{v}'); }}", None) for v in views]
+    out = [(v, f"async () => {{ closeModal(); show('{v}'); }}", None) for v in views if v != "settings"]
+    if "settings" in views:  # 3.24.5: every section of «Настройки» (the block «Голос и ИИ» came out empty and nobody saw it)
+        secs = await p.evaluate("() => SET_SECS.map(s => s[0])")
+        out += [(f"settings/{s}", f"async () => {{ closeModal(); if (S.view !== 'settings') show('settings'); settingsGo('{s}', {{flash: false}}); }}", None)
+                for s in secs]
     tabs = await p.evaluate("""() => Object.entries(STOCK_AREAS).filter(([a]) => canView(a)).flatMap(([a, x]) => [...x.tabs, ...(x.more || [])]
       .filter(t => t[0] !== 'inv').map(t => [a, t[0], t[1].replace(/<[^>]+>/g, '')]))""")
     for area, key, title in tabs:
@@ -341,6 +345,11 @@ async def screen_list(t, ids):
         out.append(("update-dialog", "async (notes) => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); "
                     "ask('Обновить программу до версии 9.9.9?', {ok: 'Обновить', notes, text: 'Программа скачает обновление (около 120 МБ), "
                     "проверит подпись разработчика, закроется, сохранит резервную копию и откроется уже новой версией. Это займёт несколько минут.'}); }", ".ask-wrap"))
+    # 3.24.5: «Помощник» open over the schedule (last: it stays open), then «Голос и ИИ» behind it must still be whole
+    if await p.evaluate("() => !!document.querySelector('#aiFab:not([hidden])')"):
+        out.append(("assistant", "async () => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); show('schedule'); aiToggle(true); }", None))
+        if "settings" in views:
+            out.append(("assistant/settings-ai", "async () => { closeModal(); show('settings'); settingsGo('ai', {flash: false}); }", None))
     if ARGS.only:
         out = [x for x in out if ARGS.only in x[0]]
     return out

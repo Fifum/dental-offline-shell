@@ -55,6 +55,11 @@
 .pin-pad .pp-ok{font-size:14px;background:var(--accent);color:#fff;border-color:var(--accent)}
 .pin-pad .pp-ok:hover{background:var(--accent);filter:brightness(1.08)}
 .auth-switch #toTiles{margin-right:auto}
+/* 3.24.5: a locked PIN — the pad is grey, «Войти по паролю» is the one way on */
+.pin-pad.locked button,.pin-pad.locked button:hover{opacity:.4;cursor:not-allowed;background:var(--panel);border-color:var(--line);color:var(--ink);filter:none}
+.auth-switch:has(#toLoginBig){display:flex;flex-direction:column;align-items:center;gap:10px}
+.auth-switch #toLoginBig{background:var(--primary);border:1px solid var(--primary);color:var(--on-primary);border-radius:var(--radius-sm);padding:10px 22px;font-size:14px}
+.auth-switch #toLoginBig:hover{filter:brightness(1.08)}
 .pin-entry{width:100%;justify-content:center;margin-top:10px}
 @media (prefers-reduced-motion: reduce){.pin-dots.shake{animation:none}}
 

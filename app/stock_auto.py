@@ -30,6 +30,8 @@ import re
 import time
 from datetime import date, datetime, timedelta
 
+import config
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS stock_settings(k TEXT PRIMARY KEY, v TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS stock_visit_use(
@@ -49,7 +51,7 @@ DEFAULTS = {
     "doctor_pct": "",         # the doctor's percent in the cost («» — the average of the doctors' pay schemes)
     "pnl_materials": "stock",  # «stock» — the P&L takes what was written off (3.14: the default); «expenses» — the purchases
 }
-MODES = {"off": "Не связан с Dentist Plus — склад только в Dental Desk", "draft": "Черновик — списывать после подтверждения",
+MODES = {"off": f"Не связан с Dentist Plus — склад только в {config.BRAND['name']}", "draft": "Черновик — списывать после подтверждения",
          "auto": "Сразу — списывать автоматически"}
 OFF_TEXT = "Склад отделён от Dentist Plus: материалы по приёмам Dentist Plus не списываются"
 PNL_MODES = {"expenses": "по закупкам (расходы «Материалы и закупки»)", "stock": "по списанию со склада"}

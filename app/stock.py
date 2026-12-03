@@ -3641,7 +3641,8 @@ class Stock:
     def eq_refs_import(self, data, user=""):
         data = data if isinstance(data, dict) else {}
         if data.get("format") != "dental-desk-equipment-refs":
-            raise ValueError("Это не файл справочников оборудования Dental Desk")
+            import config
+            raise ValueError(f"Это не файл справочников оборудования {config.BRAND['name']}")
         refs = {k: self._check_ref(k, data[k]) for k in self.EQ_REF_TITLES if k in data}
         if "categories" in data or "life" in data:
             self.eq_refs_save({k: data[k] for k in ("categories", "life") if k in data}, user)
