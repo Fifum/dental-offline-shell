@@ -91,6 +91,29 @@ def _plural(n, one, few, many):
 
 
 # ------------------------------------------------------------------ dates --
+NEAR_DAYS = 62
+
+
+def _day_of_year(today, mo, d):
+    """A day named without a year («03.01», «3 января»): this year's, unless that is more than two months away and
+    the same day of the next or the previous year is not — on 30 December «на 03.01» is next January (it was the
+    January that had passed), on 2 January «30.12» is last December. None for a day that does not exist."""
+    try:
+        this = date(today.year, mo, d)
+    except ValueError:
+        this = None
+    if this and abs((this - today).days) <= NEAR_DAYS:
+        return this
+    for y in (today.year + 1, today.year - 1):
+        try:
+            other = date(y, mo, d)
+        except ValueError:
+            continue
+        if abs((other - today).days) <= NEAR_DAYS:
+            return other
+    return this
+
+
 def parse_day(text, today=None):
     """«сегодня», «завтра», «в четверг», «15 ноября», «15.11» → date or None."""
     t, today = _low(text), today or date.today()
@@ -105,17 +128,15 @@ def parse_day(text, today=None):
     m = re.search(r"\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b", t)
     if m:
         d, mo, y = int(m.group(1)), int(m.group(2)), m.group(3)
-        y = int(y) + (2000 if y and len(y) == 2 else 0) if y else today.year
+        if not y:
+            return _day_of_year(today, mo, d)
         try:
-            return date(y, mo, d)
+            return date(int(y) + (2000 if len(y) == 2 else 0), mo, d)
         except ValueError:
             return None
     m = re.search(r"\b(\d{1,2})\s+" + MONTHS_ANY + r"\b", t)
     if m:
-        try:
-            return date(today.year, _month(m.group(2)), int(m.group(1)))
-        except ValueError:
-            return None
+        return _day_of_year(today, _month(m.group(2)), int(m.group(1)))
     nxt = "следующ" in t
     for i, w in enumerate(WD_RE):
         if re.search(r"\b" + w + r"\b", t):

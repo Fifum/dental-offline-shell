@@ -194,7 +194,9 @@ class Director:
         prev = self.rep.revenue(p0, p_to)
         wd_all, wd_done = self._workdays(m0, m1, week), self._workdays(m0, t, week)
         pace = len(wd_done) / len(wd_all) if wd_all else 1
-        forecast = round(mtd["paid"] / pace, 2) if pace and wd_done else 0.0
+        # before the month's first working day there is no pace yet: the forecast is what is paid, as in kpi() — not 0 ₽
+        # (on 1 January, a Friday off, the screen said «Прогноз на месяц 0 ₽» in red with 3 000 ₽ already paid)
+        forecast = round(mtd["paid"] / pace, 2) if pace and wd_done else mtd["paid"]
 
         vis = self._visits(m0, t + timedelta(days=8))
         vt = [v for v in vis if v["start"][:10] == t.isoformat()]
@@ -247,7 +249,7 @@ class Director:
             plan = (targets.get(did) or {}).get("metrics", {}).get("revenue", {}).get("plan")
             paid = r.get("paid", 0)
             docs.append({"doctor_id": did, "name": names[did], "paid": paid, "billed": r.get("billed", 0),
-                         "plan": plan, "plan_pct": _pct(paid, plan), "forecast": round(paid / pace, 2) if pace and wd_done else 0,
+                         "plan": plan, "plan_pct": _pct(paid, plan), "forecast": round(paid / pace, 2) if pace and wd_done else paid,
                          "visits": x["visits"], "load": _pct(x["booked"], avail), "by_shifts": did in shifts,
                          "avg_check": round(r["billed"] / r["invoices"], 2) if r.get("invoices") else 0})
         docs.sort(key=lambda d: -d["paid"])

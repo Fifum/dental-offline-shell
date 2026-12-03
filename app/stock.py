@@ -2904,10 +2904,11 @@ class Stock:
     # ------------------------------------------------------ 3.15: «Аналитика» --
     _VISIT_OFF = re.compile(r"отмен|cancel|удал|не\s*приш|неявк|no.?show", re.I)
 
-    def _visit_hours(self, y):
+    def _visit_hours(self, y, now=None):
         """3.16 «наработка»: the hours of the appointments of year `y` that have begun (not cancelled, not «не пришёл») — by chair of
-        Dentist Plus and for the whole clinic (the union of all appointments: when at least one went on), by day."""
-        now = datetime.now().strftime("%Y-%m-%d %H:%M")
+        Dentist Plus and for the whole clinic (the union of all appointments: when at least one went on), by day.
+        `now` (tests): the moment to count «have begun» at, datetime.now() by default."""
+        now = (now or datetime.now()).strftime("%Y-%m-%d %H:%M")
         chairs, clinic = {}, {}
         rows = []
         if self._has("visits_archive"):
@@ -2949,16 +2950,16 @@ class Stock:
                 chairs.setdefault(ch, {})[d] = h
         return chairs, clinic
 
-    def eq_efficiency(self, y, money=True):
+    def eq_efficiency(self, y, money=True, now=None):
         """3.16 «Эффективность использования» (rules in the plan of 3.16): the runtime from the appointments in the chair of the
         piece's cabinet (the clinic's hours for the common equipment), the downtime — the days of the requests in work, the load
         against the norm of «часы кресла в месяц», the costs of service and repair and the cost of an hour (money only with
         «Бухгалтерия»)."""
-        t = date.today()
+        t = (now or datetime.now()).date()
         y0, y1 = date(y, 1, 1), min(date(y, 12, 31), t)
         if y1 < y0:
             return {"rows": [], "chairs": [], "norm_day": 0}
-        chairs, clinic = self._visit_hours(y)
+        chairs, clinic = self._visit_hours(y, now)
         per_day = self.chair_hours() * 12 / 365
         # the appointments the program keeps may start later than the year (the window of Dentist Plus): the norm and the
         # downtime are counted from the first day with appointments, so the load is not understated
@@ -3016,12 +3017,13 @@ class Stock:
         return {"rows": out, "chairs": sorted(chairs), "norm_day": round(per_day, 2), "linked": sum(1 for v in places.values() if v),
                 "data_from": first or ""}
 
-    def eq_analytics(self, year=None, money=True):
+    def eq_analytics(self, year=None, money=True, now=None):
         """What the equipment costs to keep: service, repair and diagnostics by month and by category, the most expensive pieces to
         maintain, the age of the fleet, the depreciation of the year and per chair hour (money only with «Бухгалтерия»).
         3.16 (mockup 12): the tiles against the year before, the cost, the book value and the depreciation by month, the share of the
-        categories, the condition, the nearest events by kind, the conclusions by rules, the efficiency of use, what to renew."""
-        t = date.today()
+        categories, the condition, the nearest events by kind, the conclusions by rules, the efficiency of use, what to renew.
+        `now` (tests): the moment the analytics is made at, datetime.now() by default."""
+        t = (now or datetime.now()).date()
         y = int(year or t.year)
         eqs = {e["id"]: e for e in self.db.q("SELECT * FROM equipment")}
         ev = self.db.q("""SELECT equipment_id, kind, date, cost FROM equipment_events WHERE kind IN ('service','repair','diag')
@@ -3124,7 +3126,7 @@ class Stock:
                               "why": why, "faulty": e["status"] == "repair" or e.get("condition") == "faulty",
                               **({"residual": a["residual"], "price": e["price"] or 0} if money else {})})
         out["renew"] = sorted(renew, key=lambda r: (not r["faulty"], r["name"]))
-        eff = self.eq_efficiency(y, money)
+        eff = self.eq_efficiency(y, money, now)
         out["efficiency"] = eff["rows"]
         out["eff_info"] = {"chairs": eff["chairs"], "norm_day": eff["norm_day"], "linked": eff.get("linked", 0), "data_from": eff.get("data_from", "")}
         # the conclusions — by rules (the plan of 3.16), never written by hand

@@ -243,9 +243,10 @@ refuses("removed type is not sold", lambda: a.membership_sell({"type_id": mt["id
 
 # ===================================================================== cash shifts
 check("no shift yet", a.cash_shift()["shift"] is None)
-# everything above happened «earlier today» — not in the shift opened now (the test runs within one second)
-d.conn.execute("UPDATE payments SET created_at=datetime(created_at, '-1 hour')")
-d.conn.execute("UPDATE certificates SET sold_at=datetime(sold_at, '-1 hour')"); d.conn.commit()
+# everything above happened «earlier today» — not in the shift opened now (the test runs within one second); an hour
+# earlier, but not before midnight: between 00:00 and 01:00 an hour back was yesterday (on 1 January, the year before)
+d.conn.execute("UPDATE payments SET created_at=max(datetime(created_at, '-1 hour'), date(created_at) || ' 00:00:00')")
+d.conn.execute("UPDATE certificates SET sold_at=max(datetime(sold_at, '-1 hour'), date(sold_at) || ' 00:00:00')"); d.conn.commit()
 refuses("move without a shift", lambda: a.cash_move({"kind": "in", "amount": 100, "reason": "Размен"}), "откройте")
 sh = a.cash_shift_open({"open_cash": 1000})
 refuses("second shift", lambda: a.cash_shift_open({"open_cash": 0}), "уже открыта")

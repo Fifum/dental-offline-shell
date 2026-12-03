@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
@@ -224,19 +224,22 @@ a.equipment_place_chair(lid, "Кресло 9")
 eff_id = a.save_equipment({"name": "Микроскоп Leica", "category": "Диагностическое оборудование", "location_id": lid, "price": 600000,
                            "useful_months": 60, "in_service": f"{y - 1}-06-01"})
 d.conn.execute("DELETE FROM visits_archive")
-base = date.today() - timedelta(days=3)
+# the efficiency needs three past days of this year (appointments three days back, a repair since yesterday): on 1–3
+# January those days were last year's and «Кресло 9» had no hours of `y` — then the analytics is asked as of 4 January
+NOW = max(datetime.now(), datetime(y, 1, 4, 12, 0))
+base = NOW.date() - timedelta(days=3)
 for i, (ch, st, en, status) in enumerate([("Кресло 9", "09:00", "10:30", "Завершён"), ("Кресло 9", "10:00", "11:00", "Завершён"),  # overlap → 2 h
                                           ("Кресло 9", "12:00", "13:00", "Отменён"), ("Кресло 1", "14:00", "16:00", "Завершён")]):
     d.conn.execute("""INSERT INTO visits_archive(id, start, "end", chair, status) VALUES(?,?,?,?,?)""",
                    (f"va{i}", f"{base} {st}", f"{base} {en}", ch, status))
 d.conn.commit()
-chairs, clinic = S._visit_hours(y)
+chairs, clinic = S._visit_hours(y, NOW)
 check("the hours of a chair: overlaps once, cancelled not", abs(chairs["Кресло 9"][base.isoformat()] - 2.0) < 1e-9, chairs)
 check("the clinic's hours: the union of every chair", abs(clinic[base.isoformat()] - 4.0) < 1e-9, clinic)
 rid_ = a.equipment_request_save({"equipment_id": eff_id, "kind": "repair", "description": "Не включается"})
 a.equipment_request_status(rid_, "work")
-d.conn.execute("UPDATE equipment_requests SET started_at=? WHERE id=?", (f"{date.today() - timedelta(days=1)} 09:00:00", rid_)); d.conn.commit()
-an = a.equipment_analytics(y)
+d.conn.execute("UPDATE equipment_requests SET started_at=? WHERE id=?", (f"{NOW.date() - timedelta(days=1)} 09:00:00", rid_)); d.conn.commit()
+an = S.eq_analytics(y, money=a._eq_money(), now=NOW)  # what a.equipment_analytics(y) asks, at NOW
 row = next(x for x in an["efficiency"] if x["id"] == eff_id)
 per_day = S.chair_hours() * 12 / 365
 check("runtime from the chair of the cabinet", row["chair"] == "Кресло 9" and row["hours"] == 2.0, row)
@@ -248,7 +251,7 @@ check("the common equipment takes the clinic's hours", common["hours"] == 4.0 an
 check("money: the cost of an hour", "hour_cost" in row and row["amort"] > 0 and row["hour_cost"] == round((row["cost"] + row["amort"]) / row["hours"], 2))
 check("tiles against the year before", an["count"] >= 1 and "count_prev" in an and {"cost", "residual", "accumulated", "wear", "growth"} <= set(an["money"]))
 check("residual = cost − accumulated", abs(an["money"]["residual"] - (an["money"]["cost"] - an["money"]["accumulated"])) < 0.02)
-check("dynamics by month up to now", len(an["dynamics"]) == date.today().month and all(abs(m["residual"] - (m["cost"] - m["accumulated"])) < 0.02 for m in an["dynamics"]))
+check("dynamics by month up to now", len(an["dynamics"]) == NOW.month and all(abs(m["residual"] - (m["cost"] - m["accumulated"])) < 0.02 for m in an["dynamics"]))
 check("the share of the categories and the condition", an["cat_share"] and set(an["condition"]) == {"ok", "service", "faulty"})
 check("the conclusions are rules", an["conclusions"] and any("износа" in c["text"] for c in an["conclusions"])
       and any("требу" in c["text"] and "ремонт" in c["text"] for c in an["conclusions"]))

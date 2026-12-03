@@ -67,6 +67,11 @@ def pay_row(pid, amount, method, at, invoice_id=None, kind=None, link=None):
     return pay_id
 
 
+def ts_today(minutes):
+    """ts(minutes), but not before midnight: a moment «earlier today» stays today right after 00:00."""
+    return max(ts(minutes), date.today().isoformat() + " 00:00:00")
+
+
 def shift_row(sid, opened, closed=None, open_cash=0.0):
     with d.tx() as c:
         c.execute("INSERT INTO cash_shifts(id, opened_at, opened_by, open_cash, closed_at, status) VALUES(?,?,?,?,?,?)",
@@ -81,7 +86,9 @@ def no_shifts():
 
 # ======================================================================= М2
 p2 = patient("Вычетов")
-year = str(date.today().year)
+# last year's certificate: 15–16 January of this year are still ahead in the first half of January, and the shifts of М4
+# and М5 below counted those «future» payments (expected cash 4 700 instead of 100 on 1 January)
+year = str(date.today().year - 1)
 i2 = invoice(p2, 10000)
 for m, x in (("Наличные", 3000), ("Карта", 2000), ("Бонусы", 500), ("Сертификат", 1000), ("Безнал (организация)", 1500), ("Страховая", 700)):
     pay_row(p2, x, m, f"{year}-01-15 10:00:00", i2)
@@ -206,10 +213,10 @@ j = d.one("SELECT * FROM audit WHERE action LIKE 'Удалена оплата%' 
 check("М8: the reason is in the journal", j and "Ошибочно провели дважды" in j["detail"] and old in j["detail"], j)
 # today, but the cash shift is already closed
 no_shifts()
-shift_row("SH-M8", ts(-60))
+shift_row("SH-M8", ts_today(-60))
 late = a.add_payment({"invoice_id": i8, "amount": 50, "method": "Наличные"})["id"]
 with d.tx() as c:
-    c.execute("UPDATE payments SET created_at=? WHERE id=?", (ts(-30), late))
+    c.execute("UPDATE payments SET created_at=? WHERE id=?", (ts_today(-30), late))
 F.shift_close({"id": "SH-M8", "counted_cash": 50})
 auth.set_current_user({"id": 77, "role": "admin", "login": "adm", "name": "Админ"})
 refuses("М8: nor a payment of a closed shift", lambda: a.delete_payment(late), "закрытой кассовой смены")
