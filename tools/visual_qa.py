@@ -1,0 +1,662 @@
+"""Visual QA of Dental Desk before a release: python tools/visual_qa.py [--out DIR] [--only TEXT] [--fast]
+
+Opens every main screen of the program in Microsoft Edge (the engine of WebView2) as three people — the director, a nurse
+who signs in with a PIN on the tiles «Кто работает?», an administrator who signs in with a login and a password — at
+1366×768 and 1920×1080, in the light and the dark theme; the sign-in screens, the update dialog with a long «Что нового»,
+the menus («⋮», «Ещё», drop-downs), the printed sticker and labels, and the phone app (/s/) at 390×844. On every screen
+tools/visual_qa_checks.js looks for what reached releases before and was seen only by the clinic: text cut by a box that
+hides its overflow, text out of its own box, words and names broken in the middle, outlines and focus rings cut by a
+scrolling box, dialogs and menus past the window's edge, a page that scrolls sideways, a menu that opens invisible.
+
+The program runs from a copy of app/ and phone/ without brand.json (the neutral «Dental Desk», never a clinic's name)
+against a throw-away data folder in demo mode, with a few long names added on purpose (the clinic's real ones are long).
+The report (report.html, issues.json, a screenshot of every screen and a cut-out of every issue) goes to --out, by
+default %TEMP%\\dd-visual-qa — never into the repository. Exit code 1 when an issue of severity «bug» is found (not in
+tools/visual_qa_allow.txt), 0 when the report is clean. Needs playwright and pillow in the venv and Microsoft Edge.
+"""
+import argparse
+import asyncio
+import hashlib
+import html
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKS = (ROOT / "tools" / "visual_qa_checks.js").read_text(encoding="utf-8")
+ALLOW = ROOT / "tools" / "visual_qa_allow.txt"
+DESK = [(1366, 768), (1920, 1080)]
+PHONE = (390, 844)
+THEMES = ("light", "dark")
+
+ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+ap.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "dd-visual-qa"))
+ap.add_argument("--only", default="", help="only the screens whose name contains this text")
+ap.add_argument("--fast", action="store_true", help="1366×768 only (the narrow laptop), for a quick look")
+ap.add_argument("--keep", action="store_true", help="keep the throw-away copy of the program and its data")
+ap.add_argument("--eval", default="", help="debugging: a JS function run on each screen of the computer, its result printed")
+ARGS = ap.parse_args()
+OUT = Path(ARGS.out)
+if ARGS.fast:
+    DESK = DESK[:1]
+
+TMP = Path(tempfile.mkdtemp(prefix="dd-vqa-"))
+DATA = TMP / "data"
+PASS = {"director": "Vqa-" + secrets.token_hex(8), "nurse": "Vqa-" + secrets.token_hex(8), "admin": "Vqa-" + secrets.token_hex(8)}
+PIN = {"director": "".join(secrets.choice("23456789") for _ in range(6)), "nurse": "".join(secrets.choice("23456789") for _ in range(4))}
+while len(set(PIN["nurse"])) < 3:
+    PIN["nurse"] = "".join(secrets.choice("23456789") for _ in range(4))
+NAMES = {"director": "Белова Ирина Андреевна",
+         # the longest names the clinic may have: the tiles «Кто работает?» and the staff lists must not break them
+         "nurse": "Новосельцева-Константинопольская Анастасия Владимировна",
+         "admin": "Христорождественский Александр Вячеславович"}
+PH = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+LONG_EQ = "Ультразвуковой пьезоэлектрический скалер для снятия зубных отложений Woodpecker UDS-L LED с подсветкой"
+LONG_MAT = "Композитный светоотверждаемый пломбировочный материал Estelite Sigma Quick, оттенок A3.5, шприц 3,8 г"
+NOTES = sorted((ROOT / "docs").glob("Что нового в версии *.txt"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.stem)])[-1].read_text(encoding="utf-8-sig")
+
+# --------------------------------------------------------------- the neutral copy of the program and its server
+shutil.copytree(ROOT / "app", TMP / "app", ignore=shutil.ignore_patterns("brand.json", "brand.ico", "__pycache__"))
+shutil.copytree(ROOT / "phone", TMP / "phone", ignore=shutil.ignore_patterns(".vercel", "node_modules"))
+assert not list((TMP / "app").rglob("brand.json")), "the copy must not carry a clinic's brand"
+DATA.mkdir()
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    PORT = s.getsockname()[1]
+URL = f"http://127.0.0.1:{PORT}/"
+env = dict(os.environ, DEV_DATA=str(DATA), PORT=str(PORT), PYTHONIOENCODING="utf-8")
+env.pop("DD_UPDATE_PUBKEY", None)
+SRV = subprocess.Popen([sys.executable, str(TMP / "app" / "devserver.py")], env=env, cwd=str(TMP),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+FETCHES = """(() => { let n = 0; const f = window.fetch;
+  window.fetch = function (...a) { n++; return f.apply(this, a).finally(() => { n--; }); };
+  Object.defineProperty(window, "__vqaPending", {get: () => n}); })();"""
+
+# the one-time hints of lounge.js (a bar over the screen) stay closed: they are not the screens under test
+HINTS_OFF = """try { ['schedule.320', 'patients', 'cash', 'settings', 'patient'].forEach(k => localStorage.setItem('dd.hint.' + k, '1'));
+  } catch (e) {}"""
+
+PREP = """async (o) => {
+  await api.save_settings({clinic: {name: 'ООО «Улыбка Плюс»', address: 'г. Примерск, ул. Садовая, 1', inn: '9300000000',
+    ogrn: '1229300000000', license: '№ Л041-00000 от 01.02.2023', director: 'главного врача Беловой И. А.', phone: '+7 900 000-00-00'}});
+  try { await api.cash_shift_open({open_cash: 5000}); } catch (e) {}
+  const out = {};
+  for (const who of ['nurse', 'admin']) {
+    await authApi.register({name: o.names[who], login: 'vqa_' + who, role: who, position: who === 'nurse' ? 'Медсестра' : 'Администратор', password: o.pass[who]});
+  }
+  const staff = await authApi.staff_list();
+  for (const who of ['nurse', 'admin']) {
+    const u = (staff.staff || staff).find(x => x.login === 'vqa_' + who);
+    await authApi.staff_save({id: u.id, role: who, status: 'active', position: u.position});
+    out[who] = u.id;
+  }
+  await authApi.set_pin(o.pass.director, o.pin.director);
+  const mine = TOKEN;
+  const r = await authApi.login('vqa_nurse', o.pass.nurse);
+  TOKEN = r.token; await authApi.set_pin(o.pass.nurse, o.pin.nurse); TOKEN = mine;
+  out.director = ME.id;
+  await api.equipment_list('', false);
+  return out;
+}"""
+
+
+def prep_db():
+    """Straight in the throw-away database: a useful life for the demo equipment (the cards show depreciation), two long
+    names (a piece of equipment, a material: the stickers, the cards and the lists must not cut or break them) and the
+    phone of the director for the stock app on /s/."""
+    os.environ["LOCALAPPDATA"] = str(DATA)
+    sys.path.insert(0, str(TMP / "app"))
+    import auth
+    import phone_lan
+    c = sqlite3.connect(DATA / "DentalDesk" / "clinic.db", timeout=30)
+    c.executescript(phone_lan.SCHEMA)
+    for cat, n in {"Установки": 120, "Стерилизация": 84, "Диагностика": 84, "Инженерное": 96, "Гигиена": 60}.items():
+        c.execute("UPDATE equipment SET useful_months=? WHERE category=? AND COALESCE(useful_months,0)=0", (n, cat))
+    eq = c.execute("SELECT id, inv_number FROM equipment ORDER BY inv_number LIMIT 1 OFFSET 1").fetchone()
+    c.execute("UPDATE equipment SET name=? WHERE id=?", (LONG_EQ, eq[0]))
+    mat = c.execute("SELECT id, number FROM materials WHERE active=1 ORDER BY name LIMIT 1").fetchone()
+    c.execute("UPDATE materials SET name=? WHERE id=?", (LONG_MAT, mat[0]))
+    c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
+              "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
+              (PH["id"], "Телефон", "director", auth.hash_password(PH["pin"]), hashlib.sha256(PH["token"].encode()).hexdigest()))
+    c.commit()
+    c.close()
+    return {"eq": eq[0], "inv": eq[1], "mat": mat[0], "matnum": mat[1]}
+
+
+# --------------------------------------------------------------- results
+ISSUES = []      # every finding of every screen, with where it was seen
+SHOTS = []       # every capture: track, screen, size, theme, file
+TIMES = {}
+ALLOWED = []
+if ALLOW.exists():
+    for line in ALLOW.read_text(encoding="utf-8").splitlines():
+        line = line.split("#")[0].strip()
+        if line:
+            kind, _, rest = line.partition("|")
+            sel_, _, text = rest.partition("|")
+            ALLOWED.append((kind.strip(), sel_.strip(), text.strip()))
+
+
+def allowed(i):
+    return any(k == i["kind"] and s in i["sel"] and t in i["text"] for k, s, t in ALLOWED)
+
+
+def slug(s):
+    return re.sub(r"[^\w.-]+", "_", s, flags=re.A).strip("_")[:60] or "x"
+
+
+class Track:
+    def __init__(self, name, ctx, page):
+        self.name, self.ctx, self.page = name, ctx, page
+        self.probed = set()
+
+    async def settle(self, ms=250):
+        p = self.page
+        for _ in range(2):
+            try:
+                await p.wait_for_function("window.__vqaPending === 0", timeout=6000, polling=50)
+            except Exception:
+                pass
+            await p.wait_for_timeout(ms)
+        await p.evaluate("() => document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))")
+
+    async def clean(self):
+        await self.page.evaluate("""() => { document.querySelectorAll('.hint-bar,[data-vqa-box]').forEach(h => h.remove());
+          try { toastHide(); } catch (e) {} document.querySelectorAll('.toast').forEach(t => t.hidden = true); }""")
+
+    async def check(self, screen, size, theme, root=None, focus=False, label=None):
+        p = self.page
+        if focus:
+            await p.keyboard.press("Shift")  # the keyboard's modality: a focused control shows its :focus-visible ring
+        res = await p.evaluate(CHECKS, {"root": root, "focus": focus})
+        if focus:
+            await p.evaluate("() => { if (document.activeElement) document.activeElement.blur(); }")
+        found = []
+        for i in res["issues"]:
+            i.update(track=self.name, screen=label or screen, size=f"{size[0]}×{size[1]}", theme=theme)
+            i["allowed"] = allowed(i)
+            ISSUES.append(i)
+            found.append(i)
+        return found
+
+    async def capture(self, screen, size, theme, full=False):
+        d = OUT / "screens" / slug(self.name)
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"{slug(screen)}-{size[0]}x{size[1]}-{theme}.jpg"
+        await self.page.screenshot(path=str(f), type="jpeg", quality=72, full_page=full)
+        SHOTS.append({"track": self.name, "screen": screen, "size": f"{size[0]}×{size[1]}", "theme": theme, "file": str(f.relative_to(OUT))})
+
+    async def crops(self, issues, size, theme):
+        """A cut-out of the window around each issue, the place framed (once per issue, size and theme)."""
+        p = self.page
+        d = OUT / "issues"
+        d.mkdir(parents=True, exist_ok=True)
+        for i in issues[:12]:
+            if i.get("crop"):
+                continue
+            r = i["rect"]
+            vw, vh = size
+            if r["x"] + r["w"] < 0 or r["y"] + r["h"] < 0 or r["x"] > vw or r["y"] > vh:
+                continue
+            if i.get("focus") is not None:  # show the cut ring itself: the control focused from the keyboard
+                await p.keyboard.press("Shift")
+                await p.evaluate("(n) => { const e = document.querySelector(`[data-vqa-f='${n}']`); if (e) e.focus({preventScroll: true}); }", i["focus"])
+            await p.evaluate("""([r, ring]) => { const b = document.createElement('div'); b.dataset.vqaBox = 1; const g = ring ? 7 : 3;
+              b.style.cssText = `position:fixed;left:${r.x - g}px;top:${r.y - g}px;width:${r.w + 2 * g}px;height:${r.h + 2 * g}px;` +
+                (ring ? 'outline:1px dashed #ff00c8;' : 'outline:2px solid #ff00c8;box-shadow:0 0 0 4px rgba(255,0,200,.25);') +
+                'z-index:2147483647;pointer-events:none;border-radius:3px';
+              document.body.appendChild(b); }""", [r, i["kind"] == "ring"])
+            x0, y0 = max(0, r["x"] - 110), max(0, r["y"] - 70)
+            x1, y1 = min(vw, r["x"] + r["w"] + 110), min(vh, r["y"] + r["h"] + 70)
+            if x1 - x0 < 320:
+                x0, x1 = max(0, min(x0, vw - 320)), min(vw, max(x1, 320))
+            f = d / f"{len(list(d.iterdir())):04d}-{slug(i['kind'])}-{slug(self.name)}-{slug(i['screen'])}-{vw}-{theme}.png"
+            try:
+                await p.screenshot(path=str(f), clip={"x": x0, "y": y0, "width": max(10, x1 - x0), "height": max(10, y1 - y0)})
+                i["crop"] = str(f.relative_to(OUT))
+            except Exception as e:
+                i["crop_err"] = str(e)[:200]
+            await p.evaluate("() => { document.querySelectorAll('[data-vqa-box]').forEach(b => b.remove()); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); }")
+
+    async def menus(self, screen, size, theme):
+        """Opens the menus of the screen («⋮», «Ещё», «Печать», drop-downs, the first select) one by one: each must show
+        a visible menu inside the window."""
+        p = self.page
+        MARK = ("""() => {
+          const T = '.dd-btn,.tabs-mb,#eqMoreBtn,#ucBtn,#eqMore,#mtCodes,[data-more],.ev-k,[aria-haspopup=menu],[aria-haspopup=true],select.input';
+          const shown = el => el.checkVisibility({opacityProperty: true, visibilityProperty: true});
+          const out = [];
+          document.querySelectorAll('[data-vqa-t]').forEach(b => b.removeAttribute('data-vqa-t'));
+          for (const b of document.querySelectorAll('button,select')) {
+            if (!shown(b) || b.disabled || b.closest('.modal-wrap[hidden],#authScreen[hidden]')) continue;
+            if (!(b.matches(T) || /^[⋮⋯…]$/.test(b.textContent.trim()))) continue;
+            const sig = b.id || (b.tagName + '.' + [...b.classList].join('.') + ':' + b.textContent.trim().slice(0, 12));
+            if (out.some(x => x.sig === sig)) continue;
+            b.setAttribute('data-vqa-t', out.length);
+            out.push({sig, text: b.textContent.trim().slice(0, 30) || b.title || b.getAttribute('aria-label') || ''});
+          }
+          return out; }""")
+        trig = await p.evaluate(MARK)
+        for k, t in enumerate(trig):
+            sig = t["sig"] if not t["sig"].startswith("SELECT") else "SELECT"
+            if sig in self.probed or len([x for x in trig[:k] if x["sig"] not in self.probed]) >= 4:
+                continue
+            self.probed.add(sig)
+            await p.evaluate("""() => { document.querySelectorAll('[data-vqa-pre]').forEach(e => e.removeAttribute('data-vqa-pre'));
+              for (const e of document.querySelectorAll('*')) { const s = getComputedStyle(e);
+                if ((s.position === 'absolute' || s.position === 'fixed' || e.matches(':popover-open')) && e.checkVisibility({opacityProperty: true, visibilityProperty: true})) e.dataset.vqaPre = 1; } }""")
+            ti = k
+            loc = p.locator(f'[data-vqa-t="{k}"]')
+            if not await loc.count():  # the screen drew itself again (a card after its data): the same control, found anew
+                k2 = next((j for j, x in enumerate(await p.evaluate(MARK)) if x["sig"] == t["sig"]), None)
+                if k2 is None:
+                    continue
+                ti = k2
+                loc = p.locator(f'[data-vqa-t="{k2}"]')
+            try:
+                await loc.click(timeout=2500)
+            except Exception as e:
+                ISSUES.append({"kind": "menu-click", "sev": "warn", "sel": t["sig"], "text": t["text"], "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                               "info": "could not click: " + " | ".join(dict.fromkeys(x.strip(" -") for x in str(e).splitlines()[1:] if x.strip()))[-300:],
+                               "track": self.name, "screen": screen,
+                               "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+                continue
+            await p.wait_for_timeout(350)
+            pop = await p.evaluate("""() => {
+              const shown = e => e.checkVisibility({opacityProperty: true, visibilityProperty: true});
+              document.querySelectorAll('[data-vqa-pop]').forEach(e => e.removeAttribute('data-vqa-pop'));
+              let best = null;
+              for (const e of document.querySelectorAll('*')) {
+                if (e.dataset.vqaPre || e.closest('[data-vqa-pop]')) continue;
+                const s = getComputedStyle(e);
+                if (!(s.position === 'absolute' || s.position === 'fixed' || e.matches(':popover-open')) || !shown(e)) continue;
+                const r = e.getBoundingClientRect();
+                if (r.width < 24 || r.height < 16) continue;
+                if (!best || r.width * r.height > best.r.width * best.r.height) best = {e, r};
+              }
+              if (!best) return null;
+              best.e.setAttribute('data-vqa-pop', 1);
+              return {cls: best.e.className.toString().slice(0, 60), w: Math.round(best.r.width), h: Math.round(best.r.height)}; }""")
+            label = f"{screen} · menu «{t['text'] or t['sig']}»"
+            if not pop:
+                ISSUES.append({"kind": "menu-invisible", "sev": "bug", "sel": t["sig"], "text": t["text"], "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                               "info": "a click opened no visible menu", "track": self.name, "screen": label,
+                               "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+            else:
+                found = await self.check(screen, size, theme, root="[data-vqa-pop]", label=label)
+                if found:
+                    await self.crops(found, size, theme)
+            # closed by its own button again (every menu here toggles): a click elsewhere closes a card that slid in, and
+            # Escape the card or the dialog under the menu
+            await p.evaluate("""(ti) => { const pop = () => { const m = document.querySelector('[data-vqa-pop]'); return !!m && m.isConnected && m.checkVisibility({opacityProperty: true, visibilityProperty: true}); };
+              const b = document.querySelector(`[data-vqa-t="${ti}"]`);
+              if (pop() && b && b.tagName !== 'SELECT') b.click();
+              document.querySelectorAll('.dd.open').forEach(x => x.classList.remove('open'));
+              document.querySelectorAll('.eqc-menu,.sn-menu').forEach(x => x.remove()); }""", ti)
+            await p.wait_for_timeout(250)  # a menu that fades out is still drawn for a moment
+            still = await p.evaluate("() => { const m = document.querySelector('[data-vqa-pop]'); return !!m && m.isConnected && m.checkVisibility({opacityProperty: true, visibilityProperty: true}); }")
+            if still:
+                await p.keyboard.press("Escape")
+            await p.wait_for_timeout(120)
+
+
+# --------------------------------------------------------------- the screens of the computer
+VIEWS = ["schedule", "patients", "cash", "marketing", "lab", "director", "reports", "accounting", "shifts", "staff", "refs",
+         "journal", "settings", "guide"]
+
+
+async def screen_list(t, ids):
+    """What this person may open: the views of the menu, the tabs of the three sections of the stock, the cards."""
+    p = t.page
+    views = await p.evaluate("(vs) => vs.filter(v => canView(v))", VIEWS)
+    out = [(v, f"async () => {{ closeModal(); show('{v}'); }}", None) for v in views]
+    tabs = await p.evaluate("""() => Object.entries(STOCK_AREAS).filter(([a]) => canView(a)).flatMap(([a, x]) => [...x.tabs, ...(x.more || [])]
+      .filter(t => t[0] !== 'inv').map(t => [a, t[0], t[1].replace(/<[^>]+>/g, '')]))""")
+    for area, key, title in tabs:
+        out.append((f"{area}/{key}", f"async () => {{ closeModal(); S.eqOpen = null; S.matOpen = null; stockGo('{area}', '{key}'); }}", title))
+    if await p.evaluate("() => canAny('stock_view', 'stock_edit')"):
+        out.append(("stock/material-card", f"async () => {{ closeModal(); await openMaterial({json.dumps(ids['mat'])}); }}", "#mtTabs"))
+    if await p.evaluate("() => canAny('equipment', 'stock_view')"):
+        out.append(("equipment/card", f"async () => {{ closeModal(); await openEquipment({json.dumps(ids['eq'])}); }}", "#eqTabs"))
+    if await p.evaluate("() => can('patients_view')"):
+        out.append(("patients/card", """async () => { closeModal(); const d = await api.day(S.day, null);
+          const v = (d.visits || []).find(x => !x.local); if (v) await openPatient(v.patient_id, 'patients'); }""", None))
+    if await p.evaluate("() => can('stock_edit')"):
+        out.append(("stock/receipt-dialog", "async () => { closeModal(); stockGo('stock', 'docs'); await new Promise(r => setTimeout(r, 400)); openStockDoc('receipt'); }", None))
+    if await p.evaluate("() => can('settings')"):
+        out.append(("update-dialog", "async (notes) => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); "
+                    "ask('Обновить программу до версии 9.9.9?', {ok: 'Обновить', notes, text: 'Программа скачает обновление (около 120 МБ), "
+                    "проверит подпись разработчика, закроется, сохранит резервную копию и откроется уже новой версией. Это займёт несколько минут.'}); }", ".ask-wrap"))
+    if ARGS.only:
+        out = [x for x in out if ARGS.only in x[0]]
+    return out
+
+
+async def run_screen(t, name, opener, extra, size, ids):
+    p = t.page
+    t0 = time.time()
+    try:
+        await p.evaluate(opener, NOTES if name == "update-dialog" else None)
+    except Exception as e:
+        ISSUES.append({"kind": "error", "sev": "warn", "sel": "", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0}, "info": str(e).split("\n")[0][:200],
+                       "track": t.name, "screen": name, "size": f"{size[0]}×{size[1]}", "theme": "", "allowed": False})
+        return
+    await t.settle(300)
+    await t.clean()
+    if ARGS.eval:
+        print(f"eval {t.name} {name}:", await p.evaluate(ARGS.eval), flush=True)
+    subs = [(name, None)]
+    if extra in ("#mtTabs", "#eqTabs"):  # the tabs of a card: each one is a screen
+        keys = await p.evaluate(f"() => [...document.querySelectorAll('{extra} button[data-t]')].filter(b => !b.hidden).map(b => [b.dataset.t, b.textContent.trim()])")
+        fn = "mtTab" if extra == "#mtTabs" else "eqTab"
+        subs = [(f"{name}/{k}", f"() => {{ {fn}('{k}'); document.querySelectorAll('*').forEach(e => {{ if (e.scrollTop) e.scrollTop = 0; }}); }}") for k, _ in keys] or subs
+    root = extra if name == "update-dialog" else None
+    for sub, open_sub in subs:
+        if open_sub:
+            await p.evaluate(open_sub)
+            await t.settle(150)
+            await t.clean()
+        for theme in THEMES:
+            await p.evaluate("(th) => DDTheme.set(th, ME && ME.login)", theme)
+            await p.wait_for_timeout(120)
+            found = await t.check(sub, size, theme, root=root, focus=theme == "light")
+            await t.capture(sub, size, theme)
+            if found:
+                await t.crops(found, size, theme)
+                await p.evaluate("() => document.querySelectorAll('*').forEach(e => { if (e.scrollTop && !e.matches('.ask-notes')) {} })")
+            if theme == "light" and name != "update-dialog":
+                await t.menus(sub, size, theme)
+    if name == "update-dialog":
+        await p.keyboard.press("Escape")
+    TIMES[f"{t.name}:{name}:{size[0]}"] = round(time.time() - t0, 1)
+
+
+async def desk_track(browser, label, size, who, ids, login):
+    ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce", locale="ru-RU")
+    await ctx.add_init_script(FETCHES)
+    await ctx.add_init_script(HINTS_OFF)
+    page = await ctx.new_page()
+    t = Track(label, ctx, page)
+    await page.goto(URL)
+    await page.wait_for_function("typeof authApi !== 'undefined'")
+    await login(t)
+    await page.wait_for_function("typeof S !== 'undefined' && S.day && typeof ME !== 'undefined' && ME", timeout=30000)
+    await t.settle(400)
+    for name, opener, extra in await screen_list(t, ids):
+        await run_screen(t, name, opener, extra, size, ids)
+    await ctx.close()
+
+
+async def login_director(t):
+    await t.page.evaluate("(tok) => sessionStorage.setItem(SESSION_KEY, tok)", TOKEN["director"])
+    await t.page.reload()
+
+
+async def login_pin(t):
+    """The nurse signs in as at the clinic: the tile with her name on «Кто работает?», then the PIN on the pad."""
+    p = t.page
+    await p.evaluate("(id) => localStorage.setItem('dd.lastUser', String(id))", USERS["nurse"])
+    await p.reload()
+    await p.wait_for_selector(".pin-tile, #toPin", timeout=20000)
+    if not await p.locator(".pin-tile").count():
+        await p.locator("#toPin").click()
+    await p.locator(f'.pin-tile[data-u="{USERS["nurse"]}"]').click()
+    for ch in PIN["nurse"]:
+        await p.locator(f'.pin-pad button[data-d="{ch}"]').click()
+    await p.locator('.pin-pad button[data-a="ok"]').click()
+
+
+async def login_password(t):
+    p = t.page
+    await p.evaluate("() => localStorage.removeItem('dd.lastUser')")
+    await p.reload()
+    await p.locator("#aLogin").fill("vqa_admin")
+    await p.locator("#aPass").fill(PASS["admin"])
+    await p.locator("#af .btn").click()
+
+
+async def auth_track(browser, size):
+    """The sign-in screens: the tiles «Кто работает?» with long names, the PIN pad, the password, the request, the first start."""
+    ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce", locale="ru-RU")
+    await ctx.add_init_script(FETCHES)
+    page = await ctx.new_page()
+    t = Track(f"sign-in {size[0]}", ctx, page)
+    await page.goto(URL)
+    await page.wait_for_function("typeof authApi !== 'undefined'")
+    await page.evaluate("(id) => localStorage.setItem('dd.lastUser', String(id))", USERS["nurse"])
+    await page.reload()
+    await page.wait_for_selector(".pin-tile")
+    users = await page.evaluate("() => authApi.pin_users()")
+    nurse = next(u for u in users if u["id"] == USERS["nurse"])
+    for name, js in (("sign-in/tiles", "() => renderPinLogin()"), ("sign-in/pin-pad", f"() => renderPinPad({json.dumps(nurse)})"),
+                     ("sign-in/password", "() => renderAuth('login')"), ("sign-in/request", "() => renderAuth('register')"),
+                     ("sign-in/first-start", "() => renderAuth('bootstrap')")):
+        if ARGS.only and ARGS.only not in name:
+            continue
+        await page.evaluate(js)
+        await t.settle(200)
+        for theme in THEMES:
+            await page.evaluate("(th) => DDTheme.set(th)", theme)
+            await page.wait_for_timeout(120)
+            found = await t.check(name, size, theme, focus=theme == "light")
+            await t.capture(name, size, theme)
+            if found:
+                await t.crops(found, size, theme)
+    await ctx.close()
+
+
+async def print_track(browser, ids):
+    """The printed sticker 40 × 30 mm of the equipment (a long name and a short one), the QR label of a material and two A4
+    sheets, as the printer gets them (the print media, the page's own size)."""
+    ctx = await browser.new_context(viewport={"width": 1366, "height": 768}, device_scale_factor=3, reduced_motion="reduce", locale="ru-RU")
+    await ctx.add_init_script(FETCHES)
+    page = await ctx.new_page()
+    t = Track("print", ctx, page)
+    await page.goto(URL)
+    await page.wait_for_function("typeof authApi !== 'undefined'")
+    await login_director(t)
+    await page.wait_for_function("typeof S !== 'undefined' && S.day && ME", timeout=30000)
+    await t.settle(300)
+    await page.evaluate("() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; }")
+    short_eq = await page.evaluate("async (id) => (await api.equipment_list('', false)).find(e => e.id !== id && e.name.length < 30).id", ids["eq"])
+    jobs = [("print/sticker-long-name", f"() => eqPrintLabel({{id: {json.dumps(ids['eq'])}}})", (151, 113)),
+            ("print/sticker", f"() => eqPrintLabel({{id: {json.dumps(short_eq)}}})", (151, 113)),
+            ("print/material-qr-label", f"() => mtPrintLabel({{id: {json.dumps(ids['mat'])}}})", (151, 113)),
+            ("print/stock-balance-A4", "async () => { stockGo('stock', 'balance'); await new Promise(r => setTimeout(r, 1200)); await printBalance(false); }", (688, 1000)),
+            ("print/equipment-inventory-A4", "async () => printEquipmentSheet(await api.equipment_list('', false), '')", (688, 1000))]
+    for name, js, size in jobs:
+        if ARGS.only and ARGS.only not in name:
+            continue
+        await page.emulate_media(media="screen")
+        await page.set_viewport_size({"width": 1366, "height": 768})
+        await page.evaluate(js)
+        await t.settle(300)
+        await page.evaluate("() => Promise.all([...document.querySelectorAll('#printArea img')].map(i => i.decode().catch(() => null)))")
+        await page.emulate_media(media="print")
+        await page.set_viewport_size({"width": size[0], "height": size[1]})
+        await page.wait_for_timeout(150)
+        found = await t.check(name, size, "print", root="#printArea")
+        await t.capture(name, size, "print", full=size[0] > 300)
+        if found:
+            await t.crops(found, size, "print")
+    await page.emulate_media(media="screen")
+    await ctx.close()
+
+
+async def phone_track(browser, ids):
+    """The stock app on a phone (/s/, as the computer gives it on the clinic's Wi-Fi), at 390×844, light and dark."""
+    out = []
+    for theme in THEMES:
+        ctx = await browser.new_context(viewport={"width": PHONE[0], "height": PHONE[1]}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                                        color_scheme=theme, reduced_motion="reduce", locale="ru-RU")
+        await ctx.add_init_script(FETCHES)
+        page = await ctx.new_page()
+        t = Track("phone", ctx, page)
+        await page.goto(URL + "s/")
+        await t.settle(300)
+        if not ARGS.only or "phone/connect" in "phone/" + ARGS.only:
+            found = await t.check("phone/connect", PHONE, theme)
+            await t.capture("phone/connect", PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+        await page.evaluate("""([d, name]) => localStorage.setItem('dd.device', JSON.stringify({id: d.id, token: d.token, login: 'director',
+            name, role_title: 'Директор'}))""", [PH, NAMES["director"]])
+        await page.goto(URL + "s/#/pin")
+        await page.reload()
+        await t.settle(400)
+        for name in ("phone/pin",):
+            found = await t.check(name, PHONE, theme)
+            await t.capture(name, PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+        for ch in PH["pin"]:
+            await page.get_by_role("button", name=ch, exact=True).first.click()
+            await page.wait_for_timeout(60)
+        await page.wait_for_timeout(1500)
+        await t.settle(400)
+        routes = [("phone/home", "#/"), ("phone/stock", "#/stock"), ("phone/material", f"#/mat/{ids['matnum']}"),
+                  ("phone/equipment", f"#/inv/{ids['inv']}"), ("phone/equipment-list", "#/eq"), ("phone/service", "#/svc"),
+                  ("phone/expiring", "#/exp"), ("phone/approvals", "#/aps"), ("phone/requests", "#/reqs"), ("phone/me", "#/me"),
+                  ("phone/receive", "#/do/receive"), ("phone/use", "#/do/use"), ("phone/transfer", "#/do/transfer"),
+                  ("phone/writeoff", "#/do/writeoff"), ("phone/request", "#/do/request")]
+        for name, h in routes:
+            if ARGS.only and ARGS.only not in name:
+                continue
+            await page.evaluate("(h) => { location.hash = h; }", h)
+            await t.settle(350)
+            await page.evaluate("() => window.scrollTo(0, 0)")
+            found = await t.check(name, PHONE, theme)
+            await t.capture(name, PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+        await ctx.close()
+    return out
+
+
+# --------------------------------------------------------------- the report
+def report(elapsed):
+    groups = {}
+    for i in ISSUES:
+        k = (i["kind"], i["sel"], i["text"])
+        g = groups.setdefault(k, {**i, "where": [], "crops": [], "screens": []})
+        g["where"].append(f"{i['size']} {i['theme']}")
+        g["screens"].append(f"{i['track'].split(' ')[0]}: {i['screen']}")
+        if i.get("crop"):
+            g["crops"].append(i["crop"])
+        if i["sev"] == "bug":
+            g["sev"] = "bug"
+    gl = sorted(groups.values(), key=lambda g: (g["allowed"], g["sev"] != "bug", g["kind"], g["screen"]))
+    bugs = [g for g in gl if g["sev"] == "bug" and not g["allowed"]]
+    (OUT / "issues.json").write_text(json.dumps({"bugs": len(bugs), "groups": gl, "times": TIMES, "elapsed": elapsed}, ensure_ascii=False, indent=1), encoding="utf-8")
+    e = html.escape
+    rows = []
+    for n, g in enumerate(gl, 1):
+        imgs = "".join(f'<a href="{e(c)}"><img src="{e(c)}" loading="lazy"></a>' for c in list(dict.fromkeys(g["crops"]))[:3])
+        rows.append(f"""<section class="iss {e(g['sev'])}{' allowed' if g['allowed'] else ''}"><h3>{n}. <span class="k">{e(g['kind'])}</span>
+          {e(g['sev'])}{' · allowed' if g['allowed'] else ''} — <b>{e(g['screen'])}</b>{f" and {len(set(g['screens'])) - 1} more screens" if len(set(g['screens'])) > 1 else ""}</h3>
+          <p><code>{e(g['sel'])}</code></p><p>«{e(g['text'])}»</p><p class="info">{e(g['info'])}</p>
+          <p class="where">{e(', '.join(dict.fromkeys(g['where'])))}</p><details><summary>screens</summary><p class="where">{e(' · '.join(dict.fromkeys(g['screens'])))}</p></details>
+          <div class="crops">{imgs}</div></section>""")
+    shots = "".join(f'<figure><a href="{e(s["file"])}"><img src="{e(s["file"])}" loading="lazy"></a><figcaption>{e(s["track"])} · {e(s["screen"])} · {e(s["size"])} {e(s["theme"])}</figcaption></figure>' for s in SHOTS)
+    kinds = {}
+    for g in gl:
+        if not g["allowed"]:
+            kinds[(g["kind"], g["sev"])] = kinds.get((g["kind"], g["sev"]), 0) + 1
+    summary = "".join(f"<li><b>{e(k)}</b> ({e(s)}): {n}</li>" for (k, s), n in sorted(kinds.items()))
+    (OUT / "report.html").write_text(f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>Dental Desk visual QA</title>
+<style>body{{font:14px/1.45 Inter,Segoe UI,sans-serif;margin:24px;color:#1d1d1f;background:#fafafa}}h1{{margin:0 0 6px}}
+.iss{{background:#fff;border:1px solid #e3e3e6;border-left:4px solid #6D0100;border-radius:10px;padding:10px 14px;margin:10px 0}}
+.iss.warn{{border-left-color:#c9a227}}.iss.allowed{{opacity:.55}}.iss h3{{margin:0 0 4px;font-size:15px}}.k{{font-family:Consolas,monospace}}
+.iss p{{margin:2px 0}}.info{{color:#555}}.where{{color:#888;font-size:12px}}code{{font-size:12px}}
+.crops img{{max-width:560px;max-height:360px;border:1px solid #ddd;border-radius:6px;margin:6px 6px 0 0}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}}figure{{margin:0}}figure img{{width:100%;border:1px solid #ddd;border-radius:6px}}
+figcaption{{font-size:11px;color:#666}}</style>
+<h1>Dental Desk visual QA</h1><p>{len(SHOTS)} captures, {len(gl)} findings ({len(bugs)} bugs not allowed), {elapsed:.0f} s.</p>
+<ul>{summary}</ul>{''.join(rows) or '<p>Clean: no findings.</p>'}<h2>Every screen</h2><div class="grid">{shots}</div></html>""", encoding="utf-8")
+    return bugs, gl
+
+
+TOKEN, USERS = {}, {}
+
+
+async def main():
+    t0 = time.time()
+    for _ in range(90):
+        try:
+            urllib.request.urlopen(URL, timeout=2)
+            break
+        except OSError:
+            time.sleep(1)
+    async with async_playwright() as play:
+        browser = await play.chromium.launch(channel="msedge")
+        ctx = await browser.new_context(viewport={"width": 1366, "height": 768}, locale="ru-RU")
+        await ctx.add_init_script(FETCHES)
+        page = await ctx.new_page()
+        await page.goto(URL)
+        await page.wait_for_function("typeof authApi !== 'undefined'")
+        TOKEN["director"] = await page.evaluate("""async ([name, pw]) => {
+          const r = await authApi.bootstrap({name, login: 'director', position: 'Директор', password: pw});
+          sessionStorage.setItem(SESSION_KEY, r.token); return r.token; }""", [NAMES["director"], PASS["director"]])
+        await page.reload()
+        await page.wait_for_function("typeof S !== 'undefined' && S.day && ME", timeout=60000)
+        await page.wait_for_timeout(2500)
+        USERS.update(await page.evaluate(PREP, {"names": NAMES, "pass": PASS, "pin": PIN}))
+        await ctx.close()
+        ids = prep_db()
+        print(f"set up in {time.time() - t0:.0f} s", flush=True)
+        jobs = [desk_track(browser, f"director {w}", (w, h), "director", ids, login_director) for w, h in DESK]
+        jobs += [desk_track(browser, f"nurse-PIN {w}", (w, h), "nurse", ids, login_pin) for w, h in DESK]
+        jobs += [desk_track(browser, f"admin-password {w}", (w, h), "admin", ids, login_password) for w, h in DESK]
+        jobs += [auth_track(browser, s) for s in DESK]
+        jobs += [print_track(browser, ids), phone_track(browser, ids)]
+        res = await asyncio.gather(*jobs, return_exceptions=True)
+        for r in res:
+            if isinstance(r, Exception):
+                ISSUES.append({"kind": "error", "sev": "bug", "sel": "", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                               "info": f"{type(r).__name__}: {str(r)[:400]}", "track": "harness", "screen": "", "size": "", "theme": "", "allowed": False})
+        await browser.close()
+    return time.time() - t0
+
+
+if __name__ == "__main__":
+    if OUT.exists():
+        shutil.rmtree(OUT, ignore_errors=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    try:
+        elapsed = asyncio.run(main())
+    finally:
+        SRV.terminate()
+        try:
+            SRV.wait(10)
+        except subprocess.TimeoutExpired:
+            SRV.kill()
+        if not ARGS.keep:
+            for _ in range(5):
+                shutil.rmtree(TMP, ignore_errors=True)
+                if not TMP.exists():
+                    break
+                time.sleep(1)
+    bugs, groups = report(elapsed)
+    by = {}
+    for g in groups:
+        if not g["allowed"]:
+            by[g["kind"] + "/" + g["sev"]] = by.get(g["kind"] + "/" + g["sev"], 0) + 1
+    print(f"{len(SHOTS)} captures in {elapsed:.0f} s; findings: {by or 'none'}")
+    for g in bugs[:40]:
+        print(f"  BUG {g['kind']}: {g['track']} · {g['screen']} · {g['sel']} «{g['text'][:50]}» — {g['info'][:120]}")
+    print(f"report: {OUT / 'report.html'}")
+    sys.exit(1 if bugs else 0)
