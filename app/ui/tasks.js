@@ -50,7 +50,7 @@ async function openTasks() {
         `<option value="${esc(p.login)}">${esc(p.name)}${p.role_title ? " — " + esc(p.role_title) : ""}</option>`).join("")}</select>
       <button class="btn" id="tkAdd" type="submit">Поставить</button>
       <div class="tk-when"><span>Срок</span><input class="input" id="tkDate" type="date" aria-label="Срок: дата"><input class="input" id="tkTime" type="time" aria-label="Срок: время">
-        <input class="input tk-dt" id="tkDetails" maxlength="1000" placeholder="Подробности — необязательно" aria-label="Подробности"></div>
+        <input class="input tk-dt" id="tkDetails" maxlength="1000" placeholder="Подробности" aria-label="Подробности — необязательно"></div>
     </form>
     <p class="tk-note">Не пишите данные пациентов — задача уходит в телефон сотрудника.</p>
     <h4>Поставленные мной · ${set.length}</h4>
