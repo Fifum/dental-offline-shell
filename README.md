@@ -15,7 +15,7 @@ over the clinic's network.
 
 One `.exe` that installs itself for the current user — no admin rights, no server to run.
 
-**Version 3.26** · 74 releases since 1.3 (December 2026) · 99 test scripts · Python, SQLite and plain HTML/CSS/JS
+**Version 3.26** · 73 releases since 1.3 (December 2026) · 100 test scripts · Python, SQLite and plain HTML/CSS/JS
 
 ![Schedule: doctors' columns, the next patient with an allergy flag, visit statuses as in Dentist Plus](docs/screenshots/01-schedule.png)
 
@@ -241,6 +241,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **3.22** | Cash handed over by an act, confirmed by the recipient; the reports' Excel as a readable workbook; new cards during the inventory count |
 | **3.23** | «Касса администратора» with tiles and payments before the services; the same calm tiles in the stock, the equipment and the laboratory |
 | **3.24** | Settings that are quick to find; the program's own drop-down lists; an update dialog that fits any laptop screen |
+| **3.25** | The phone for every employee: sign in with their own PIN or the program's password, with every right of the position |
 | **3.26** | The nurse's own phone screen: «Я на месте» / «Ухожу» into the timesheet, the doctor of her chair, «Записать расход» in two steps |
 
 ---

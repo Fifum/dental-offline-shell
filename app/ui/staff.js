@@ -63,8 +63,8 @@ function editStaff(u) {
       <div id="sePerms">${permGroupsHtml(u.perms)}</div>
       <div class="auth-row"><label>Статус<select class="input" id="seStatus"><option value="active" ${u.status === "active" ? "selected" : ""}>Работает</option><option value="blocked" ${u.status === "blocked" ? "selected" : ""}>Заблокирован (не может войти)</option></select></label>
         <label>Новый пароль<input class="input" type="password" id="sePass" placeholder="оставьте пустым" autocomplete="new-password"></label></div>
-      <div class="prof-row se-phone"><span>Телефон (склад)</span><b id="sePhoneSt">${u.has_phone_pin ? "ПИН создан " + esc(fmtDT(u.phone_pin_at)) : "свой ПИН на телефоне"}</b>
-        ${u.has_phone_pin || (u.perms || []).some(p => STOCK_PERMS.includes(p)) ? `<button type="button" class="btn ghost small danger" id="sePhoneReset" title="Потерян телефон или ПИН кто-то видел: телефоны сотрудника отключатся, он подключит свой заново в «Мой профиль» → «Подключить мой телефон»">Сбросить ПИН и отключить телефоны</button>` : `<small class="muted">сотрудник подключает свой телефон сам: меню с именем → «Мой профиль»</small>`}</div>
+      <div class="prof-row se-phone"><span>Телефон</span><b id="sePhoneSt">${u.has_phone_pin ? "ПИН создан " + esc(fmtDT(u.phone_pin_at)) : "свой ПИН на телефоне"}</b>
+        ${u.has_phone_pin || u.status === "active" ? `<button type="button" class="btn ghost small danger" id="sePhoneReset" title="Потерян телефон или ПИН кто-то видел: телефоны сотрудника отключатся, он подключит свой заново в «Мой профиль» → «Подключить мой телефон»">Сбросить ПИН и отключить телефоны</button>` : `<small class="muted">сотрудник подключает свой телефон сам: меню с именем → «Мой профиль»</small>`}</div>
       <div class="auth-err" id="seErr"></div>
     </div>
     <div class="m-f"><button class="btn ghost" data-close>Отмена</button><button class="btn" id="seOk">Сохранить</button></div>`, {wide: true});

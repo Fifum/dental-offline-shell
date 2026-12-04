@@ -1427,6 +1427,7 @@ async function loadSettings() {
   if (typeof loadTabletSettings === "function") loadTabletSettings();
   if (typeof loadMoneySettings === "function") loadMoneySettings();
   if (typeof loadPlatformSettings === "function") loadPlatformSettings();
+  if (typeof loadPhoneSettings === "function") loadPhoneSettings();  // 3.25: «Телефоны» — one's own QR and the clinic's
   if (typeof loadAddonPanel === "function") { loadAddonPanel(); applyAddon(); }
   if (typeof loadDpSettings === "function") loadDpSettings();  // 3.3: the sections of the copy for Dentist Plus, the reminder
   if (typeof loadDaySettings === "function") loadDaySettings();

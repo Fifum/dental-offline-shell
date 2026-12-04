@@ -103,15 +103,15 @@ class Fake:
             return {"ok": True, "staff": self.set_staff(t, f["staff"], int(f.get("v") or 0) >= 2)}
         if path == "/v1/pair":
             u = x["staff"].get(str(f.get("login") or "").lower())
-            if not u or not u["perms"]:
-                raise E("У этого сотрудника нет прав склада — телефон не подключить", 403)
+            if not u or not u["active"]:
+                raise E("Учётная запись сотрудника не активна — телефон не подключить", 403)
             self.pairs = {h: p for h, p in self.pairs.items() if not (p["t"] == t and p["login"] == u["login"] and not p["used"])}
             raw = "".join(secrets.choice(A32) for _ in range(20))
             self.pairs[sha("DDP" + raw)] = {"t": t, "login": u["login"], "used": False, "old": False}
             return {"token": raw, "minutes": 15, "name": u["name"]}
         raise E("Не найдено", 404)
 
-    # dd.set_staff of schema.sql (3.18.3)
+    # dd.set_staff of schema.sql (3.18.3; 3.25: «active» of a list v 3 instead of «no right of the stock»)
     def bound(self, t, login):
         return [p for p in self.phones.values() if p["t"] == t and p["login"] == login and not p["revoked"]]
 
@@ -119,7 +119,7 @@ class Fake:
         st, n = self.tenants[t]["staff"], 0
         for u in lst:
             lg, cur = u["login"], st.get(u["login"])
-            had, closed = cur is not None, not u.get("perms")
+            had, closed = cur is not None, (u.get("active") is not True) if "active" in u else not u.get("perms")
             if closed and not full and self.bound(t, lg):
                 continue
             reset = u.get("pin_hash") is None and bool(u.get("pin_at")) and u["pin_at"] > ((cur or {}).get("reset_at") or "")
@@ -127,20 +127,20 @@ class Fake:
                 for k in [k for k, s in self.sessions.items() if s["t"] == t and s["login"] == lg
                           and not (self.phones[s["dev"]]["login"] == lg and not self.phones[s["dev"]]["revoked"])]:
                     del self.sessions[k]
-            if (closed and (not had or cur["perms"])) or (reset and had):
+            if (closed and (not had or cur["active"])) or (reset and had):
                 for k in [k for k, s in self.sessions.items() if s["t"] == t and s["login"] == lg]:
                     del self.sessions[k]
                 for p in self.bound(t, lg):
                     p["revoked"] = True
                 self.pairs = {h: p for h, p in self.pairs.items() if not (p["t"] == t and p["login"] == lg)}
             st[lg] = {"login": lg, "name": u.get("name") or "", "role_title": u.get("role_title") or "", "perms": list(u.get("perms") or []),
-                      "pin_hash": u.get("pin_hash"), "pin_at": u.get("pin_at"),
+                      "active": not closed, "pin_hash": u.get("pin_hash"), "pin_at": u.get("pin_at"),
                       "reset_at": u["pin_at"] if reset else (cur or {}).get("reset_at")}
             n += 1
         for k in [k for k, s in self.sessions.items() if s["t"] == t]:
             s, u = self.sessions[k], st.get(self.sessions[k]["login"])
             p = self.phones[s["dev"]]
-            if not u or not u["perms"] or not (u["pin_hash"] or (p["login"] == s["login"] and not p["revoked"])):
+            if not u or not u["active"] or not (u["pin_hash"] or (p["login"] == s["login"] and not p["revoked"])):
                 del self.sessions[k]
         return n
 
@@ -153,8 +153,8 @@ class Fake:
         if p["used"] or p["old"]:
             raise E("Этот QR-код уже использован или устарел.", 410)
         u = self.tenants[p["t"]]["staff"].get(p["login"])
-        if not u or not u["perms"]:
-            raise E("У вашей должности нет доступа к складу", 403)
+        if not u or not u["active"]:
+            raise E("Ваша учётная запись отключена. Обратитесь к директору.", 403)
         return p, u
 
     def phone(self, path, f, device, session):
@@ -180,8 +180,8 @@ class Fake:
             if not d or d["revoked"]:
                 raise E("Телефон отключён от клиники. Подключите его заново: на компьютере «Подключить мой телефон».", 401)
             u = self.tenants[d["t"]]["staff"].get(d["login"])
-            if not u or not u["perms"]:
-                raise E("У вашей должности больше нет доступа к складу", 403)
+            if not u or not u["active"]:
+                raise E("Ваша учётная запись отключена. Обратитесь к директору.", 403)
             if str(f.get("pin") or "") != d["pin"]:
                 raise E("Неверный ПИН-код", 403)
             ses = "ses-" + secrets.token_hex(4)
@@ -271,9 +271,9 @@ check("A connects", r["ok"] and ca.configured(), r)
 ca.sync(True)
 sent = [b for p, b in FAKE.bodies if p == "/v1/staff"][-1]
 by = {s["login"]: s for s in sent["staff"]}
-check("the whole list (v 2): everyone with a stock right with the rights, a PIN made at the computer or not",
-      sent.get("v") == 2 and by["anna"]["perms"] and by["anna"]["pin_hash"] is None and by["anna"]["name"] == "Анна Петрова"
-      and by["olga"]["pin_hash"].startswith("pbkdf2$") and not by["doc"]["perms"] and not by["doc"]["name"], sent)
+check("the whole list (v 3 since 3.25): everyone active with the rights, a PIN made at the computer or not",
+      sent.get("v") == 3 and by["anna"]["perms"] and by["anna"]["pin_hash"] is None and by["anna"]["name"] == "Анна Петрова"
+      and by["olga"]["pin_hash"].startswith("pbkdf2$") and by["doc"]["perms"] == sorted(auth.Auth.effective_perms(user(A, "doc"))) and "stock_view" not in by["doc"]["perms"] and by["doc"]["active"], sent)
 
 # ------------------------------------------------------------------------- «Подключить мой телефон» --
 FAKE.bodies.clear()
@@ -284,11 +284,7 @@ m = re.fullmatch(r"(https://[^#]+)/j#([A-Z0-9]{20})", q["url"])
 check("pair: an https link of the phone app with 20 letters (the clinic code is 8)", m and m.group(1) == stock_cloud.PHONE_URL
       and q["qr"].startswith("data:image/png") and q["minutes"] == 15 and q["name"] == "Анна Петрова", q["url"])
 tok = m.group(2) if m else ""
-try:
-    ca.pair("doc")
-    check("pair: nobody without a stock right", False)
-except E as e:
-    check("pair: nobody without a stock right", "прав склада" in str(e), e)
+check("pair: since 3.25 a doctor without a stock right gets her QR too", ca.pair("doc")["name"] == "Доктор Кто")
 
 # the Api: for the employee signed in, only
 auth.set_current_user(None)
@@ -303,7 +299,7 @@ auth.set_current_user(user(A, "boris"))
 rb = api.stock_cloud_pair()
 auth.set_current_user(None)
 check("Api: Boris gets his own QR, the worker is woken", rb["name"] == "Борис Иванов" and "/j#" in rb["url"] and W0.n == 1, rb)
-check("Api: the method has its rights", "stock_view" in auth.METHOD_PERMS.get("stock_cloud_pair", ()))
+check("Api: the method is for every employee (3.25)", auth.METHOD_PERMS.get("stock_cloud_pair") == auth.ANY_USER)
 tok_b = rb["url"].rsplit("#", 1)[1]
 
 # ------------------------------------------------------------------------- the phone: make up a PIN --
@@ -379,12 +375,9 @@ check("a dismissal disconnects his phone", ph("/p/login", {"pin": "730581"}, dev
 with A.tx() as c:
     c.execute("UPDATE users SET perms=? WHERE login='anna'", (json.dumps({"perms": ["schedule_view"], "known": auth.PERM_KEYS}),))
 ca.sync(True)
-check("the rights of the stock taken away disconnect hers", ph("/p/login", {"pin": "480162"}, device=dev_a2).get("code") == 401)
-try:
-    ca.pair("anna")
-    check("… and no new QR for her", False)
-except E:
-    check("… and no new QR for her", True)
+check("the rights of the stock taken away: since 3.25 her phone stays (it shows «скоро появится»)",
+      ph("/p/login", {"pin": "480162"}, device=dev_a2).get("session"))
+check("… and a new QR for her too", "/j#" in ca.pair("anna")["url"])
 
 # ------------------------------------------------------------------------- the server wakes the worker --
 srv = server.ClinicServer.__new__(server.ClinicServer)

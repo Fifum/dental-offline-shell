@@ -405,3 +405,81 @@ create table if not exists dd.origins(
   created_at timestamptz not null default now());
 alter table dd.origins enable row level security;
 revoke all on dd.origins from public, anon, authenticated;
+
+-- 3.25 (migration «dd_phone_login»): the phone is the workplace of every employee. A laptop 3.25 sends everyone of the clinic
+-- (`p_v` 3): the active ones with every right of their position and the hash of the password of the program (PBKDF2-SHA256,
+-- the format of the PINs), the others as not active. `active` — who may sign in (before: rights of the stock); a person turns
+-- not active → their sessions end and their bound phones are disconnected, as a dismissal did. `src` — the newest list that
+-- spoke of the person: a laptop older than 3.25 (`p_v` 2, only the rights of the stock) no longer changes a person a laptop
+-- 3.25 has sent, so the two never undo each other. `dd.sessions.via` — how the session was opened: «pin» (the PIN made at
+-- the computer; before 3.25 every session), «own» (the PIN of a bound phone), «password» (the login and password of the
+-- program); a new PIN made at the computer ends only the «pin» sessions, a new password only the «password» ones. A wrong
+-- password counts with the wrong PINs (`fails`, `locked_until` of the phone and of the person).
+alter table dd.staff add column if not exists active boolean;
+update dd.staff set active = perms <> '[]'::jsonb where active is null;
+alter table dd.staff alter column active set default false;
+alter table dd.staff alter column active set not null;
+alter table dd.staff add column if not exists pass_hash text;
+alter table dd.staff add column if not exists src int not null default 2;
+alter table dd.sessions add column if not exists via text not null default 'pin';
+
+drop function if exists dd.set_staff(text, jsonb, boolean);
+create or replace function dd.set_staff(p_tenant text, p_staff jsonb, p_full boolean default false, p_v int default 2) returns int
+language plpgsql volatile set search_path = '' as $$
+declare u jsonb; n int := 0; cur record; had boolean; closed boolean; reset boolean; pw text;
+        v3 boolean := coalesce(p_v, 2) >= 3;
+begin
+  for u in select value from jsonb_array_elements(p_staff) loop
+    select st.pin_hash, st.perms, st.reset_at, st.active, st.pass_hash, st.src into cur
+      from dd.staff st where st.tenant_id = p_tenant and st.login = u->>'login';
+    had := found;
+    if had and not v3 and cur.src >= 3 then
+      continue;
+    end if;
+    closed := case when v3 then not coalesce((u->>'active')::boolean, false)
+                   else coalesce(u->'perms', '[]'::jsonb) = '[]'::jsonb end;
+    if closed and not coalesce(p_full, false) and exists (select 1 from dd.devices d where d.tenant_id = p_tenant
+        and d.kind = 'phone' and d.login = u->>'login' and not d.revoked) then
+      continue;
+    end if;
+    pw := case when v3 and not closed then u->>'pass_hash' end;
+    reset := u->>'pin_hash' is null and coalesce(u->>'pin_at', '') <> ''
+             and (u->>'pin_at') > coalesce(case when had then cur.reset_at end, '');
+    if had and cur.pin_hash is distinct from (u->>'pin_hash') then
+      delete from dd.sessions s where s.tenant_id = p_tenant and s.login = u->>'login' and s.via = 'pin'
+        and not exists (select 1 from dd.devices d where d.id = s.device_id and d.login = s.login and d.pin_hash is not null and not d.revoked);
+    end if;
+    if had and v3 and cur.pass_hash is distinct from pw then
+      delete from dd.sessions s where s.tenant_id = p_tenant and s.login = u->>'login' and s.via = 'password';
+    end if;
+    if (closed and (not had or cur.active)) or (reset and had) then
+      delete from dd.sessions where tenant_id = p_tenant and login = u->>'login';
+      update dd.devices set revoked = true, token_hash = null
+        where tenant_id = p_tenant and kind = 'phone' and login = u->>'login' and not revoked;
+      delete from dd.pairs where tenant_id = p_tenant and login = u->>'login';
+    end if;
+    insert into dd.staff(tenant_id, login, name, role, role_title, perms, pin_hash, pin_at, reset_at, updated_at, active, pass_hash, src)
+    values (p_tenant, u->>'login', coalesce(u->>'name', ''), coalesce(u->>'role', ''), coalesce(u->>'role_title', ''),
+            coalesce(u->'perms', '[]'::jsonb), u->>'pin_hash', u->>'pin_at', case when reset then u->>'pin_at' end, now(),
+            not closed, pw, coalesce(p_v, 2))
+    on conflict (tenant_id, login) do update set name = excluded.name, role = excluded.role, role_title = excluded.role_title,
+      perms = excluded.perms, updated_at = now(), active = excluded.active,
+      fails = case when dd.staff.pin_hash is distinct from excluded.pin_hash
+                     or dd.staff.pass_hash is distinct from excluded.pass_hash then 0 else dd.staff.fails end,
+      locked_until = case when dd.staff.pin_hash is distinct from excluded.pin_hash
+                            or dd.staff.pass_hash is distinct from excluded.pass_hash then null else dd.staff.locked_until end,
+      pin_hash = excluded.pin_hash, pin_at = excluded.pin_at, pass_hash = excluded.pass_hash,
+      reset_at = case when reset then excluded.pin_at else dd.staff.reset_at end,
+      src = greatest(dd.staff.src, excluded.src);
+    n := n + 1;
+  end loop;
+  delete from dd.sessions s where s.tenant_id = p_tenant
+    and not exists (select 1 from dd.staff st where st.tenant_id = s.tenant_id and st.login = s.login and st.active
+                    and case when s.via = 'password' then st.pass_hash is not null
+                             else st.pin_hash is not null
+                                  or exists (select 1 from dd.devices d where d.id = s.device_id and d.login = s.login and not d.revoked)
+                        end);
+  return n;
+end $$;
+
+revoke all on all functions in schema dd from public, anon, authenticated;

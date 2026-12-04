@@ -207,6 +207,16 @@ textarea.inp{min-height:84px;resize:vertical}
 .gate.cert .sec{margin-top:18px}
 .why .steps{margin-top:6px;padding-left:30px}
 .why .steps li{margin-bottom:6px}
+/* 3.25: «Войти по паролю» under the PIN pad and the way back; a position with no screens in the phone yet */
+.gate .pwbtn{margin-top:10px;min-height:46px}
+.pad+.pwbtn{max-width:320px;margin:14px auto 0}
+.gate form{margin:0}
+.soon{display:flex;margin:0 0 18px}
+.soon-ico{width:64px;height:64px;border-radius:20px;background:var(--accent-soft);color:var(--accent-ink);display:grid;place-items:center}
+.soon-ico .ico{width:34px;height:34px}
+.gate .who+.acts{margin-top:16px}
+/* the whole name on «скоро появится»: on two lines rather than cut */
+.who.full .t b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal}
 
 /* 3.26: the nurse — big type and buttons everywhere (17–18 px, 60 px), the home of big tiles (the design «Д»), the shift,
    «Записать расход» in two steps with a button at the bottom; words never broken in the middle, a number held with its unit */

@@ -5,9 +5,9 @@
    joins by a code a connected one makes.
    3.18.3: «Подключить мой телефон» first — a one-time QR of the employee signed in here: the camera of the phone opens it, the
    person makes up a PIN of their own, and that phone is theirs. The clinic's QR with a PIN made at the computer is second. */
-const SP_PIN = "«Мой профиль» → «Телефон: склад и сканер» → «ПИН для общего QR клиники»";
-const SP_STOCK = ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"];
-const spMine = () => !!(ME && ME.login && (ME.perms || []).some(p => SP_STOCK.includes(p)));
+const SP_PIN = "«Мой профиль» → «Мой телефон» → «ПИН для общего QR клиники»";
+/* 3.25: every employee binds their own phone (the phone shows what their position has there) */
+const spMine = () => !!(ME && ME.login);
 
 /* the personal QR in `box`: 15 minutes, one phone; «Новый QR-код» replaces it (a forgotten PIN, another phone) */
 async function spPair(box) {
@@ -43,7 +43,7 @@ async function spPair(box) {
 /* «Мой профиль» and the tab: the block «Подключить мой телефон» (one press — the QR) */
 function spMyPhoneHtml(id) {
   return `<p class="hint">Наведите камеру телефона на ваш личный QR-код и придумайте свой ПИН из 6 цифр — больше ничего не нужно.
-    Забыли ПИН или новый телефон — подключите ещё раз.</p>
+    Войти можно и логином и паролем программы. Забыли ПИН или новый телефон — подключите ещё раз.</p>
     <div id="${id}"><div class="row"><button class="btn" data-pair>Подключить мой телефон</button></div></div>`;
 }
 function spBindMyPhone(root, id) {
@@ -144,7 +144,7 @@ function spConnected(body, st) {
         <dt>Ждёт отправки</dt><dd id="spPending">${st.pending ? `${st.pending} строк` : "ничего"}</dd>
         <dt>Компьютеров</dt><dd>${st.laptops || 1}</dd>
         <dt>Телефонов</dt><dd>${st.phones || 0}</dd>
-        <dt>С правами склада</dt><dd>${st.staff ? `${st.staff} сотр.` : "никого"}</dd>
+        <dt>Могут войти с телефона</dt><dd>${st.staff ? `${st.staff} сотр.` : "никого"}</dd>
       </dl>
       <p class="hint">Склад, оборудование, заявки и списания на согласовании ходят туда и обратно раз в минуту. Пациентов в облаке нет.</p>
       <div class="row"><button class="btn" id="spSync">Синхронизировать</button>${dir ? `<button class="btn ghost" id="spLeave">Отключить этот компьютер</button>` : ""}<span class="msg" id="spMsg"></span></div>
@@ -208,7 +208,7 @@ async function spLoadWifi() {
   box.innerHTML = `<h3>Без интернета — через Wi-Fi клиники</h3>
     <p class="hint">Когда в клинике нет интернета, склад на телефоне работает прямо с этим компьютером по Wi-Fi клиники. Телефон один раз
       подключают через интернет (свой QR-код выше), дальше в приложении склада: <b>Профиль → «Склад через Wi-Fi клиники»</b> —
-      или плашка, когда облако не отвечает. Вход тем же ПИН-кодом.</p>
+      или плашка, когда облако не отвечает. Вход тем же ПИН-кодом или паролем программы.</p>
     ${w.http ? `<dl class="sp-dl">
         <dt>Без сканера</dt><dd class="mono">${esc(w.http)}</dd>
         ${w.full && w.https ? `<dt>Со сканером</dt><dd class="mono">${esc(w.https)}</dd>` : ""}
@@ -261,18 +261,45 @@ async function spRefreshState() {
 
 /* the clinic's QR (before 3.18.3 the only way): for whoever has no own QR — the person chooses themselves on the phone and
    types a PIN made at the computer. Each employee connects their own phone easier at their own computer session. */
+function spClinicQrHtml(p) {
+  return `<div class="sp-qr">${p.qr ? `<img src="${p.qr}" alt="QR-код склада клиники для телефона">` : ""}
+        <div><p class="hint"><b>Проще всего:</b> каждый сотрудник входит в программу под своим именем и нажимает «Подключить мой телефон»
+          (здесь или в «Мой профиль») — свой QR-код, свой ПИН.</p>
+          <ol class="sp-steps">
+            <li>Общий QR-код: сотрудник наводит камеру телефона, выбирает себя и вводит ПИН из 6 цифр, созданный в программе: ${SP_PIN}.
+              Или входит логином и паролем программы — «Войти по паролю».</li></ol>
+          <p class="hint">Камера не открывает ссылку? Откройте на телефоне <b>${esc(p.app.replace(/^https?:\/\//, ""))}</b> и введите код клиники:</p>
+          <div class="sp-code mono">${esc(p.code)}</div></div></div>`;
+}
 async function spLoadQr(mine) {
   const h = mine ? "Общий QR-код клиники" : "Подключить телефон";
   try {
     const p = await api.stock_cloud_phone();
     if (!$("#spPhone")) return;
-    const qr = `<div class="sp-qr">${p.qr ? `<img src="${p.qr}" alt="QR-код склада клиники для телефона">` : ""}
-        <div><p class="hint"><b>Проще всего:</b> каждый сотрудник входит в программу под своим именем и нажимает «Подключить мой телефон»
-          (здесь или в «Мой профиль») — свой QR-код, свой ПИН.</p>
-          <ol class="sp-steps">
-            <li>Общий QR-код: сотрудник наводит камеру телефона, выбирает себя и вводит ПИН из 6 цифр, созданный в программе: ${SP_PIN}.</li></ol>
-          <p class="hint">Камера не открывает ссылку? Откройте на телефоне <b>${esc(p.app.replace(/^https?:\/\//, ""))}</b> и введите код клиники:</p>
-          <div class="sp-code mono">${esc(p.code)}</div></div></div>`;
+    const qr = spClinicQrHtml(p);
     $("#spPhone").innerHTML = mine ? `<details class="sp-more sp-clinic"><summary>${h}: для тех, кто создал ПИН на компьютере</summary>${qr}</details>` : `<h3>${h}</h3>${qr}`;
   } catch (e) { if ($("#spPhone")) $("#spPhone").innerHTML = `<h3>${h}</h3><div class="warn-line bad">${esc(errText(e))}</div>`; }
+}
+
+/* 3.25: Настройки → «Телефоны»: one's own QR (anyone signed in) and the clinic's QR (when the stock is in the cloud) */
+async function loadPhoneSettings() {
+  const my = $("#setMyPhoneBody"), cl = $("#setClinicQrBody");
+  if (!my || !cl) return;
+  const toStock = `<a href="#" data-sp-stock>Склад → Телефон</a>`;
+  my.innerHTML = spMine() ? spMyPhoneHtml("setPairBox") + `<p class="hint">Без интернета склад на телефоне работает через Wi-Fi клиники:
+      ${toStock} → «Без интернета — через Wi-Fi клиники».</p>`
+    : `<p class="hint">Войдите в программу под своим именем — QR-код подключит телефон к вам.</p>`;
+  if (spMine()) spBindMyPhone(my, "setPairBox");
+  const bind = () => $$("[data-sp-stock]", $("#view-settings")).forEach(x => x.onclick = (e) => { e.preventDefault(); stockGo("stock", "phone"); });
+  bind();
+  cl.innerHTML = `<p class="hint">Загружаем QR-код…</p>`;
+  let st;
+  try { st = await api.stock_cloud_status(); } catch (e) { cl.innerHTML = `<div class="warn-line bad">${esc(errText(e))}</div>`; return; }
+  if (!st.configured) {
+    cl.innerHTML = `<p class="hint">Общий QR-код появится, когда склад подключится к облаку: откройте ${toStock} или нажмите «Подключить мой телефон» выше.</p>`;
+  } else {
+    try { cl.innerHTML = spClinicQrHtml(await api.stock_cloud_phone()); }
+    catch (e) { cl.innerHTML = `<div class="warn-line bad">${esc(errText(e))}</div>`; }
+  }
+  bind();
 }

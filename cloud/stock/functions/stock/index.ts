@@ -15,6 +15,10 @@
 //          /p/me · /p/pull {since} · /p/op {op, kind, id, …} · /p/logout (X-DD-Session)
 //          3.18.3: /p/pair_info {token} · /p/pair {token, pin, name} → a phone bound to that person, signed in at once ·
 //          /p/login {pin} on a bound phone (the person is the phone's) · /p/pin {old, pin} (X-DD-Session) — a new PIN
+//          3.25: every active employee signs in, with every right of their position (`me().perms`); the rows of the stock
+//          still go only to the rights of the stock (`can`, ppull). /p/login {login, password} — the login and password of the
+//          program (its PBKDF2 hash comes from the laptops like the PIN's; on a bound phone only as the phone's person); a
+//          wrong password counts with the wrong PINs. No hash is ever in an answer to a phone.
 // Shift:   3.26 /p/op kind «shift» {what: in|out, location_id} — a row of shift_marks; the laptops put it into their
 //          timesheet (app/timesheet.py apply_phone_marks). The doctors' hours by chair come from a laptop as stock_settings
 //          «doc_hours» (no patients).
@@ -32,7 +36,10 @@ const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_doc
   "stock_requests", "stock_approvals", "material_docs"]);
 const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"]);
 const EQ_MONEY = ["price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual"];
-const PHONE_PERMS = ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting"];
+const PHONE_PERMS = ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting"];  // a list before 3.25
+const PERM_RE = /^[a-z][a-z0-9_]{1,39}$/;   // 3.25: every right of the position (app/auth.py PERM_KEYS) — `can` reads the stock's
+const HASH_RE = /^pbkdf2\$\d+\$[0-9a-f]+\$[0-9a-f]+$/;
+const PASS_MAX = 256;
 const MAX_PUSH = 500;
 const PIN_FAILS = 5;
 const LOCK_MIN = 15;
@@ -50,6 +57,9 @@ const DEMO_KEEP_DAYS = 30;            // a demo clinic no laptop has opened this
 const INVITE_H = 24;                  // a code for another computer of the clinic
 const PAIR_MIN = 15;                  // 3.18.3: the personal QR «Подключить мой телефон»
 const PIN_ROUNDS = 240_000;           // the PIN a person makes up on a bound phone: PBKDF2-SHA256, as the laptops hash theirs
+// 3.25: an unknown login costs the same PBKDF2 as a known one — the answer's time does not tell which logins exist
+const DUMMY_HASH = `pbkdf2$${PIN_ROUNDS}$${"00".repeat(16)}$${"00".repeat(32)}`;
+const LOCKED = (w: number) => `Слишком много неудачных попыток входа. Подождите ${w} мин.`;
 
 // ------------------------------------------------------------------------------------------------------------- helpers --
 class E extends Error {
@@ -252,10 +262,12 @@ async function phone(req: Request): Promise<Ctx> {
                         from dd.sessions s join dd.staff st on st.tenant_id = s.tenant_id and st.login = s.login
                         join dd.tenants t on t.id = s.tenant_id join dd.devices d on d.id = s.device_id
                         where s.token_hash = ${await sha(s)} and s.expires_at > now()`;
-  // 3.18.3: the person still has rights of the stock, and either a PIN made at the computer or this phone bound to them
+  // 3.18.3: the person is still active and still has the way the session was opened: the PIN made at the computer or this
+  // phone bound to them; 3.25: or the password of the program («password»)
   const bound = r && r.device.login === r.login && !!r.device.pin_hash;
-  if (!r || !(r.staff.perms || []).length || !(r.staff.pin_hash || bound) || r.device.revoked || r.tenant.status !== "active")
-    throw new E("Войдите по ПИН-коду заново", 401);
+  const way = r && (r.via === "password" ? !!r.staff.pass_hash : !!(r.staff.pin_hash || bound));
+  if (!r || !r.staff.active || !way || r.device.revoked || r.tenant.status !== "active")
+    throw new E("Войдите заново", 401);
   sql`update dd.sessions set last_seen = now() where token_hash = ${r.token_hash}`.catch(() => {});
   return { tenant: r.tenant, device: r.device, user: r.staff, perms: new Set(r.staff.perms || []), node: "p" + r.device.id };
 }
@@ -423,14 +435,20 @@ async function lpull(ctx: Ctx, f: any) {
   return { rows: r.rows, seq: r.seq, more: r.rows.length >= lim };
 }
 
+const hashOf = (v: unknown) => { const s = String(v || ""); return s.length <= 300 && HASH_RE.test(s) ? s : null; };
+
 async function staff(ctx: Ctx, f: any) {
+  const v = Math.max(0, Math.min(Math.trunc(Number(f.v) || 0), 9));
   const list = (Array.isArray(f.staff) ? f.staff : []).slice(0, 500).map((u: any) => ({
     login: clean(u.login, 60).toLowerCase(), name: clean(u.name, 120), role: clean(u.role, 40), role_title: clean(u.role_title, 80),
-    perms: (Array.isArray(u.perms) ? u.perms : []).filter((p: string) => PHONE_PERMS.includes(p)),
-    pin_hash: /^pbkdf2\$\d+\$[0-9a-f]+\$[0-9a-f]+$/.test(String(u.pin_hash || "")) ? u.pin_hash : null, pin_at: clean(u.pin_at, 20) || null,
+    perms: [...new Set((Array.isArray(u.perms) ? u.perms : []).map((p: unknown) => String(p))
+      .filter((p: string) => v >= 3 ? PERM_RE.test(p) : PHONE_PERMS.includes(p)))].slice(0, 100),
+    pin_hash: hashOf(u.pin_hash), pin_at: clean(u.pin_at, 20) || null,
+    // 3.25 (`v` 3): who may sign in, and the hash of the password of the program
+    active: v >= 3 ? u.active === true : undefined, pass_hash: v >= 3 && u.active === true ? hashOf(u.pass_hash) : null,
   })).filter((u: any) => u.login);
-  // 3.18.3: `v` 2 — the whole list (everyone with rights, with or without a PIN made at the computer)
-  const [r] = await sql`select dd.set_staff(${ctx.tenant.id}, ${sql.json(list)}::jsonb, ${Number(f.v) >= 2}::boolean) as n`;
+  // 3.18.3: `v` 2 — the whole list (everyone with rights of the stock); 3.25: `v` 3 — everyone, every right, the password's hash
+  const [r] = await sql`select dd.set_staff(${ctx.tenant.id}, ${sql.json(list)}::jsonb, ${v >= 2}::boolean, ${v}::int) as n`;
   return { ok: true, staff: r.n };
 }
 
@@ -438,8 +456,8 @@ async function staff(ctx: Ctx, f: any) {
 // before, so the cloud knows their rights). A new one replaces the person's unused ones; only its hash is kept.
 async function pair(ctx: Ctx, f: any) {
   const lg = clean(f.login, 60).toLowerCase();
-  const [u] = await sql`select login, name, perms from dd.staff where tenant_id = ${ctx.tenant.id} and login = ${lg}`;
-  if (!u || !(u.perms || []).length) throw new E("У этого сотрудника нет прав склада — телефон не подключить", 403);
+  const [u] = await sql`select login, name, active from dd.staff where tenant_id = ${ctx.tenant.id} and login = ${lg}`;
+  if (!u || !u.active) throw new E("Учётная запись сотрудника не активна — телефон не подключить", 403);
   await sql`delete from dd.pairs where expires_at < now() - interval '1 day'`;
   await sql`delete from dd.pairs where tenant_id = ${ctx.tenant.id} and login = ${lg} and used_at is null`;
   const [r] = await sql`select dd.rand_code(20) as c`;
@@ -518,37 +536,43 @@ async function hello(req: Request, f: any) {
 
 async function staffList(tenant: string) {
   return (await sql`select login, name, role_title from dd.staff where tenant_id = ${tenant} and pin_hash is not null
-                    and perms <> '[]'::jsonb order by name`)
+                    and active order by name`)
     .map((r: any) => ({ login: r.login, name: r.name, role_title: r.role_title }));
 }
 
 async function login(req: Request, f: any) {
   const d = await phoneDevice(req);
   const wait = (u: string | null) => u && new Date(u).getTime() > Date.now() ? Math.ceil((new Date(u).getTime() - Date.now()) / 60000) : 0;
+  // 3.25: the login and password of the program instead of the PIN
+  const byPass = f.password !== undefined && f.password !== null;
+  const pass = byPass ? String(f.password).slice(0, PASS_MAX) : "";
+  if (byPass && !pass) throw new E("Введите пароль");
+  if (byPass && !d.login && !clean(f.login, 60)) throw new E("Введите логин");
   let w = wait(d.locked_until);
-  if (w) throw new E(`Слишком много неверных ПИН-кодов. Подождите ${w} мин.`, 429);
-  // 3.18.3: a phone bound to a person signs in only as them, by the PIN they made up on it
+  if (w) throw new E(LOCKED(w), 429);
+  // 3.18.3: a phone bound to a person signs in only as them, by the PIN they made up on it (3.25: or by their password)
   const own = !!(d.login && d.pin_hash);
   const [u] = await sql`select * from dd.staff where tenant_id = ${d.tenant_id} and login = ${own ? d.login : clean(f.login, 60).toLowerCase()}`;
-  if (u && (w = wait(u.locked_until))) throw new E(`Слишком много неверных ПИН-кодов. Подождите ${w} мин.`, 429);
-  if (u && !(u.perms || []).length) throw new E("У вашей должности больше нет доступа к складу", 403);
+  if (u && (w = wait(u.locked_until))) throw new E(LOCKED(w), 429);
+  if (u && !u.active && !byPass) throw new E("Ваша учётная запись отключена. Обратитесь к директору.", 403);
   const pin = String(f.pin ?? "");
-  const ok = !!u && /^\d{6}$/.test(pin) && await checkPin(pin, own ? d.pin_hash : u.pin_hash);
+  const ok = byPass ? await checkPin(pass, u && u.active && u.pass_hash ? u.pass_hash : DUMMY_HASH) && !!(u && u.active && u.pass_hash)
+    : !!u && /^\d{6}$/.test(pin) && await checkPin(pin, own ? d.pin_hash : u.pin_hash);
   if (!ok) {
-    // 5 wrong PINs — on this phone (whoever was tried) or for this person (on any phone) — and a pause of 15 minutes
+    // 5 wrong PINs or passwords — on this phone (whoever was tried) or for this person (on any phone) — and a pause of 15 minutes
     await sql`update dd.devices set fails = case when fails + 1 >= ${PIN_FAILS} then 0 else fails + 1 end,
               locked_until = case when fails + 1 >= ${PIN_FAILS} then now() + interval '15 minutes' else locked_until end
               where id = ${d.id}`;
     if (u) await sql`update dd.staff set fails = case when fails + 1 >= ${PIN_FAILS} then 0 else fails + 1 end,
                      locked_until = case when fails + 1 >= ${PIN_FAILS} then now() + interval '15 minutes' else locked_until end
                      where tenant_id = ${u.tenant_id} and login = ${u.login}`;
-    throw new E("Неверный ПИН-код", 403);
+    throw new E(byPass ? "Неверный логин или пароль" : "Неверный ПИН-код", 403);
   }
   await sql`update dd.devices set fails = 0, locked_until = null, last_seen = now() where id = ${d.id}`;
   await sql`update dd.staff set fails = 0, locked_until = null where tenant_id = ${u.tenant_id} and login = ${u.login}`;
-  const tok = token();
-  await sql`insert into dd.sessions(token_hash, tenant_id, device_id, login, expires_at, last_seen)
-            values (${await sha(tok)}, ${d.tenant_id}, ${d.id}, ${u.login}, now() + ${SESSION_H + " hours"}::interval, now())`;
+  const tok = token(), via = byPass ? "password" : own ? "own" : "pin";
+  await sql`insert into dd.sessions(token_hash, tenant_id, device_id, login, expires_at, last_seen, via)
+            values (${await sha(tok)}, ${d.tenant_id}, ${d.id}, ${u.login}, now() + ${SESSION_H + " hours"}::interval, now(), ${via})`;
   return { session: tok, hours: SESSION_H, user: me({ user: u, perms: new Set(u.perms), tenant: d.tenant } as Ctx) };
 }
 
@@ -574,7 +598,7 @@ async function pairOf(req: Request, f: any) {
   if (p.used_at) throw new E("Этот QR-код уже использован. " + AGAIN, 410);
   if (new Date(p.expires_at).getTime() < Date.now()) throw new E("QR-код устарел. " + AGAIN, 410);
   if (p.tenant.status !== "active") throw new E("Облако склада клиники отключено. Свяжитесь с поддержкой.", 403);
-  if (!p.staff || !(p.staff.perms || []).length) throw new E("У вашей должности нет доступа к складу", 403);
+  if (!p.staff || !p.staff.active) throw new E("Ваша учётная запись отключена. Обратитесь к директору.", 403);
   return p;
 }
 
@@ -596,8 +620,8 @@ async function pairPhone(req: Request, f: any) {
             values (${id}, ${p.tenant_id}, 'phone', ${clean(f.name, 80) || "Телефон"}, ${await sha(tok)}, now(), ${st.login},
                     ${await makePin(pin)}, now())`;
   const ses = token();
-  await sql`insert into dd.sessions(token_hash, tenant_id, device_id, login, expires_at, last_seen)
-            values (${await sha(ses)}, ${p.tenant_id}, ${id}, ${st.login}, now() + ${SESSION_H + " hours"}::interval, now())`;
+  await sql`insert into dd.sessions(token_hash, tenant_id, device_id, login, expires_at, last_seen, via)
+            values (${await sha(ses)}, ${p.tenant_id}, ${id}, ${st.login}, now() + ${SESSION_H + " hours"}::interval, now(), 'own')`;
   return { device: id, token: tok, clinic: p.tenant.name, demo: !!p.tenant.demo, login: st.login, session: ses, hours: SESSION_H,
     user: me({ user: st, perms: new Set(st.perms), tenant: p.tenant } as Ctx) };
 }
@@ -608,7 +632,7 @@ async function newPin(ctx: Ctx, f: any) {
   if (d.login !== ctx.user.login || !d.pin_hash)
     throw new E("Этот телефон не привязан к вам. Подключите его: на компьютере «Подключить мой телефон».", 400);
   const [x] = await sql`select locked_until from dd.devices where id = ${d.id}`;
-  if (x.locked_until && new Date(x.locked_until).getTime() > Date.now()) throw new E("Слишком много неверных ПИН-кодов. Подождите.", 429);
+  if (x.locked_until && new Date(x.locked_until).getTime() > Date.now()) throw new E("Слишком много неудачных попыток. Подождите.", 429);
   if (!/^\d{6}$/.test(String(f.old ?? "")) || !(await checkPin(String(f.old), d.pin_hash))) {
     await sql`update dd.devices set fails = case when fails + 1 >= ${PIN_FAILS} then 0 else fails + 1 end,
               locked_until = case when fails + 1 >= ${PIN_FAILS} then now() + interval '15 minutes' else locked_until end
@@ -620,6 +644,8 @@ async function newPin(ctx: Ctx, f: any) {
   return { ok: true, message: "ПИН-код изменён" };
 }
 
+// 3.25: `perms` — every right of the position (the phone picks the screens of a role by them); `can` — what the stock lets
+// this person see and do, keyed on the rights of the stock as before
 function me(ctx: Ctx) {
   const p = ctx.perms;
   return { login: ctx.user.login, name: ctx.user.name, role_title: ctx.user.role_title, perms: [...p], clinic: ctx.tenant.name,
