@@ -423,6 +423,28 @@ def delete(model: str):
     return status()
 
 
+# ---------------------------------------------------------------- pictures --
+_seeing: dict = {}
+
+
+def can_see(model: str) -> bool:
+    """3.32: does the model read pictures (Gemma 3 does, Qwen 2.5 does not; «dental-desk» as the model it is built on).
+    Ollama says so in /api/show («capabilities»: vision, or a projector of the picture); remembered per model."""
+    if not model:
+        return False
+    if model in _seeing:
+        return _seeing[model]
+    import requests  # noqa: PLC0415
+    try:
+        r = requests.post(f"{ensure()}/api/show", json={"model": model}, timeout=10)
+        j = r.json() if r.status_code == 200 else {}
+    except (ValueError, requests.RequestException):
+        return False
+    caps = j.get("capabilities") or []
+    _seeing[model] = "vision" in caps or bool(j.get("projector_info"))
+    return _seeing[model]
+
+
 # ------------------------------------------------------------------- chat --
 def chat(messages, model: str, timeout=300, max_tokens=None) -> str:
     """max_tokens — the longest answer (Ollama's num_predict): a short text is short and quick."""

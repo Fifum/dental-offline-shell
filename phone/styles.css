@@ -181,7 +181,9 @@ textarea.inp{min-height:84px;resize:vertical}
 @keyframes up{from{transform:translateY(12px);opacity:0}}
 /* 3.16: photos of equipment — the two ways to add one, then the previews of what this phone sent, with where each is now */
 .ph-acts{margin:0 0 10px;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
-.ph-acts .btn{font-size:15px;padding:0 10px;white-space:nowrap}
+.ph-acts .btn{font-size:15px;padding:0 8px;gap:6px;white-space:nowrap}
+.ph-acts .btn .ico{flex:none;width:20px;height:20px}  /* 3.32: the camera kept whole at 360 px (it shrank to a dot) */
+@media (max-width:359px){.ph-acts{grid-template-columns:1fr}}  /* «Сфотографировать» and «Из галереи» one under the other */
 .ph-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
 .ph{position:relative;flex:0 0 auto;width:112px;height:112px;margin:0;border-radius:12px;overflow:hidden;background:var(--sunken);border:1px solid var(--line);scroll-snap-align:start}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
@@ -447,7 +449,7 @@ textarea.inp{min-height:84px;resize:vertical}
 @media (max-height:700px){.ucard .pic{height:100px}.ucard .pic img{max-height:84px}.ucard .nm b{font-size:18px}}
 .bottombtn{position:fixed;left:16px;right:16px;bottom:calc(16px + var(--safe-b));z-index:7;max-width:528px;margin:0 auto;min-height:62px;padding:0 16px;border:0;border-radius:19px;background:var(--accent);color:var(--on-accent);font-size:19px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:var(--btn-shadow);cursor:pointer}
 .bottombtn .ico{stroke-width:2.4}
-.bottombtn[disabled]{opacity:.45;pointer-events:none}
+.bottombtn[disabled]{pointer-events:none;box-shadow:none;background:color-mix(in srgb,var(--accent) 45%,var(--bg));color:color-mix(in srgb,var(--on-accent) 85%,transparent)}  /* solid, not see-through: 3.32 */
 
 /* 3.27 «Задачи»: the tab with its badge, the bell and the first task on the nurse's home (the card «Д»), the tab grouped by the due
    with a big «Сделано», «Поставить задачу»; a number keeps its words (&nbsp; in the labels), names wrap whole */
@@ -706,6 +708,67 @@ a.tkc-done{text-decoration:none}
   .ms-card.dsh .hd b{font-size:18px}.ms-card.dsh>button{padding:0 14px}
   #osend{font-size:16.5px}#osend .ico{display:none}}  /* «Отправить заявку · 2 позиции» on one line */
 @media (max-width:374px){.cn{padding:10px 9px 11px}.cn b{font-size:23px}.cn small{font-size:13px}.sr .v b{font-size:17px}}
+/* 3.32 «Новый материал по фото»: the photo (or the box to take it), what was read, the card's fields, «Принять сразу» */
+.mp-box{position:relative;display:grid;place-items:center;align-content:center;gap:10px;margin-top:12px;aspect-ratio:4/3;border-radius:22px;border:2px dashed var(--line);background:var(--panel);text-align:center;padding:18px;cursor:pointer}
+.mp-box .big{width:74px;height:74px;border-radius:22px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;box-shadow:var(--scan-shadow)}
+.mp-box .big .ico{width:36px;height:36px;stroke-width:2}
+.mp-box b{font-size:20px;font-weight:800;letter-spacing:-.01em}
+.mp-box small{font-size:15px;color:var(--muted);max-width:260px}
+.mp-box+.ph-acts{margin-top:12px}
+.nm-hint{font-size:14px;line-height:1.4;color:var(--muted);margin:2px 2px 0}
+.mp-shot{position:relative;margin-top:12px;border-radius:22px;overflow:hidden;background:var(--sunken);border:1px solid var(--line)}
+.mp-shot img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.mp-again{position:absolute;right:10px;top:10px;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 13px;border-radius:12px;background:rgba(20,24,31,.62);color:#fff;font-weight:600;font-size:15px;cursor:pointer}
+.mp-again .ico{width:18px;height:18px}
+.mp-wait{position:absolute;left:10px;right:10px;bottom:10px;padding:12px 14px;border-radius:16px;background:rgba(20,24,31,.74);color:#fff}
+.mp-wait[hidden]{display:none}
+.mp-wait b{display:flex;align-items:center;gap:8px;font-size:16px}
+.mp-wait small{display:block;font-size:13.5px;line-height:1.35;opacity:.88;margin-top:3px}
+.mp-bar{height:6px;border-radius:9px;background:rgba(255,255,255,.22);margin-top:9px;overflow:hidden}
+.mp-bar i{display:block;height:100%;width:45%;border-radius:9px;background:#fff;animation:mpbar 1.4s ease-in-out infinite}
+@keyframes mpbar{from{transform:translateX(-100%)}to{transform:translateX(230%)}}
+.mp-spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;flex:none;animation:mpspin .8s linear infinite}
+@keyframes mpspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mp-bar i{animation:none;width:100%;opacity:.55}.mp-spin{animation:none}}
+.mp-ok{display:flex;align-items:center;gap:10px;margin-top:10px;padding:11px 14px;border-radius:14px;background:var(--ok-soft);color:var(--ok);font-weight:600;font-size:15px;line-height:1.35}
+.mp-ok .ico{flex:none}
+.mp-ok.warn{background:var(--warn-soft);color:var(--warn)}
+.nm .fld>span{display:flex;align-items:center;gap:8px;font-size:15px}
+.nm-ai{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ok-soft);color:var(--ok);flex:none}
+.nm-ai[hidden]{display:none}
+.nm-ai .ico{width:13px;height:13px;stroke-width:3}
+.nm .inp{min-height:56px;border-radius:14px;font-size:17px}
+.nm .inp.big{font-weight:700;font-size:18px}
+.nm textarea.nm-name{min-height:56px;resize:none;overflow:hidden;line-height:1.3;padding-top:15px;padding-bottom:15px}  /* 3.32: a long name in full */
+.nm .inp.skel{background:linear-gradient(90deg,var(--sunken),var(--panel2),var(--sunken));border-color:transparent}
+.nm .inp.skel::placeholder{color:transparent}
+.nm-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.nm-2>.fld{margin:12px 0 0}
+.nm-2[hidden]{display:none}
+.nm-segw button{flex:0 0 auto;min-height:46px;padding:0 16px;border-radius:12px;white-space:normal;text-align:left;line-height:1.2}
+.nm-bar{display:flex;gap:8px}
+.nm-bar .inp{flex:1;min-width:0;font-family:var(--mono);letter-spacing:.04em}
+.nm-bar .inp{min-height:60px}
+.nm-bar .sc{flex:none;width:60px;height:60px;border:1px solid var(--line);border-radius:14px;background:var(--panel);display:grid;place-items:center;color:var(--ink);cursor:pointer}
+.nm-lbl{margin:18px 4px 2px;font-size:15px;font-weight:700;color:var(--ink2)}
+/* the button under the name: a long word of a material («светоотверждаемый») keeps the card's whole width */
+.nm-sim{display:grid;grid-template-columns:62px minmax(0,1fr);column-gap:12px;align-items:center;margin-top:9px;padding:10px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.nm-sim .th{grid-row:1/span 2;align-self:start;width:62px;height:56px;border-radius:12px;background:var(--panel2);border:1px solid var(--line2);display:grid;place-items:center;overflow:hidden}
+.nm-sim .th img{max-width:84%;max-height:46px;object-fit:contain;display:block}
+.nm-sim .th img.own{max-width:100%;max-height:none;width:100%;height:100%;object-fit:cover}
+.nm-sim .t{min-width:0}
+.nm-sim b{display:block;font-size:16px;font-weight:700;line-height:1.22;overflow-wrap:break-word}
+.nm-sim small{display:block;font-size:13.5px;color:var(--muted);margin-top:2px}
+.nm-sim .why{color:var(--accent-ink);font-weight:600}
+.nm-sim button{grid-column:2;justify-self:start;margin-top:8px;min-height:60px;padding:0 18px;border-radius:13px;border:1px solid var(--accent-line);background:var(--panel);color:var(--accent-ink);font:inherit;font-weight:700;font-size:15px;cursor:pointer;white-space:nowrap}
+.nm-qty{margin-top:16px;padding:6px 8px 6px 16px;border-radius:20px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.nm-qty .row1{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.nm-qty .t{min-width:0}
+.nm-qty .t b{display:block;font-size:17px;font-weight:700}
+.nm-qty .t small{display:block;font-size:14px;line-height:1.3;color:var(--muted)}
+.nm-qty .nm-2{padding:0 8px 10px 0}
+@media (max-width:359px){.nm-sim{grid-template-columns:50px minmax(0,1fr);column-gap:9px}.nm-sim .th{width:50px;height:48px}
+  .nm-segw button{padding:0 12px}.mp-box b{font-size:18px}}
 /* the narrowest phone (320 px): the quantity goes under the photo, so a long word of a material («светоотверждаемый») fits
    whole; the tabs and «Выдать всё · N позиций» a little smaller. Last: it overrides the rules above */
 @media (max-width:359px){

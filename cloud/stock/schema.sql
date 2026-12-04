@@ -483,3 +483,29 @@ begin
 end $$;
 
 revoke all on all functions in schema dd from public, anon, authenticated;
+
+-- 3.32 (migration «dd_recog»): «Новый материал по фото». The photo of a package waits here (its picture in the private bucket,
+-- «<tenant>/r-<id>.jpg») until a laptop 3.32 reads it — the OCR of Windows and the program's own AI on the clinic's computer;
+-- nothing of it is read in the cloud. `result` — the fields the laptop found ({fields, engine, error, seconds, by}). The row
+-- goes when the card is made (its picture becomes the card's photo, a row of dd.photos) or a day later with its picture.
+-- `dd.tenants.recog_until` — a phone has «Новый материал» open: the laptops look for photos every few seconds till then;
+-- `recog_at` — a laptop 3.32 was last seen (a phone says «компьютер клиники выключен» when it is long ago).
+create table if not exists dd.recog(
+  tenant_id text not null references dd.tenants(id) on delete cascade,
+  id text not null,
+  login text not null default '',
+  path text not null,
+  size int not null,
+  barcode text not null default '',
+  status text not null default 'new' check (status in ('new', 'done')),
+  claimed_by text,
+  claimed_at timestamptz,
+  result jsonb,
+  created_at timestamptz not null default now(),
+  done_at timestamptz,
+  primary key(tenant_id, id));
+create index if not exists recog_tenant on dd.recog(tenant_id, status, created_at);
+alter table dd.recog enable row level security;
+revoke all on dd.recog from public, anon, authenticated;
+alter table dd.tenants add column if not exists recog_until timestamptz;
+alter table dd.tenants add column if not exists recog_at timestamptz;

@@ -41,6 +41,13 @@
 //          «boss:norms» reaches him too, without the money («cost») for anyone without «accounting».
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
 //          a laptop takes it: /v1/photos (the list, claimed for this laptop) · /v1/photo {id} · /v1/photo_done {ids}.
+// New:     3.32 a new material by the photo of its package («stock_edit»). /p/recog_hello — the screen is open: for the next
+//          minutes the laptops look for photos every few seconds (/v1/photos says «hot») · /p/recog {op, data, barcode} — the
+//          photo waits in the bucket (dd.recog) · /p/recog_get {id} — its state and, once a laptop read it, the fields. A laptop
+//          3.32 reads it (the OCR of Windows and the program's AI, app/mat_recog.py): /v1/recog {min_age} — the oldest photo,
+//          claimed for a while · /v1/recog_done {id, result}. Nothing of the photo is read here. /p/op kind «material_new»
+//          {name, unit, category, manufacturer, description, form, barcode, recog | data, qty, lot, expires} — the card (the
+//          next number «МТ-…»), the photo of recognition becomes its photo, `qty` a receipt to the main stock.
 import postgres from "npm:postgres@3.4.5";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
@@ -72,6 +79,11 @@ const PHOTO_WAITING = 300;            // photos of a clinic no laptop has taken 
 const PHOTO_BYTES = 250_000_000;      // and their bytes (the free plan has 1 GB of storage)
 const PHOTO_CLAIM_MIN = 10;           // a laptop that took the list has the photos to itself this long
 const PHOTO_KEEP_DAYS = 30;           // a photo nobody took is not kept for ever
+const RECOG_KEEP_H = 24;              // 3.32: a photo of a package no card was made of
+const RECOG_CLAIM_S = 180;            // a laptop reading a photo has it to itself this long (Gemma on a processor: about a minute)
+const RECOG_WAITING = 20;             // photos of a clinic waiting to be read at once
+const RECOG_HOT_MIN = 10;             // after «Новый материал» opens on a phone, the laptops look for photos every few seconds
+const RECOG_READY_MIN = 3;            // a laptop that read photos (or said it can) this recently answers soon
 const NEW_PER_IP = 5;                 // new clinics from one address a day (3.18.2: a laptop makes its clinic itself)
 const NEW_PER_HOUR = 60;              // and from everywhere an hour
 const DEMO_KEEP_DAYS = 30;            // a demo clinic no laptop has opened this long goes
@@ -505,7 +517,102 @@ async function photos(ctx: Ctx, f: any) {
                          returning id, equipment_id, material_id, inv_number, size, width, height, taken_by, taken_name, taken_role, taken_at, created_at`;
   const [n] = await sql`select count(*)::int as n from dd.photos where tenant_id = ${ctx.tenant.id}`;
   rows.sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)));
-  return { photos: rows, waiting: n.n };
+  if (!f.recog) return { photos: rows, waiting: n.n };
+  // 3.32: a laptop that reads packages says so with every sync — the phones then wait for it; it hears of a photo waiting
+  await sql`update dd.tenants set recog_at = now() where id = ${ctx.tenant.id}`;
+  return { photos: rows, waiting: n.n, ...(await recogState(ctx)) };
+}
+
+// ------------------------------------------------------------------------------------- 3.32: the photo of a package --
+async function recogState(ctx: Ctx) {
+  const [r] = await sql`select (select count(*)::int from dd.recog where tenant_id = ${ctx.tenant.id} and status = 'new') as n,
+                               coalesce((select recog_until > now() from dd.tenants where id = ${ctx.tenant.id}), false) as hot`;
+  return { recog: r.n, hot: r.hot };
+}
+async function recogReady(ctx: Ctx): Promise<boolean> {
+  const [t] = await sql`select coalesce(recog_at > now() - ${RECOG_READY_MIN + " minutes"}::interval, false) as ok
+                        from dd.tenants where id = ${ctx.tenant.id}`;
+  return !!t?.ok;
+}
+async function recogHello(ctx: Ctx) {
+  need(ctx, "stock_edit");
+  await sql`update dd.tenants set recog_until = now() + ${RECOG_HOT_MIN + " minutes"}::interval where id = ${ctx.tenant.id}`;
+  return { ready: await recogReady(ctx) };
+}
+// the photo waits for a laptop; its id is the phone's own, so a repeat after a lost answer is one photo
+async function recogAdd(ctx: Ctx, f: any) {
+  need(ctx, "stock_edit");
+  const id = clean(f.op, 80);
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) throw new E("Неверная операция");
+  const [had] = await sql`select id from dd.recog where tenant_id = ${ctx.tenant.id} and id = ${id}`;
+  if (!had) {
+    const bytes = photoBytes(f);
+    if (!jpegSize(bytes)) throw new E("Можно отправить только фото в формате JPEG");
+    await recogClean(ctx);
+    const [w] = await sql`select count(*)::int as n from dd.recog where tenant_id = ${ctx.tenant.id} and status <> 'done'`;
+    if (w.n >= RECOG_WAITING) throw new E("Много фото ждут распознавания — подождите минуту", 429);
+    await roomForPhoto(ctx, bytes.length);
+    const path = `${ctx.tenant.id}/r-${id}.jpg`;
+    await putObject(path, bytes);
+    await sql`insert into dd.recog(tenant_id, id, login, path, size, barcode)
+              values (${ctx.tenant.id}, ${id}, ${ctx.user.login}, ${path}, ${bytes.length}, ${clean(f.barcode, 60).replace(/\s+/g, "")})
+              on conflict (tenant_id, id) do nothing`;
+  }
+  await sql`update dd.tenants set recog_until = now() + ${RECOG_HOT_MIN + " minutes"}::interval where id = ${ctx.tenant.id}`;
+  return { id, status: "wait", ready: await recogReady(ctx) };
+}
+async function recogGet(ctx: Ctx, f: any) {
+  need(ctx, "stock_edit");
+  const [r] = await sql`select id, status, result, claimed_at > now() - ${RECOG_CLAIM_S + " seconds"}::interval as busy,
+                               extract(epoch from now() - created_at)::int as age
+                        from dd.recog where tenant_id = ${ctx.tenant.id} and id = ${clean(f.id, 80)}`;
+  if (!r) throw new E("Фото уже нет в облаке — сфотографируйте ещё раз", 404);
+  if (r.status === "done") return { id: r.id, status: "done", result: r.result };
+  return { id: r.id, status: r.busy ? "work" : "wait", age: r.age, ready: await recogReady(ctx), ...(r.result ? { result: r.result } : {}) };
+}
+// the photos nobody made a card of, a day later (with their pictures)
+async function recogClean(ctx: Ctx) {
+  const old = await sql`delete from dd.recog where tenant_id = ${ctx.tenant.id}
+                        and created_at < now() - ${RECOG_KEEP_H + " hours"}::interval returning path`;
+  if (old.length) await Promise.resolve(dropObjects(old.map((r: any) => r.path))).catch((e) => console.error("recog: old", e));
+}
+// a laptop takes the oldest photo waiting (a laptop without the AI leaves it a few seconds to one with it: `min_age`)
+async function lrecog(ctx: Ctx, f: any) {
+  await recogClean(ctx);
+  await sql`update dd.tenants set recog_at = now() where id = ${ctx.tenant.id}`;
+  const age = Math.max(0, Math.min(Number(f.min_age) || 0, 120));
+  const [r] = await sql`update dd.recog set claimed_by = ${ctx.device.id}, claimed_at = now()
+                        where tenant_id = ${ctx.tenant.id} and id = (
+                          select id from dd.recog where tenant_id = ${ctx.tenant.id} and status = 'new'
+                          and created_at < now() - ${age + " seconds"}::interval
+                          and (claimed_by is null or claimed_at < now() - ${RECOG_CLAIM_S + " seconds"}::interval)
+                          order by created_at limit 1 for update skip locked)
+                        returning id, path, barcode`;
+  const st = await recogState(ctx);
+  if (!r) return { item: null, ...st };
+  let data = "";
+  try { data = b64(await getObject(r.path)); } catch (e) {
+    console.error("recog: object", e);
+    await sql`update dd.recog set status = 'done', result = ${sql.json({ fields: {}, engine: "none", error: "Фото потерялось в облаке" })}::jsonb
+              where tenant_id = ${ctx.tenant.id} and id = ${r.id}`;
+    return { item: null, ...st };
+  }
+  return { item: { id: r.id, data, barcode: r.barcode }, ...st };
+}
+async function lrecogDone(ctx: Ctx, f: any) {
+  const id = clean(f.id, 80), res = f.result && typeof f.result === "object" ? f.result : {};
+  const text = JSON.stringify(res);
+  if (text.length > 16000) throw new E("Слишком большой ответ", 413);
+  const fields: Record<string, string> = {};
+  for (const [k, v] of Object.entries(res.fields || {})) if (typeof v === "string" && /^[a-z_]{2,20}$/.test(k)) fields[k] = clean(v, 200);
+  const out = { fields, engine: clean(res.engine, 10), error: clean(res.error, 300), seconds: Number(res.seconds) || 0, by: ctx.device.name };
+  // `partial` — the reading of the text, in a second, while the AI still looks: the phone fills the fields with it at once
+  const d = f.partial
+    ? await sql`update dd.recog set result = ${sql.json(out)}::jsonb, claimed_at = now()
+                where tenant_id = ${ctx.tenant.id} and id = ${id} and status <> 'done' and claimed_by = ${ctx.device.id} returning id`
+    : await sql`update dd.recog set status = 'done', result = ${sql.json(out)}::jsonb, done_at = now()
+                where tenant_id = ${ctx.tenant.id} and id = ${id} and status <> 'done' returning id`;
+  return { done: d.length };
 }
 
 async function photo(ctx: Ctx, f: any) {
@@ -677,7 +784,7 @@ function me(ctx: Ctx) {
       request: p.has("stock_edit") || p.has("stock_ops") || p.has("stock_request"),  // 3.31: the doctor's
       handle_requests: p.has("stock_edit") || p.has("stock_approve"),
       transfer: p.has("stock_edit") || p.has("stock_ops"), barcode: p.has("stock_edit"), photo: p.has("equipment"),
-      photo_mat: p.has("stock_edit") || p.has("stock_ops"),
+      photo_mat: p.has("stock_edit") || p.has("stock_ops"), newmat: p.has("stock_edit"),  // 3.32 «Новый материал по фото»
       // 3.30: purchases and shortages — the управляющий up to the limit, the director above it
       control: p.has("stock_control") || p.has("stock_control_all"), control_all: p.has("stock_control_all") } };
 }
@@ -1335,6 +1442,85 @@ async function opBarcode(ctx: Ctx, f: any) {
   return { id: m.data.id, message: "Штрихкод привязан" };
 }
 
+// 3.32: the next number of a material, as the laptops make it (stock._next_mat_number): the prefix of the last numbered one
+// goes on (МТ-0147 → МТ-0148), the first is МТ-0001
+async function nextMatNumber(ctx: Ctx) {
+  const rows = await sql`select data->>'number' as n from dd.rows where tenant_id = ${ctx.tenant.id} and tbl = 'materials'
+                         and data is not null and coalesce(data->>'number', '') <> '' order by coalesce(data->>'created_at', ''), seq`;
+  const parsed = rows.map((r: any) => String(r.n).trim().match(/^(.*?)(\d+)$/)).filter(Boolean) as RegExpMatchArray[];
+  if (!parsed.length) return "МТ-0001";
+  const prefix = parsed[parsed.length - 1][1];
+  const same = parsed.filter((m) => m[1] === prefix).map((m) => m[2]);
+  const used = new Set(rows.map((r: any) => String(r.n).trim()));
+  const width = Math.max(...same.map((x) => x.length));
+  let nxt = Math.max(...same.map((x) => Number(x))) + 1;
+  while (used.has(prefix + String(nxt).padStart(width, "0"))) nxt++;
+  return prefix + String(nxt).padStart(width, "0");
+}
+
+// 3.32 «Новый материал по фото»: the card, as «Новая карточка» of the program makes it; its photo is the one the phone sent for
+// recognition (it becomes a photo of the card, as one of «material_photo»: a laptop takes it into the gallery) or one sent now;
+// `qty` — the package in hand is received at once (the main stock, with its lot and «годен до»)
+async function opMaterialNew(ctx: Ctx, f: any) {
+  need(ctx, "stock_edit");
+  const name = clean(f.name, 200).replace(/\s+/g, " ");
+  if (!name) throw new E("Укажите название материала");
+  const bar = clean(f.barcode, 60).replace(/\s+/g, "");
+  if (bar) {
+    const [dup] = await sql`select data->>'name' as name from dd.rows where tenant_id = ${ctx.tenant.id} and tbl = 'materials'
+                            and data->>'barcode' = ${bar} and coalesce((data->>'active')::int, 1) = 1 limit 1`;
+    if (dup) throw new E(`Штрихкод ${bar} уже указан у материала «${dup.name}»`);
+  }
+  const q = f.qty === undefined || f.qty === null || f.qty === "" ? 0 : num(f.qty);
+  if (q < 0) throw new E("Количество не может быть меньше нуля");
+  const lot = clean(f.lot, 60), exp = q > 0 ? day(f.expires, "Годен до") : "";
+  const id = "M-" + hid(5), at = localNow(ctx), number = await nextMatNumber(ctx);
+  const items: W[] = [{ t: "materials", k: ks([id]), row: { id, code: "", name, unit: clean(f.unit, 20) || "шт",
+    category: clean(f.category, 100), min_qty: 0, price: 0, barcode: bar, comment: "", active: 1, created_at: at, photo_id: null,
+    number, manufacturer: clean(f.manufacturer, 120), description: clean(f.description, 200), form: clean(f.form, 120),
+    shelf_life: clean(f.shelf_life, 80), storage: clean(f.storage, 200), opt_qty: 0, lead_days: 0, supplier_id: null } }];
+  let doc = "";
+  if (q > 0) {  // the receipt in the same write as the card (as opReceive makes it: the main stock, no price)
+    const loc = await place(ctx, ""), uid = hid(12);
+    doc = "R-" + hid(5);
+    items.push({ t: "stock_docs", k: ks([doc]), row: docRow({ id: doc, kind: "receipt", number: "", date: at.slice(0, 10),
+      comment: "Первая поставка нового материала", total: 0, user_name: who(ctx), created_at: at, location_id: loc.id }) });
+    items.push({ t: "stock_moves", k: ks([uid]), row: moveRow({ material_id: id, qty: q, price: 0, kind: "receipt", doc_id: doc,
+      user_name: who(ctx), at, location_id: loc.id, uid }) });
+    if (lot || exp) {
+      const lu = hid(12);
+      items.push({ t: "stock_lots", k: ks([lu]), row: { material_id: id, move_id: { $ref: [uid] }, lot, expires: exp, qty: q,
+        created_at: at, uid: lu } });
+    }
+  }
+  const pid = clean(f.op, 80);
+  let photo = "";
+  const rid = clean(f.recog, 80);
+  const [r] = rid ? await sql`select path, size from dd.recog where tenant_id = ${ctx.tenant.id} and id = ${rid}` : [];
+  // a photo sent now is checked before the card is written: a refused one must not leave a card behind (a retry would add another)
+  const bytes = !r && f.data ? photoBytes(f) : null, dim = bytes ? jpegSize(bytes) : null;
+  if (bytes && !dim) throw new E("Можно отправить только фото в формате JPEG");
+  if (bytes) await roomForPhoto(ctx, bytes.length);
+  await write(ctx, items);
+  if (r) {  // the picture already in the bucket becomes the card's photo (no second upload)
+    await sql`insert into dd.photos(tenant_id, id, equipment_id, material_id, inv_number, path, size, taken_by, taken_name, taken_role,
+                                    taken_at, device_id)
+              values (${ctx.tenant.id}, ${pid}, '', ${id}, ${number}, ${r.path}, ${r.size}, ${ctx.user.login}, ${who(ctx)},
+                      ${clean(ctx.user.role_title, 80)}, ${at}, ${ctx.device.id}) on conflict (tenant_id, id) do nothing`;
+    await sql`delete from dd.recog where tenant_id = ${ctx.tenant.id} and id = ${rid}`;
+    photo = pid;
+  } else if (bytes && dim) {
+    const path = `${ctx.tenant.id}/${pid}.jpg`;
+    await putObject(path, bytes);
+    await sql`insert into dd.photos(tenant_id, id, equipment_id, material_id, inv_number, path, size, width, height, taken_by, taken_name,
+                                    taken_role, taken_at, device_id)
+              values (${ctx.tenant.id}, ${pid}, '', ${id}, ${number}, ${path}, ${bytes.length}, ${dim.w}, ${dim.h}, ${ctx.user.login},
+                      ${who(ctx)}, ${clean(ctx.user.role_title, 80)}, ${takenAt(ctx, f)}, ${ctx.device.id}) on conflict (tenant_id, id) do nothing`;
+    photo = pid;
+  }
+  return { id, number, photo, doc_id: doc, message: `Материал ${number} добавлен` + (doc ? " и принят на склад" : "") };
+}
+
 // 3.26 «Я на месте» / «Ухожу»: a row of shift_marks at the clinic's time; the laptops apply it to their timesheet as the button
 // «Я пришёл» of the program. The id comes from the phone's operation, so a repeat after a lost answer is one mark.
 // 3.29 «Моя смена»: «Начать смену» / «Завершить смену» are the same marks; «Перерыв» / «Закончить перерыв» are «break» / «back»
@@ -1435,6 +1621,7 @@ const OPS: Record<string, (ctx: Ctx, f: any) => Promise<any>> = {
   equipment_photo: opEquipmentPhoto, material_photo: opMaterialPhoto, shift: opShift,
   task_done: opTaskDone, task_add: opTaskAdd,  // 3.27: «Задачи»
   pass: opPass,  // 3.30: «Передать директору» (decide also takes the purchases and the shortages)
+  material_new: opMaterialNew,  // 3.32: «Новый материал по фото»
 };
 
 // {op: the phone's own id of the operation (a repeat after a lost answer is done once), kind, id: the row it is about, …}
@@ -1486,6 +1673,8 @@ Deno.serve(async (req: Request) => {
       case "/v1/photos": return json(req, await photos(await laptop(req), f));
       case "/v1/photo": return json(req, await photo(await laptop(req), f));
       case "/v1/photo_done": return json(req, await photoDone(await laptop(req), f));
+      case "/v1/recog": return json(req, await lrecog(await laptop(req), f));          // 3.32: the photo of a package
+      case "/v1/recog_done": return json(req, await lrecogDone(await laptop(req), f));
       case "/v1/phones": return json(req, await phones(await laptop(req)));
       case "/v1/leave": {
         const c = await laptop(req);
@@ -1510,6 +1699,9 @@ Deno.serve(async (req: Request) => {
       case "/p/pull": return json(req, await ppull(await phone(req), f));
       case "/p/op": return json(req, await op(await phone(req), f));
       case "/p/people": return json(req, await people(await phone(req)));
+      case "/p/recog_hello": return json(req, await recogHello(await phone(req)));   // 3.32 «Новый материал по фото»
+      case "/p/recog": return json(req, await recogAdd(await phone(req), f));
+      case "/p/recog_get": return json(req, await recogGet(await phone(req), f));
       case "/p/logout": {
         const s = req.headers.get("x-dd-session") || "";
         if (s) await sql`delete from dd.sessions where token_hash = ${await sha(s)}`;

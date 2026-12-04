@@ -41,6 +41,8 @@ PIN_FAILS = 5
 LOCK_MIN = 15
 PULL_LIMIT = 1000
 OP_WAIT = 120  # an operation that has not finished this long (the program was closed meanwhile) is not waited for
+RECOG_KEEP = 24 * 3600  # 3.32: a photo of a package no card was made of
+RECOG_MAX = 3_000_000
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS phone_local_devices(id TEXT PRIMARY KEY, name TEXT, login TEXT, pin_hash TEXT, token_hash TEXT,
@@ -147,6 +149,7 @@ def me(user: dict, perms: set, clinic: str) -> dict:
                     "approve": "stock_approve" in p, "request": bool(p & {"stock_edit", "stock_ops", SR}),  # 3.31: SR the doctor
                     "handle_requests": bool(p & {"stock_edit", "stock_approve"}), "transfer": bool(p & {"stock_edit", "stock_ops"}),
                     "barcode": "stock_edit" in p, "photo": "equipment" in p, "photo_mat": bool(p & {"stock_edit", "stock_ops"}),
+                    "newmat": "stock_edit" in p,  # 3.32 «Новый материал по фото»
                     # 3.30: purchases and shortages — the управляющий up to the limit, the director above it
                     "control": bool(p & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in p}}
 
@@ -188,6 +191,9 @@ class PhoneLan:
         install(db)
         replica.install(db)  # /p/pull reads the replica's rows (made by p2p/stock_cloud as well; idempotent)
         self._lock = threading.Lock()
+        self._recog = {}                      # 3.32: id → {"status", "result", "at"} of the photos of packages read here
+        self._recog_one = threading.Lock()    # one photo at a time (the AI of the computer is one)
+        self.recognize = None                 # tests give a stand-in for mat_recog.recognize
 
     # ------------------------------------------------------------ helpers --
     def _clinic(self) -> str:
@@ -300,7 +306,78 @@ class PhoneLan:
             return {"people": self.api._tasks.people()}
         if name == "op":
             return self.op(u, perms, d, body, ip)
+        if name in ("recog_hello", "recog", "recog_get"):  # 3.32 «Новый материал по фото»: read here, at once
+            if "stock_edit" not in perms:
+                raise PhoneError("У вашей должности нет на это права", 403)
+            if name == "recog_hello":
+                return {"ready": True}
+            return self.recog(body) if name == "recog" else self.recog_get(body)
         raise PhoneError("Не найдено", 404)
+
+    # ------------------------------------------- 3.32: the photo of a package --
+    @staticmethod
+    def _recog_file(rid):
+        return config.data_dir() / "recog" / f"{rid}.jpg"
+
+    @staticmethod
+    def _recog_id(v) -> str:
+        rid = str(v or "")
+        if not (8 <= len(rid) <= 80) or not rid.isascii() or not all(ch.isalnum() or ch in "_-" for ch in rid):
+            raise PhoneError("Неверная операция")
+        return rid
+
+    def recog(self, f):
+        """The photo is read on this computer (Windows OCR, then the program's AI) in its own thread; the phone asks
+        recog_get. The id is the phone's own, so a repeat after a lost answer is one photo."""
+        rid = self._recog_id(f.get("op"))
+        with self._lock:
+            had = self._recog.get(rid)
+            if not had:
+                data = self._photo_bytes(f)
+                if len(data) > RECOG_MAX:
+                    raise PhoneError("Снимок больше 3 МБ — сфотографируйте ещё раз", 413)
+                if data[:2] != b"\xff\xd8":
+                    raise PhoneError("Можно отправить только фото в формате JPEG")
+                self._recog_clean()
+                fp = self._recog_file(rid)
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(data)
+                self._recog[rid] = {"status": "wait", "result": None, "at": time.time()}
+                threading.Thread(target=self._recog_run, args=(rid, data, str(f.get("barcode") or "")[:60]),
+                                 name="phone-recog", daemon=True).start()
+        return {"id": rid, "status": "wait", "ready": True}
+
+    def _recog_run(self, rid, data, barcode):
+        import mat_recog
+        st = self._recog[rid]
+        with self._recog_one:
+            st["status"] = "work"
+
+            def first(draft):
+                st["result"] = draft
+
+            try:
+                res = (self.recognize or mat_recog.recognize)(data, barcode, first=first, **mat_recog.context(self.db))
+            except Exception as e:  # noqa: BLE001 — the person fills the card by hand
+                log.exception("recognition")
+                res = {"fields": {}, "engine": "none", "error": f"Не удалось прочитать фото: {e.__class__.__name__}"}
+        st.update(status="done", result=res)
+
+    def recog_get(self, f):
+        rid = self._recog_id(f.get("id"))
+        st = self._recog.get(rid)
+        if not st:
+            raise PhoneError("Фото уже нет на компьютере клиники — сфотографируйте ещё раз", 404)
+        out = {"id": rid, "status": st["status"], "age": int(time.time() - st["at"]), "ready": True}
+        if st["result"] is not None:
+            out["result"] = st["result"]
+        return out
+
+    def _recog_clean(self):
+        for rid, st in list(self._recog.items()):
+            if time.time() - st["at"] > RECOG_KEEP:
+                self._recog.pop(rid, None)
+                self._recog_file(rid).unlink(missing_ok=True)
 
     def staff(self, headers):
         d = self._device(headers)
@@ -603,6 +680,41 @@ class PhoneLan:
                                             note=self._photo_note(f, u))
         return {"id": e["id"], "photo": oid, "message": "Фото в карточке на компьютере клиники"}
 
+    def _material_new(self, f, oid, u):
+        """3.32 «Новый материал по фото»: the card as «Новая карточка» makes it (the next number «МТ-…»); the photo read for it
+        becomes its photo; `qty` — the package in hand received at once (the main stock, with its lot and «годен до»)."""
+        try:
+            q = float(str(f.get("qty") or 0).replace(",", ".").strip() or 0)
+        except ValueError:
+            raise PhoneError("Количество: введите число") from None
+        if q < 0:
+            raise PhoneError("Количество не может быть меньше нуля")
+        if q > 0:
+            from stock import _day
+            _day(f.get("expires"))  # a wrong date stops it before the card is made
+        rid = str(f.get("recog") or "")
+        fp = self._recog_file(self._recog_id(rid)) if rid else None
+        data = fp.read_bytes() if fp and fp.exists() else (self._photo_bytes(f) if f.get("data") else b"")
+        form = {k: f.get(k) for k in ("name", "unit", "category", "manufacturer", "description", "form", "barcode", "shelf_life",
+                                      "storage") if f.get(k) is not None}
+        # the picture is stored first: one that is no picture stops it before the card is made
+        ph = self.api._files.add_stock_photo("Фото с телефона.jpg", data, u["name"]) if data else None
+        mid = self.api.save_material(form)
+        m = self.db.one("SELECT id, number FROM materials WHERE id=?", (mid,))
+        photo = ""
+        if ph:
+            self.api._stock.material_doc_add(mid, "photo", self._photo_note(f, u), ph["id"], u["name"], doc_id="MDP-" + oid)
+            photo = oid
+            if fp:
+                fp.unlink(missing_ok=True)
+                self._recog.pop(rid, None)
+        doc = ""
+        if q > 0:
+            doc = self.api.stock_receive({"lines": [{"material_id": mid, "qty": q, "lot": f.get("lot"), "expires": f.get("expires")}],
+                                          "comment": "Первая поставка нового материала"})
+        return {"id": mid, "number": m["number"], "photo": photo, "doc_id": doc or "",
+                "message": f"Материал {m['number']} добавлен" + (" и принят на склад" if doc else "")}
+
     def _material_photo(self, f, oid, u):
         m = self.db.one("SELECT id, number, code FROM materials WHERE id=? AND COALESCE(active,1)=1", (str(f.get("id") or ""),))
         if not m:
@@ -642,6 +754,7 @@ OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_
     "barcode": ((SE,), "material_set", PhoneLan._barcode),
     "equipment_photo": ((EQ,), "equipment_photo_add", PhoneLan._equipment_photo),
     "material_photo": ((SE, SO), "material_doc_add", PhoneLan._material_photo),
+    "material_new": ((SE,), "save_material", PhoneLan._material_new),  # 3.32 «Новый материал по фото»
     "shift": (("stock_view", SE, SO, SA, EQ), None, PhoneLan._shift),  # 3.26: anyone who signs in on a phone
     "task_done": (None, "task_done", PhoneLan._task_done),           # 3.27: anyone — their own task (checked in StaffTasks)
     "task_add": (("tasks_assign",), "task_add", PhoneLan._task_add),

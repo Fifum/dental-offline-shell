@@ -328,9 +328,56 @@ def prep_db():
             d += datetime.timedelta(days=1)
         c.execute("INSERT OR REPLACE INTO staff_settings(k, v, updated_at) VALUES('shift_list:nurse', ?, datetime('now'))",
                   (json.dumps([{"id": f"vqa{k}", "title": x} for k, x in enumerate(SHIFT_LIST)], ensure_ascii=False),))
+    # 3.32: a card like the made-up package of «Новый материал по фото» (package_jpg): «Похоже, уже есть в справочнике»
+    c.execute("INSERT INTO materials(id, code, name, unit, category, min_qty, price, barcode, comment, active, created_at, number, "
+              "manufacturer) VALUES('M-vqa-flow', '', 'Флоурест A3, композит текучий светоотверждаемый', 'шт', 'Пломбировочные', 0, 0, "
+              "'', '', 1, datetime('now'), 'МТ-0900', 'Дентакс')")
     c.commit()
     c.close()
     return {"eq": eq[0], "inv": eq[1], "mat": mat[0], "matnum": mat[1]}
+
+
+def package_jpg() -> Path:
+    """3.32: a photo of a made-up package (a fictional product, no real brand) on a table, for «Новый материал по фото»: the
+    name, the maker in capitals, the shade, the pack, «годен до», the lot and a barcode with its digits."""
+    out = TMP / "package.jpg"
+    if out.exists():
+        return out
+    import random
+
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    rnd = random.Random(7)
+    img = Image.new("RGB", (1200, 900), (188, 176, 160))
+    d = ImageDraw.Draw(img)
+    for y in range(900):
+        v = 170 + int(18 * ((y * 7 % 97) / 97))
+        d.line([(0, y), (1200, y)], fill=(v, v - 14, v - 32))
+    box = Image.new("RGBA", (820, 520), (0, 0, 0, 0))
+    b = ImageDraw.Draw(box)
+    b.rounded_rectangle([0, 0, 819, 519], 18, fill=(250, 250, 247))
+    b.rectangle([0, 0, 819, 120], fill=(24, 92, 160))
+    b.rectangle([0, 470, 819, 519], fill=(24, 92, 160))
+    bold, reg = "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/arial.ttf"
+    b.text((34, 22), "ДЕНТАКС", font=ImageFont.truetype(bold, 60), fill=(255, 255, 255))
+    b.text((34, 150), "Флоурест", font=ImageFont.truetype(bold, 84), fill=(20, 40, 70))
+    b.text((34, 250), "Композит текучий светоотверждаемый", font=ImageFont.truetype(reg, 30), fill=(40, 50, 60))
+    b.rounded_rectangle([34, 305, 160, 375], 12, fill=(232, 214, 170))
+    b.text((58, 312), "A2", font=ImageFont.truetype(bold, 46), fill=(60, 40, 10))
+    b.text((186, 322), "2 шприца по 2 г", font=ImageFont.truetype(bold, 40), fill=(20, 40, 70))
+    b.text((34, 400), "Годен до 2028-06   Серия 240611", font=ImageFont.truetype(reg, 22), fill=(60, 60, 60))
+    x = 590
+    while x < 800:
+        w = rnd.choice((2, 2, 3, 4))
+        b.rectangle([x, 300, x + w, 420], fill=(10, 10, 10))
+        x += w + rnd.choice((2, 3, 4))
+    b.text((600, 425), "4 607123 456781", font=ImageFont.truetype(reg, 22), fill=(10, 10, 10))
+    box = box.rotate(-6, expand=True, resample=Image.BICUBIC)
+    shadow = Image.new("RGBA", box.size, (0, 0, 0, 0))
+    shadow.paste((40, 30, 20, 120), mask=box.split()[3])
+    img.paste(shadow.filter(ImageFilter.GaussianBlur(14)), (200, 230), shadow.filter(ImageFilter.GaussianBlur(14)))
+    img.paste(box, (180, 200), box)
+    img.save(out, quality=86)
+    return out
 
 
 SHIFT_LIST = ["Подготовить кабинет к приёму: включить установку, проверить наконечники и слюноотсос",
@@ -1064,7 +1111,49 @@ async def manager_track(browser, ids):
                     await look("phone/manager-requests-done")
                     await page.locator('[data-t="wait"]').click()
                     await t.settle(200)
+            await newmat_flow(t, page, look, size, theme)
             await ctx.close()
+
+
+async def newmat_flow(t, page, look, size, theme):
+    """3.32 «Новый материал по фото» on the stock manager's phone: the box to take the photo; a made-up package (package_jpg)
+    while this computer reads it (its answer held back for the capture); the card filled from what Windows OCR read (the AI is
+    off in the harness), with «Похоже, уже есть» (a card of the same maker). Nothing is added: the seeds stay for every pass."""
+    def bug(sel, info, screen):
+        ISSUES.append({"kind": "error", "sev": "bug", "sel": sel, "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0}, "info": info,
+                       "track": t.name, "screen": screen, "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+
+    await page.evaluate("() => { S.nm = null; location.hash = '#/newmat'; }")
+    await t.settle(400)
+    await look("phone/manager-newmat")
+    hold = asyncio.Event()
+
+    async def stall(route):
+        await hold.wait()
+        await route.continue_()
+
+    await page.route("**/p/recog_get", stall)
+    await page.locator("input[data-nmph]").first.set_input_files(str(package_jpg()))
+    try:
+        await page.wait_for_selector("#nmwait:not([hidden])", timeout=15000)
+    except Exception:  # noqa: BLE001
+        bug("#nmwait", "no «Читаю упаковку…» over the photo after it was taken", "phone/manager-newmat-reading")
+    await t.settle(200)
+    await look("phone/manager-newmat-reading")
+    hold.set()
+    await page.unroute("**/p/recog_get")
+    try:
+        await page.wait_for_function("() => S.nm && S.nm.st === 'form'", timeout=60000)
+    except Exception:  # noqa: BLE001
+        bug("#app", "the package was not read in a minute (the clinic's computer: Windows OCR)", "phone/manager-newmat-filled")
+    await t.settle(300)
+    got = await page.evaluate("() => S.nm ? {name: S.nm.f.name || '', bar: S.nm.f.barcode || '', got: S.nm.got.size} : {}")
+    if "Флоурест" not in got.get("name", "") or got.get("bar") != "4607123456781":
+        bug("[data-k=name]", f"the made-up package read wrong: {got}", "phone/manager-newmat-filled")
+    if not await page.locator(".nm-sim").count():
+        bug("#nmsim", "no «Похоже, уже есть в справочнике» for a card of the same name and maker", "phone/manager-newmat-filled")
+    await look("phone/manager-newmat-filled")
+    await page.evaluate("() => { clearTimeout(S.nm && S.nm.timer); S.nm = null; }")
 
 
 async def boss_track(browser, ids):

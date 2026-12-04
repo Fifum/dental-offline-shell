@@ -1514,6 +1514,7 @@ function viewMreq() {
 }
 
 /* «Все разделы»: what the home has no tile for; what the phone does not do yet is said, not hidden */
+const NEWMAT = ["#/newmat", "Новый материал", "cam", "ok", "По фото упаковки — карточка в справочник"];  // 3.32
 function allSections() {
   if (chief() || director()) {  // 3.30: what their home has no tile for
     const l = [["#/ctl", "Контроль менеджера", "tasks", "info", "Заявки, списания, остатки, сроки"]];
@@ -1523,10 +1524,12 @@ function allSections() {
     l.push(["#/log", "Журнал операций", "clip", "mut", "Приход, выдача, расход, списание"], ["#/dec", "Ждут решения", "check", "warn", "Закупки, списания, недостачи"],
       ["#/mreq", "Заявки медсестёр", "inbox", "", "Выдать в кабинет"], ["#/stock", "Остатки", "box", "mut", "Все материалы и сколько их"]);
     if (can("equipment")) l.push(["#/eq", "Оборудование", "tool", "mut", "Карточки, ТО и ремонт"]);
+    if (can("newmat")) l.push(NEWMAT);
     l.push(["#/me", "Профиль", "me", "mut", "ПИН-код, обновление, Wi-Fi клиники"]);
     return l;
   }
   const l = [["#/stock", "Остатки", "box", "mut", "Все материалы и сколько их"], ["#/do/transfer?new=1", "Перемещение", "swap", "info", "Между складом и кабинетами"]];
+  if (can("newmat")) l.splice(1, 0, NEWMAT);
   if (can("use")) l.push(["#/do/writeoff?new=1", "Списать", "broken", "warn", "Брак, истёк срок, повреждено"], ["#/do/use?new=1", "Расход", "drop", "info", "Израсходовано в лечении"]);
   l.push(["#/reqs", "Все заявки", "inbox", "", "Новые, выданные, отклонённые"], ["#/log", "Журнал операций", "clip", "mut", "Приход, выдача, расход, списание"]);
   if (can("equipment")) l.push(["#/eq", "Оборудование", "tool", "mut", "Карточки, ТО и ремонт"]);
@@ -2408,12 +2411,225 @@ function found(code) {
   if (location.hash !== own) return go(own);
   page("Код не найден", `<div class="tag"><div class="code">${esc(code)}</div><h2>Такого кода нет в справочнике</h2>
       <p>Это не штрихкод материала и не этикетка оборудования клиники.</p></div>
-    ${can("barcode") ? `<button class="btn" id="bind">Привязать к материалу</button>` : `<div class="note">Привязать штрихкод к материалу может менеджер склада.</div>`}
+    ${can("newmat") ? `<a class="btn" href="#/newmat?bar=${encodeURIComponent(code)}">${ico("cam")}Новый материал по фото</a>` : ""}
+    ${can("barcode") ? `<button class="btn ${can("newmat") ? "soft" : ""}" id="bind">Привязать к материалу</button>` : `<div class="note">Привязать штрихкод к материалу может менеджер склада.</div>`}
     <div class="acts"><a class="btn ghost" href="#/scan">Сканировать ещё</a><a class="btn ghost" href="#/stock">Найти в списке</a></div>`, { back: true });
   const b = $("#bind");
   if (b) b.onclick = () => pickMaterial("", async (mid) => {
     try { await doOp({ kind: "barcode", id: mid, barcode: code }, "Штрихкод"); go(`#/m/${encodeURIComponent(mid)}`); } catch (e) { toast(e.message, true); }
   });
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.32: a new material by a photo */
+/* «Новый материал по фото» (stock_edit — the stock manager, the управляющий, the director): the photo of a package goes to the
+   clinic's computer — on its Wi-Fi straight to it, over the internet through the cloud's queue — which reads it (Windows OCR, then
+   the program's own AI) and answers a draft of the card. The fields fill as the answer comes, what the person typed stays theirs;
+   «Похоже, уже есть» when the list has the barcode or the name; «Принять сразу» receives the package in hand. Nothing waits for the
+   reading: the card can be filled and added by hand, the photo becomes its photo. */
+const NM_UNITS = ["шт", "уп", "мл", "г", "фл", "амп", "карп", "набор", "пара", "м"];
+const NM_F = ["name", "manufacturer", "form", "unit", "category", "barcode", "description", "shelf_life", "storage"];
+const NM_SIDE = 1600, NM_POLL = 1500, NM_GIVEUP = 4 * 60 * 1000;
+const nmNew = (bar) => ({ op: opId(), rid: "", st: "start", f: { unit: "шт", barcode: bar || "" }, mine: new Set(bar ? ["barcode"] : []),
+  got: new Set(), qty: 0, img: "", data: "", note: "", done: false, sent: false });
+const nmKey = (s) => fold(s).replace(/[^a-zа-я0-9]/g, "");
+const nmExp = (s) => (/^\d{4}-\d\d$/.test(s || "") ? `${s.slice(5, 7)}.${s.slice(0, 4)}` : /^\d{4}-\d\d-\d\d$/.test(s || "") ? fmtDate(s) : s || "");
+function nmCats(cur) {  // the clinic's own categories, the most used first, and the one read on the package
+  const n = new Map();
+  activeMats().forEach((m) => m.category && n.set(m.category, (n.get(m.category) || 0) + 1));
+  const l = [...n].sort((a, b) => b[1] - a[1]).map(([c]) => c).slice(0, 5);
+  if (cur && !l.includes(cur)) l.unshift(cur);
+  return l;
+}
+function nmSimilar(f) {  // the cards it may be already: the same barcode; the first word of the name (4+ letters)
+  const bar = String(f.barcode || "").trim(), w = fold(f.name).match(/[a-zа-я]{4,}/), mk = nmKey(f.manufacturer), out = [];
+  for (const m of activeMats()) {
+    if (bar && m.barcode === bar) out.unshift({ m, why: "тот же штрихкод" });
+    else if (w && fold(m.name).includes(w[0])) out.push({ m, why: mk && nmKey(m.manufacturer) === mk ? "тот же производитель" : "похожее название" });
+  }
+  return out.slice(0, 2);
+}
+function viewNewMat(qs) {
+  if (!can("newmat")) return page("Нет доступа", empty("У вашей должности нет на это права", "Новые материалы добавляет менеджер склада."), { back: true });
+  const bar = qs.get("bar") || "";
+  if (!S.nm || (bar && S.nm.st === "start" && S.nm.f.barcode !== bar)) S.nm = nmNew(bar);
+  const N = S.nm;
+  if (!N.hello) {  // the screen is open: the computers of the clinic look for its photo every few seconds now, not once a minute
+    N.hello = true;
+    call("/p/recog_hello", {}, "session").then((r) => { N.ready = r.ready !== false; }, () => {});
+  }
+  if (N.st === "start") return nmStart(N);
+  nmForm(N);
+  if (N.st === "wait") nmPoll(N);
+}
+const nmPick = (cap, cls, label, icon) => `<label class="${cls}">${icon ? ico(icon) : ""}${label}<input type="file" accept="image/*"${cap ? ' capture="environment"' : ""} hidden data-nmph></label>`;
+function nmStart(N) {
+  page("", `${shTop("Новый материал", "по фото упаковки")}
+    <label class="mp-box"><span class="big">${ico("cam")}</span><b>Сфотографируйте упаковку</b><small>Чтобы в кадре были название, фасовка и&nbsp;штрихкод</small><input type="file" accept="image/*" capture="environment" hidden data-nmph></label>
+    <div class="acts ph-acts">${nmPick(true, "btn", "Сфотографировать", "cam")}${nmPick(false, "btn ghost", "Из галереи", "pic")}</div>
+    <p class="nm-hint">Компьютер клиники прочитает название, производителя и фасовку — вы проверите и добавите материал.</p>
+    <a class="mrow" href="#/newmat" id="nmhand"><span class="sq mut">${ico("pen")}</span><span class="t"><b>Заполнить без фото</b><small>Ввести название самому</small></span>${ico("chevr")}</a>`,
+  { bare: true, notabs: true });
+  nmBindPhoto(N);
+  $("#nmhand").onclick = (e) => { e.preventDefault(); N.st = "form"; nmForm(N); };
+}
+function nmBindPhoto(N) {
+  $$("[data-nmph]").forEach((inp) => (inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) nmPhoto(N, f); }));
+}
+async function nmPhoto(N, file) {
+  let ph;
+  try { ph = await shrink(file, NM_SIDE); } catch (e) { return toast(e.message, true); }
+  clearTimeout(N.timer);
+  Object.assign(N, { data: ph.data, img: "data:image/jpeg;base64," + ph.data, st: "wait", rid: opId(), t0: Date.now(), note: "", done: false, sent: false });
+  N.got = new Set();
+  nmForm(N);
+  try {
+    const r = await call("/p/recog", { op: N.rid, data: N.data, barcode: N.f.barcode || "" }, "session");
+    N.ready = r.ready !== false; N.sent = true;
+    if (S.nm === N) nmPoll(N);
+  } catch (e) {
+    if (signedOut(e)) return;
+    N.st = "form";
+    N.note = e.net ? `${LOCAL ? "Нет связи с компьютером клиники" : "Нет связи"} — заполните поля сами, фото сохранится в карточке.` : e.message;
+    nmDraw(N);
+  }
+}
+function nmPoll(N) {
+  clearTimeout(N.timer);
+  N.timer = setTimeout(async () => {
+    if (S.nm !== N || N.st !== "wait" || !/^#\/newmat/.test(location.hash)) return;  // (back on the screen, it asks again)
+    let r;
+    try { r = await call("/p/recog_get", { id: N.rid }, "session"); }
+    catch (e) {
+      if (signedOut(e)) return;
+      if (e.status === 404) { N.st = "form"; N.sent = false; N.note = e.message; nmDraw(N); return; }
+      return nmPoll(N);  // no network a moment: it asks again
+    }
+    if (S.nm !== N) return;
+    N.ready = r.ready !== false;
+    if (r.result) nmFill(N, r.result);
+    if (r.status === "done") {
+      N.st = "form"; N.done = true;
+      if (!N.got.size) N.note = "Не удалось прочитать упаковку — заполните поля сами. Фото сохранится в карточке.";
+    } else if (Date.now() - N.t0 > NM_GIVEUP) {
+      N.st = "form"; N.note = "Компьютер клиники не прочитал фото — заполните поля сами. Фото сохранится в карточке.";
+    }
+    nmDraw(N);
+    if (N.st === "wait") nmPoll(N);
+  }, NM_POLL);
+}
+function nmFill(N, res) {  // what was read, into the fields the person has not touched
+  const f = res.fields || {};
+  for (const k of [...NM_F, "expires", "lot"]) if (f[k] && !N.mine.has(k)) { N.f[k] = String(f[k]); N.got.add(k); }
+}
+const nmAi = (k) => `<i class="nm-ai" data-ai="${k}" hidden title="распознано">${ico("check")}</i>`;
+const nmFld = (k, label, input) => `<label class="fld"><span>${label}${nmAi(k)}</span>${input}</label>`;
+function nmForm(N) {
+  const rec = can("receive");
+  page("", `${shTop("Новый материал", N.img ? "по фото упаковки" : "без фото")}
+    <div class="nm">
+    ${N.img ? `<div class="mp-shot"><img src="${N.img}" alt="Фото упаковки">${nmPick(true, "mp-again", "Переснять", "cam")}
+      <div class="mp-wait" id="nmwait" hidden><b><span class="mp-spin"></span>Читаю упаковку…</b><small id="nmwhy"></small><div class="mp-bar"><i></i></div></div></div>` : ""}
+    <div id="nmst"></div><div id="nmsim"></div>
+    ${nmFld("name", "Название", `<textarea class="inp big nm-name" data-k="name" rows="1" maxlength="200" placeholder="Например: Флоурест A2, композит текучий"></textarea>`)}
+    ${nmFld("manufacturer", "Производитель", `<input class="inp" data-k="manufacturer" maxlength="120">`)}
+    <div class="nm-2">${nmFld("form", "Фасовка", `<input class="inp" data-k="form" maxlength="120" placeholder="2 шприца по 2 г">`)}
+      ${nmFld("unit", "Учёт в", `<select class="inp" data-k="unit"></select>`)}</div>
+    <div class="fld"><span>Категория${nmAi("category")}</span><div class="seg nm-segw" id="nmcat"></div></div>
+    <div class="fld"><span>Штрихкод${nmAi("barcode")}</span><div class="nm-bar"><input class="inp" data-k="barcode" maxlength="60" inputmode="numeric" aria-label="Штрихкод">
+      <button class="sc" id="nmscan" aria-label="Сканировать штрихкод">${ico("scan")}</button></div></div>
+    ${rec ? `<div class="nm-qty"><div class="row1"><span class="t"><b>Принять сразу</b><small id="nmlot"></small></span>
+      <span class="ostep"><button data-q="-1" aria-label="Меньше">${ico("minus")}</button><b id="nmq">0</b><button class="plus" data-q="1" aria-label="Больше">${ico("plus")}</button></span></div>
+      <div class="nm-2" id="nmexp" hidden>${nmFld("expires", "Годен до", `<input class="inp" data-k="expires" maxlength="10" placeholder="06.2028">`)}
+        ${nmFld("lot", "Серия", `<input class="inp" data-k="lot" maxlength="40">`)}</div></div>` : ""}
+    </div>
+    <button class="bottombtn" id="nmadd">${ico("check")}Добавить материал</button>`, { bare: true, notabs: true, flow: true });
+  nmBindPhoto(N);
+  $$("[data-k]").forEach((x) => {
+    if (x.tagName === "TEXTAREA") x.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); x.blur(); } };  // one line
+    x.oninput = x.onchange = () => {
+      const k = x.dataset.k;
+      if (x.tagName === "TEXTAREA" && /\n/.test(x.value)) x.value = x.value.replace(/\s*\n\s*/g, " ");
+      N.f[k] = x.value; N.mine.add(k); N.got.delete(k);
+      nmDraw(N, x);
+    };
+  });
+  $("#nmscan").onclick = () => sheet(`<h3>Наведите камеру на штрихкод</h3>${camHtml()}<button class="btn ghost" data-close>Отмена</button>`, (el, close) =>
+    bindCam(el, (code) => { close(); N.f.barcode = code; N.mine.add("barcode"); N.got.delete("barcode"); nmDraw(N); }));
+  $$("[data-q]").forEach((b) => (b.onclick = () => { N.qty = Math.max(0, N.qty + Number(b.dataset.q)); nmDraw(N); }));
+  $("#nmadd").onclick = () => nmAdd(N);
+  nmDraw(N);
+}
+/* in place: the values (never the one being typed in), the marks of what was read, the state, the similar cards */
+function nmDraw(N, typing) {
+  if (!$("#nmadd")) return;
+  const w = N.st === "wait";
+  $$("[data-k]").forEach((x) => {
+    const k = x.dataset.k;
+    if (k === "unit") {
+      const u = N.f.unit || "шт", l = NM_UNITS.includes(u) ? NM_UNITS : [u, ...NM_UNITS];
+      if (x.options.length !== l.length) x.innerHTML = l.map((v) => `<option>${esc(v)}</option>`).join("");
+      x.value = u;
+    } else if (x !== typing && x !== document.activeElement) x.value = k === "expires" ? nmExp(N.f[k]) : N.f[k] || "";
+    x.classList.toggle("skel", w && !x.value);
+    if (x.tagName === "TEXTAREA") { x.style.height = "auto"; x.style.height = x.scrollHeight + 2 + "px"; }  // the whole name shows
+  });
+  $$("[data-ai]").forEach((i) => (i.hidden = !N.got.has(i.dataset.ai)));
+  const cats = nmCats(N.f.category);
+  $("#nmcat").innerHTML = cats.map((c) => `<button type="button" data-cat="${esc(c)}" class="${c === N.f.category ? "on" : ""}">${esc(c)}</button>`).join("")
+    + `<button type="button" data-cat="">${cats.length ? "Другая…" : "Указать…"}</button>`;
+  $$("[data-cat]").forEach((b) => (b.onclick = () => {
+    let c = b.dataset.cat;
+    if (!c) { c = (prompt("Категория материала", N.f.category || "") || "").trim(); if (!c) return; }
+    N.f.category = N.f.category === c && b.dataset.cat ? "" : c; N.mine.add("category"); N.got.delete("category"); nmDraw(N);
+  }));
+  const wait = $("#nmwait");
+  if (wait) {
+    wait.hidden = !w;
+    $("#nmwhy").textContent = N.ready === false ? "Компьютер клиники сейчас не на связи — фото прочитается, когда он включится. Поля можно заполнять самому."
+      : "Обычно до минуты. Поля можно заполнять самому.";
+  }
+  $("#nmst").innerHTML = N.note ? `<div class="mp-ok warn">${ico("alert")}<span>${esc(N.note)}</span></div>`
+    : N.done && N.got.size ? `<div class="mp-ok">${ico("check")}<span>Распознано — поля с галочкой. Проверьте.</span></div>`
+    : w && N.got.size ? `<div class="mp-ok">${ico("check")}<span>Текст прочитан — уточняю…</span></div>` : "";
+  const sim = nmSimilar(N.f);
+  $("#nmsim").innerHTML = sim.length ? `<div class="nm-lbl">Похоже, уже есть в справочнике</div>${sim.map(({ m, why }) => `<div class="nm-sim"><span class="th">${matPic(m)}</span>
+      <span class="t"><b>${mname(m)}</b><small>${esc(m.number || m.code || "")}${m.number || m.code ? " · " : ""}<span class="why">${why}</span></small></span>
+      <button type="button" data-same="${esc(m.id)}">Это он</button></div>`).join("")}<div class="nm-lbl">Или это новый материал</div>` : "";
+  $$("[data-same]").forEach((b) => (b.onclick = () => nmSame(N, b.dataset.same)));
+  const q = $("#nmq");
+  if (q) {
+    q.textContent = N.qty;
+    $("#nmexp").hidden = !N.qty;
+    $("#nmlot").innerHTML = N.f.expires || N.f.lot ? [N.f.expires ? `Годен до&nbsp;${esc(nmExp(N.f.expires))}` : "", N.f.lot ? `серия&nbsp;${esc(N.f.lot)}` : ""].filter(Boolean).join(" · ")
+      : "Если упаковка уже у вас — сколько принять на склад";
+  }
+  const b = $("#nmadd");
+  b.disabled = !String(N.f.name || "").trim() || !!N.busy;
+  b.innerHTML = N.busy ? "Добавляю…" : `${ico("check")}${N.qty ? `Добавить и принять ${N.qty}&nbsp;${esc(N.f.unit || "шт")}` : "Добавить материал"}`;
+}
+async function nmSame(N, mid) {  // «Это он»: the barcode goes to that card if it has none, and its card opens
+  const m = D.mats.get(mid), bar = String(N.f.barcode || "").trim();
+  clearTimeout(N.timer); S.nm = null;
+  if (m && bar && !m.barcode && can("barcode")) { try { await doOp({ kind: "barcode", id: mid, barcode: bar }, "Штрихкод"); } catch (e) { toast(e.message, true); } }
+  location.replace(`#/m/${encodeURIComponent(mid)}`);
+}
+async function nmAdd(N) {
+  const f = N.f, name = String(f.name || "").trim();
+  if (!name) return toast("Укажите название материала", true);
+  const body = { kind: "material_new", op: N.op, taken_at: stamp() };
+  NM_F.forEach((k) => { body[k] = String(f[k] || "").trim(); });
+  if (N.sent) body.recog = N.rid; else if (N.data) body.data = N.data;  // the photo already sent for reading, or this one
+  if (N.qty > 0) Object.assign(body, { qty: N.qty, expires: nmExp(f.expires), lot: String(f.lot || "").trim() });
+  N.busy = true; nmDraw(N);
+  try {
+    const r = await doOp(body, `Новый материал: ${name}`);
+    if (!r) return;
+    clearTimeout(N.timer); S.nm = null;
+    if (r.queued) return location.replace("#/");
+    for (let i = 0; i < 25 && !D.mats.has(r.id); i++) { await new Promise((ok) => setTimeout(ok, 400)); if (!S.syncing) await sync(); }  // its row comes with the next pull
+    location.replace(D.mats.has(r.id) ? `#/m/${encodeURIComponent(r.id)}` : "#/");
+  } catch (e) { toast(e.message, true); }
+  finally { N.busy = false; if (S.nm === N) nmDraw(N); }
 }
 
 /* ------------------------------------------------------------------------------------------------ materials */
@@ -2431,7 +2647,8 @@ function viewStock(qs) {
       <button data-f="exp">Сроки</button></div>`;
   page(loc === undefined ? "Склад" : nurse() || doctor() ? "Материалы кабинета" : placeName(loc), `<input id="q" class="inp" type="search" placeholder="Название, код или штрихкод" value="${esc(S.term || "")}">
     ${seg}
-    ${list.length ? `<div class="list">${list.slice(0, 300).map((m) => matRow(m, loc)).join("")}</div>` : empty(loc !== undefined && !term ? "Здесь пока ничего нет" : f === "low" ? "Всё выше минимума" : "Ничего не найдено", term ? "Проверьте название или отсканируйте штрихкод." : "")}`,
+    ${list.length ? `<div class="list">${list.slice(0, 300).map((m) => matRow(m, loc)).join("")}</div>` : empty(loc !== undefined && !term ? "Здесь пока ничего нет" : f === "low" ? "Всё выше минимума" : "Ничего не найдено", term ? "Проверьте название или отсканируйте штрихкод." : "")}
+    ${loc === undefined && can("newmat") && (term || !f) ? `<a class="mrow mt10" href="#/newmat"><span class="sq ok">${ico("cam")}</span><span class="t"><b>${term && !list.length ? "Добавить новый материал" : "Нет нужного материала?"}</b><small>По фото упаковки — карточка в справочник</small></span>${ico("chevr")}</a>` : ""}`,
     loc !== undefined ? { back: true } : { tab: "#/stock" });
   const q = $("#q");
   q.oninput = () => { S.term = q.value; clearTimeout(S.tq); S.tq = setTimeout(() => { viewStock(qs); const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
@@ -2673,12 +2890,12 @@ function jpegOf(src, side, q) {
   g.drawImage(src, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", q);
 }
-async function shrink(file) {
+async function shrink(file, side = PHOTO_SIDE) {
   if (!file || !/^image\//.test(file.type || "image/")) throw new Error("Выберите фото");
   let src;
   try { src = await picture(file); } catch { throw new Error("Не удалось открыть фото — сфотографируйте ещё раз"); }
-  let q = 0.85, data = jpegOf(src, PHOTO_SIDE, q);
-  while (data.length > 2_600_000 && q > 0.5) { q -= 0.15; data = jpegOf(src, PHOTO_SIDE, q); }
+  let q = 0.85, data = jpegOf(src, side, q);  // 3.32: a package to be read is sent bigger (NM_SIDE)
+  while (data.length > 2_600_000 && q > 0.5) { q -= 0.15; data = jpegOf(src, side, q); }
   const thumb = jpegOf(src, THUMB_SIDE, 0.7);
   if (src.close) src.close();
   return { data: data.slice(data.indexOf(",") + 1), thumb };
@@ -2870,6 +3087,7 @@ function route() {
   switch (p[0]) {
     case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : doctor() ? viewDoctor() : viewHome();
     case "order": return viewOrder(qs);             // 3.31: the doctor's «Заказать материалы»
+    case "newmat": return viewNewMat(qs);           // 3.32 «Новый материал по фото»
     case "myreqs": return viewMyReqs();             // 3.31: his «Мои заявки»
     case "w": return viewWhat(p[1] === "e" ? "e" : "m", decodeURIComponent(p[2] || ""));  // 3.31 «Что сделать?» after a scan
     case "dec": return viewDec(qs);                 // 3.30: «Ждут решения» of the управляющий and the director
@@ -2910,7 +3128,7 @@ function route() {
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|newmat|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

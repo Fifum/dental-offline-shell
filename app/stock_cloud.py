@@ -98,6 +98,9 @@ STATUS_EVERY = 600     # the clinic's status (phone code, devices) and the staff
 PUSH_LIMIT = 400
 TIMEOUT = 25
 PHOTO_BATCH = 10       # photos of equipment taken from the cloud in one sync
+RECOG_POLL = 4         # 3.32: while a phone has «Новый материал» open, a photo of a package is looked for this often
+RECOG_MAX = 15 * 60    # … and at most this long after the cloud last said a phone has it open
+RECOG_LATE = 10        # seconds a laptop without the AI leaves a photo to one with it
 AUTO_EVERY = 6 * 3600  # 3.18.2: a computer not connected yet asks this often whether its clinic has a cloud of the stock
 SECRET_INFO = b"dd-stock-cloud-v1"
 
@@ -287,6 +290,9 @@ class StockCloud:
                       "pushed": 0, "pulled": 0, "photos": 0, "photos_waiting": 0}
         self.boss = None                         # 3.30: main.py → {"boss:month": {…}, "boss:norms": {…}} (StockAuto's figures)
         self._boss_at = 0.0
+        self.recog_hot = False                   # 3.32: a phone has «Новый материал» open (or a photo of a package waits)
+        self._recog_thread = None
+        self.recognize = None                    # tests give a stand-in for mat_recog.recognize
 
     # ------------------------------------------------------------ helpers --
     def _meta(self, k, default=None):
@@ -638,12 +644,14 @@ class StockCloud:
         """3.16: the photos of equipment the phones sent: into the galleries of the cards, then the cloud forgets them. The rows
         of the gallery go up before the cloud is told, so a laptop syncing next sees the photo is in the card already."""
         try:
-            r = h.post("/v1/photos", {"limit": PHOTO_BATCH, "materials": True})  # 3.19: of materials too
+            # 3.19: of materials too; 3.32: this laptop reads photos of packages («recog»): the answer says one waits («hot»)
+            r = h.post("/v1/photos", {"limit": PHOTO_BATCH, "materials": True, "recog": True})
         except StockCloudError as e:
             if e.code == -1:
                 raise
             log.info("photos: %s", e)  # a cloud without photos yet: the stock itself is synced all the same
             return 0
+        self.recog_hot = bool(r.get("hot")) or int(r.get("recog") or 0) > 0
         done, got = [], 0
         for p in r.get("photos") or []:
             try:
@@ -711,6 +719,63 @@ class StockCloud:
             return 0
         stock.material_doc_add(m["id"], "photo", photo_note(p), ph["id"], who, doc_id=did)
         return 1
+
+    # ------------------------------------------- 3.32: the photo of a package from a phone --
+    def recog_step(self, h=None) -> tuple:
+        """Takes the oldest photo of a package waiting in the cloud and reads it here (Windows OCR, then the program's AI):
+        the reading of the text goes up in a second, the full answer after. (worked, hot) — whether a photo was read and
+        whether a phone still has «Новый материал» open."""
+        import ai
+        import mat_recog
+        h = h or self._http()
+        r = h.post("/v1/recog", {"min_age": 0 if ai.enabled() else RECOG_LATE})
+        self.recog_hot = bool(r.get("hot")) or int(r.get("recog") or 0) > 0
+        it = r.get("item")
+        if not it:
+            return False, self.recog_hot
+        try:
+            data = base64.b64decode(it.get("data") or "")
+        except ValueError:
+            data = b""
+        if not data:
+            h.post("/v1/recog_done", {"id": it["id"], "result": {"fields": {}, "engine": "none", "error": "Пустое фото"}})
+            return True, self.recog_hot
+
+        def first(draft):
+            h.post("/v1/recog_done", {"id": it["id"], "result": draft, "partial": True})
+
+        res = (self.recognize or mat_recog.recognize)(data, it.get("barcode") or "", first=first, **mat_recog.context(self.db))
+        h.post("/v1/recog_done", {"id": it["id"], "result": res})
+        log.info("recognition %s: %s in %ss", it["id"], res.get("engine"), res.get("seconds"))
+        return True, self.recog_hot
+
+    def recog_start(self):
+        """While a phone has «Новый материал» open: a photo is looked for every few seconds, not once a minute."""
+        t = self._recog_thread
+        if t is not None and t.is_alive():
+            return False
+        self._recog_thread = threading.Thread(target=self._recog_loop, name="stock-recog", daemon=True)
+        self._recog_thread.start()
+        return True
+
+    def _recog_loop(self):
+        until = time.time() + RECOG_MAX
+        while time.time() < until and self.configured():
+            try:
+                worked, hot = self.recog_step()
+            except StockCloudError as e:
+                log.info("recognition: %s", e)  # no network, or a cloud before 3.32: the minute's sync tries again
+                break
+            except Exception:  # noqa: BLE001 — the loop ends; the next sync starts it again if a phone still waits
+                log.exception("recognition")
+                break
+            if hot:
+                until = time.time() + RECOG_MAX
+            elif not worked:
+                break
+            if not worked:
+                time.sleep(RECOG_POLL)
+        self.recog_hot = False
 
     # ---------------------------------------- 3.19: the phones on the clinic's Wi-Fi --
     def _phones(self, h):
@@ -928,6 +993,8 @@ class StockCloudWorker(threading.Thread):
             c.auto()
         if c.configured():
             c.sync()
+            if c.recog_hot:  # 3.32: a phone has «Новый материал» open — look for its photo every few seconds
+                c.recog_start()
 
     def run(self):
         time.sleep(float(os.environ.get("DD_STOCK_CLOUD_DELAY", "25")))  # let the window open first

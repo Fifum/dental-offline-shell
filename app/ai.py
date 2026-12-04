@@ -231,6 +231,50 @@ def generate(task: str, text: str, names=(), timeout=None, base=True, max_chars=
     return out
 
 
+def can_see(s=None) -> bool:
+    """3.32: may a picture be sent to the chosen model — a model on this computer that sees pictures (Gemma 3), or an
+    OpenAI-compatible service (tried; a service that refuses pictures gets the text). YandexGPT and GigaChat: text only."""
+    s = s or settings()
+    if s.get("provider") == "local":
+        import llm_local  # noqa: PLC0415
+        return llm_local.can_see(s.get("model") or "")
+    return s.get("provider") == "openai"
+
+
+def look(task_see: str, task_read: str, text: str, image_b64: str = "", timeout=None) -> str:
+    """3.32: the photo of a package (and the text the OCR read on it) to the model. A package carries no patient data, so
+    nothing is made anonymous here (the digits of a barcode would pass for a phone number). A model that sees pictures gets
+    the photo with `task_see`; one that does not — or refuses the picture — the text with `task_read`.
+    Raises ValueError if the AI is off or fails, or there is neither a picture it can see nor text."""
+    s = settings()
+    if not s["enabled"]:
+        raise ValueError("ИИ выключен")
+    s = {**s, "timeout": timeout or max(int(s.get("timeout") or 30), 120), "max_tokens": 700}
+    err = None
+    if image_b64 and can_see(s):
+        try:
+            return _chat([{"role": "system", "content": task_see},
+                          {"role": "user", "content": text or "Прочитай упаковку на фото.", "images": [image_b64]}], s)
+        except ValueError as e:  # a service without pictures: the text below
+            err = e
+    if not str(text or "").strip():
+        raise err or ValueError("Модель ИИ не видит картинок, а текст на упаковке не распознан")
+    return _chat([{"role": "system", "content": task_read}, {"role": "user", "content": text}], s)
+
+
+def _openai_images(messages) -> list:
+    """Ollama's {"content", "images": [base64]} → the OpenAI form: a text part and image_url parts."""
+    out = []
+    for m in messages:
+        if m.get("images"):
+            parts = [{"type": "text", "text": m.get("content") or ""}]
+            parts += [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}} for b in m["images"]]
+            out.append({"role": m["role"], "content": parts})
+        else:
+            out.append(m)
+    return out
+
+
 def _session():
     """requests session that trusts the Windows certificate store too: GigaChat uses the Russian
     national root certificate (НУЦ Минцифры), which is installed into Windows, not into Python."""
@@ -282,6 +326,7 @@ def _chat(messages, s=None) -> str:
     if prov == "local":  # Ollama started by the program itself: nothing leaves the computer
         import llm_local  # noqa: PLC0415
         return llm_local.chat(messages, s["model"], s.get("timeout", 30), s.get("max_tokens"))
+    messages = _openai_images(messages)  # 3.32: a picture of a package, in the form of the OpenAI API
     http = _session()
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
     base = (s.get("base_url") or PROVIDERS[prov]["base_url"]).rstrip("/")
