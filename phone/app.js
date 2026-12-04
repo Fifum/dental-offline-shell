@@ -34,7 +34,7 @@ const ICON = {
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   cam: '<path d="M4 8h3.5l1.8-2.5h5.4L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.6"/>',
   pic: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/>',
-  // 3.25: the nurse's home and «Записать расход»
+  // 3.26: the nurse's home and «Записать расход»
   chevr: '<path d="M9.5 6l6 6-6 6"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
   cart: '<path d="M3 4h2.2l2.2 10.3a1 1 0 0 0 1 .7h8.4a1 1 0 0 0 1-.7L20 7.5H6"/><circle cx="9.5" cy="19.3" r="1.3"/><circle cx="16.5" cy="19.3" r="1.3"/>',
   truck: '<path d="M3 6.5h11v10H3zM14 10h3.8l3.2 3.3v3.2h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
@@ -210,7 +210,7 @@ function index() {
     else if (t === "stock_approvals") D.aps.push(row);
     else if (t === "equipment_events") { if (!D.ev.has(row.equipment_id)) D.ev.set(row.equipment_id, []); D.ev.get(row.equipment_id).push(row); }
     else if (t === "stock_settings") D.set.set(id, row.v);
-    else if (t === "shift_marks") D.marks.push(row);  // 3.25: «Я на месте» / «Ухожу» — only one's own come here
+    else if (t === "shift_marks") D.marks.push(row);  // 3.26: «Я на месте» / «Ухожу» — only one's own come here
     else if (t === "equipment_docs" && !Number(row.deleted || 0)) D.edocs.add(id);  // 3.16: «EDP-<op>» — a photo of this phone is in the card
     else if (t === "material_docs" && !Number(row.deleted || 0)) D.mdocs.add(id);   // 3.19: «MDP-<op>» — the same for a material
   }
@@ -294,8 +294,9 @@ function page(title, body, opt = {}) {
   stopCam();
   const tab = opt.tab;
   const t = (h, n, label, cls = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}</a>`;
-  const nu = nurse();  // 3.25: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom
+  const nu = nurse();  // 3.26: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom
   app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
+  document.body.classList.toggle("nu", nu);  // the sheets (outside #app) get the nurse's big buttons too
   const nav = opt.flow ? "" : nu ? `<nav class="tabs n3">${t("#/", "home", "Главная")}${t("#/scan", "scan", "Сканер", "scan")}${t("#/me", "me", "Профиль")}</nav>`
     : `<nav class="tabs">${t("#/", "home", "Главная")}${can("stock") ? t("#/stock", "box", "Склад") : "<span></span>"}
       ${t("#/scan", "scan", "Скан", "scan")}${can("equipment") ? t("#/eq", "tool", "Оборудование") : "<span></span>"}${t("#/me", "me", "Профиль")}</nav>`;
@@ -306,8 +307,10 @@ function page(title, body, opt = {}) {
   badge();
   window.scrollTo(0, 0);
 }
-function gate(body) { stopCam(); app.className = "bare"; app.innerHTML = `<div class="gate"><div id="down"></div>${body}</div>`; downBanner(); }
+function gate(body) { stopCam(); app.className = "bare"; document.body.classList.remove("nu"); app.innerHTML = `<div class="gate"><div id="down"></div>${body}</div>`; downBanner(); }
 const brand = (clinic = S.clinic) => `<div class="brand"><i>${ico("scan").replace('class="ico"', 'class="ico c-brand"')}</i>Склад клиники${clinic ? " · " + esc(clinic) : ""}</div>`;
+const GLUE_UNIT = /(\d)[ 	]+(?=(?:мл|л|мкг|мг|г|кг|мкм|мм|см|м|шт|ед|уп|карп|Вт|кВт|В|Гц|бар|атм|°C|°С|°|%)(?![а-яёА-ЯЁa-zA-Z]))/g;
+const mname = (m) => esc((m && m.name) || "?").replace(GLUE_UNIT, "$1&nbsp;");  // 3.26: «карпула 1,7&nbsp;мл» never «1,7 / мл»
 const empty = (b, s = "") => `<div class="list"><div class="empty"><b>${esc(b)}</b>${esc(s)}</div></div>`;
 function sheet(html, bind) {
   const s = document.createElement("div");
@@ -675,7 +678,7 @@ function viewHome() {
   $("#hero").onclick = () => go("#/scan");
 }
 
-/* ------------------------------------------------------------------------------------------------ 3.25: the nurse */
+/* ------------------------------------------------------------------------------------------------ 3.26: the nurse */
 /* The stock of one cabinet without approving or editing the stock (stock_ops alone): the home of big tiles (the design «Д»),
    the shift («Я на месте» / «Ухожу» — a row of shift_marks, the computers put it into their timesheet), the doctor of the
    cabinet's chair now (the setting «doc_hours» a computer puts there: the chair, the doctor, the hours — no patients), and
@@ -700,7 +703,7 @@ function cab() {
 }
 function chooseCab(then) {
   const cur = cab();
-  sheet(`<h3>Где вы сегодня работаете?</h3><div class="list">${cabinets().map((p) => `<button class="row big" data-c="${esc(p.id)}"><span class="t"><b>${esc(p.name)}</b>
+  sheet(`<h3>Где вы сегодня работаете?</h3><div class="list">${cabinets().map((p) => `<button class="row tall" data-c="${esc(p.id)}"><span class="t"><b>${esc(p.name)}</b>
       ${p.chair ? `<small>${esc(p.chair)}</small>` : ""}</span>${p.id === cur ? '<span class="chip acc">сейчас</span>' : ""}</button>`).join("")}</div>
     <button class="btn ghost mt10" data-close>Отмена</button>`, (el, close) => {
     $$("[data-c]", el).forEach((b) => (b.onclick = () => { LS.set(cabKey(), b.dataset.c); close(); then ? then(b.dataset.c) : route(); }));
@@ -737,13 +740,14 @@ function doctorsOf(c, day = today()) {
   try { h = JSON.parse(D.set.get("doc_hours") || "{}") || {}; } catch { /* broken JSON */ }
   return ((h.days || {})[day] || []).filter((x) => chairNorm(x.chair) === ch).sort((a, b) => String(a.from).localeCompare(String(b.from)));
 }
+/* the lines under «На работе с …»: the doctor of the chair now and the next one (each on its own line, the whole width) */
 function doctorNow(c) {
   const list = doctorsOf(c);
-  if (!list) return "";
+  if (!list) return [];
   const hm = hmNow(), now = list.find((x) => x.from <= hm && hm < x.to), next = list.find((x) => x.from > hm && (!now || x.doctor !== now.doctor));
-  if (now) return `Сейчас врач: ${nb(now.doctor)}` + (next ? ` · с&nbsp;${nb(next.from)} ${nb(next.doctor)}` : "");
-  if (next) return `Врач с&nbsp;${nb(next.from)}: ${nb(next.doctor)}`;
-  return list.length ? "Приёмы врачей на сегодня закончились" : "Сегодня врачей в кабинете нет";
+  if (now) return [`Сейчас врач: ${nb(now.doctor)}`, ...(next ? [`С&nbsp;${nb(next.from)} — ${nb(next.doctor)}`] : [])];
+  if (next) return [`Врач с&nbsp;${nb(next.from)}: ${nb(next.doctor)}`];
+  return [list.length ? "Приёмы врачей на сегодня закончились" : "Сегодня врачей в кабинете нет"];
 }
 const dayPlan = (c) => { const l = doctorsOf(c); return l && l.length ? "Сегодня: " + l.map((x) => `${nb(x.doctor)} ${nb(x.from + "–" + x.to)}`).join(", ") : ""; };
 
@@ -769,9 +773,10 @@ function viewNurse() {
   const u = S.user || {}, c = cab(), sh = shiftNow();
   const ready = D.reqs.filter((r) => mine(r) && ["accepted", "partial"].includes(r.status)).length;
   const tile = (h, sq, icon, label, n) => `<a class="tl" href="${h}" data-tile="${h}"><span class="sq ${sq}">${ico(icon)}</span><b>${label}</b>${n ? `<span class="badge">${n}</span>` : ""}</a>`;
-  const docLine = doctorNow(c), plan = dayPlan(c);
+  const docs = doctorNow(c), plan = dayPlan(c);
   const shift = sh.state === "in"
-    ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b>${docLine ? `<small>${docLine}</small>` : ""}</div><button class="out" id="leave">Ухожу</button></div>`
+    ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b></div><button class="out" id="leave">Ухожу</button>
+        ${docs.length ? `<p class="docs">${docs.map((x) => `<span>${x}</span>`).join("")}</p>` : ""}</div>`
     : sh.state === "left"
       ? `<div class="shift off"><span class="dot"></span><div class="t"><b>Ушли в&nbsp;${sh.hm}</b><small>Хорошего вечера!</small></div><button class="out" id="again">Я снова на&nbsp;месте</button></div>`
       : `<button class="came" id="came">${ico("check")}Я на месте</button>${plan ? `<p class="today">${plan}</p>` : ""}`;
@@ -807,7 +812,7 @@ function viewGet() {
   const card = (r) => {
     let rl = [];
     try { rl = JSON.parse(r.lines || "[]"); } catch { /* broken JSON */ }
-    const what = rl.slice(0, 4).map((l) => { const m = D.mats.get(l.material_id) || { name: "?", unit: "" }; return `${esc(m.name)} — ${qn(l.qty, m.unit)}`; }).join("<br>");
+    const what = rl.slice(0, 4).map((l) => { const m = D.mats.get(l.material_id) || { name: "?", unit: "" }; return `${mname(m)} — ${qn(l.qty, m.unit)}`; }).join("<br>");
     return `<div class="ev"><b>Заявка № ${esc(r.number || "—")}</b> ${chip(RQ_ST, r.status)}<small>${when(r.created_at)}${r.need_date ? " · нужно к " + fmtDate(r.need_date) : ""}</small>
       <div class="small mt6">${what}${rl.length > 4 ? `<br>и ещё ${rl.length - 4}` : ""}</div>${r.answer ? `<small>Ответ склада: ${esc(r.answer)}</small>` : ""}</div>`;
   };
@@ -825,7 +830,7 @@ function frequent(c) {
   return [...n].sort((a, b) => b[1] - a[1]).map(([id]) => D.mats.get(id)).filter((m) => m && Number(m.active ?? 1) && at(m.id, c) > 0).slice(0, 6);
 }
 const matCard = (m, c) => { const h = at(m.id, c); return `<a class="mat" href="#/use?m=${encodeURIComponent(m.id)}"><span class="pic">${matPic(m)}</span>
-  <span class="nm"><b>${esc(m.name)}</b><small class="${h > 0 ? "" : "none"}">${h > 0 ? `В кабинете: ${qn(h, m.unit)}` : "В кабинете нет"}</small></span></a>`; };
+  <span class="nm"><b>${mname(m)}</b><small class="${h > 0 ? "" : "none"}">${h > 0 ? `В кабинете: ${qn(h, m.unit)}` : "В кабинете нет"}</small></span></a>`; };
 const stepsBar = (n) => `<div class="steps2"><span class="bars"><i class="on"></i><i class="${n > 1 ? "on" : ""}"></i></span><span>Шаг ${n} из 2</span></div>`;
 function viewUse(qs) {
   if (!can("use")) return page("Нет доступа", empty("У вашей должности нет на это права"), { back: true });
@@ -860,7 +865,7 @@ function useQty(m, c) {
   const have = at(m.id, c), unit = m.unit || "шт.";
   let n = S.useN && S.useN.m === m.id ? S.useN.n : 1;
   page("Записать расход", `${stepsBar(2)}
-    <div class="one"><span class="pic">${matPic(m)}</span><div class="nm"><b>${esc(m.name)}</b><small class="${have > 0 ? "" : "c-bad"}">В кабинете сейчас: ${qn(have, unit)}</small></div></div>
+    <div class="ucard"><span class="pic">${matPic(m)}</span><div class="nm"><b>${mname(m)}</b><small class="${have > 0 ? "" : "c-bad"}">В кабинете сейчас: ${qn(have, unit)}</small></div></div>
     <h2 class="q2">Сколько использовали?</h2>
     <div class="stepper"><button id="minus" aria-label="Меньше">${ico("minus")}</button>
       <label class="n"><input id="un" inputmode="decimal" value="${esc(String(n).replace(".", ","))}" aria-label="Количество"><small>${esc(unit)}</small></label>
@@ -999,7 +1004,7 @@ function found(code) {
 /* ------------------------------------------------------------------------------------------------ materials */
 function matRow(m, loc) {
   const t = loc === undefined ? total(m.id) : at(m.id, loc), lowq = Number(m.min_qty) > 0 && total(m.id) < Number(m.min_qty);
-  return `<a class="row" href="#/m/${encodeURIComponent(m.id)}"><span class="t"><b>${esc(m.name)}</b><small>${esc([m.code, m.category].filter(Boolean).join(" · "))}</small></span>
+  return `<a class="row" href="#/m/${encodeURIComponent(m.id)}"><span class="t"><b>${mname(m)}</b><small>${esc([m.code, m.category].filter(Boolean).join(" · "))}</small></span>
     <span class="n${lowq ? " c-warn" : ""}">${qty(t)} <small>${esc(m.unit || "")}</small></span></a>`;
 }
 function viewStock(qs) {
@@ -1027,7 +1032,7 @@ function viewMaterial(id) {
     : g.state === "soon" ? `<span class="chip warn">${g.days ? `через ${g.days} ${plural(g.days, "день", "дня", "дней")}` : "сегодня последний день"}</span>` : `<span class="chip ok">годен</span>`;
   const act = (h, l) => `<a class="btn soft" href="${h}">${l}</a>`;
   const ref = `?m=${encodeURIComponent(id)}`;
-  page("Материал", `<div class="tag"><div class="code">${esc([m.code, m.barcode].filter(Boolean).join(" · ") || "без кода")}</div><h2>${esc(m.name)}</h2>
+  page("Материал", `<div class="tag"><div class="code">${esc([m.code, m.barcode].filter(Boolean).join(" · ") || "без кода")}</div><h2>${mname(m)}</h2>
       <p>${esc([m.category, m.unit].filter(Boolean).join(" · "))}</p>
       <div class="big"><b class="${Number(m.min_qty) > 0 && t < Number(m.min_qty) ? "c-warn" : ""}">${qty(t)}</b><span>${esc(m.unit || "")} на складе${Number(m.min_qty) > 0 ? ` · минимум ${qty(m.min_qty)}` : ""}</span></div></div>
     <div class="acts">${can("use") ? (nurse() ? act(`#/use?m=${encodeURIComponent(id)}`, "Записать расход") : act("#/do/use" + ref, "Расход")) : ""}${can("use") ? act("#/do/writeoff" + ref, "Списать") : ""}
@@ -1067,7 +1072,7 @@ function pickMaterial(loc, onPick) {
     const draw = () => {
       const t = $("#pq", el).value.toLowerCase();
       const l = activeMats().filter((m) => !t || [m.name, m.code, m.barcode].some((x) => String(x || "").toLowerCase().includes(t))).slice(0, 80);
-      $("#pl", el).innerHTML = l.map((m) => `<button class="row" data-m="${esc(m.id)}"><span class="t"><b>${esc(m.name)}</b><small>${esc(m.code || "")}</small></span>
+      $("#pl", el).innerHTML = l.map((m) => `<button class="row" data-m="${esc(m.id)}"><span class="t"><b>${mname(m)}</b><small>${esc(m.code || "")}</small></span>
         <span class="n">${qty(loc === null ? total(m.id) : at(m.id, loc))} <small>${esc(m.unit || "")}</small></span></button>`).join("") || '<div class="empty">Ничего не найдено</div>';
       $$("[data-m]", el).forEach((b) => (b.onclick = () => { close(); onPick(b.dataset.m); }));
     };
@@ -1096,7 +1101,7 @@ function viewForm(kind, qs) {
   if (!F || F.kind !== kind || qs.get("new")) {
     F = S.form = { kind, lines: [], location_id: "", from_id: "", to_id: "", reason: "", comment: "", priority: "normal", need_date: "", number: "", supplier_id: "", request_ids: [] };
     if (qs.get("m")) F.lines.push({ material_id: qs.get("m"), qty: kind === "receive" ? "" : 1 });
-    for (const [q, k] of [["loc", "location_id"], ["from", "from_id"], ["to", "to_id"]]) if (qs.has(q)) F[k] = qs.get(q) || "";  // 3.25: the nurse's cabinet
+    for (const [q, k] of [["loc", "location_id"], ["from", "from_id"], ["to", "to_id"]]) if (qs.has(q)) F[k] = qs.get(q) || "";  // 3.26: the nurse's cabinet
     if (qs.get("rq")) {
       const r = D.reqs.find((x) => x.id === qs.get("rq"));
       if (r) {
@@ -1108,7 +1113,7 @@ function viewForm(kind, qs) {
     }
     if (kind === "transfer" && !F.to_id && !qs.has("to")) { const c = places().find((p) => p.id); F.to_id = c ? c.id : ""; }
   }
-  // 3.25: the nurse's words for the same forms
+  // 3.26: the nurse's words for the same forms
   const nt = nurse() ? { writeoff: ["Испорчено или просрочено", "Отправить на списание"], request: ["Заказать материалы", "Отправить заявку"],
     use: ["Записать расход", "Записать"], transfer: F.to_id ? ["Взять со склада", "Взять в кабинет"] : ["Вернуть на склад", "Вернуть на склад"] }[kind] : null;
   const title = nt ? nt[0] : cfg.title, btnText = nt ? nt[1] : cfg.btn;
@@ -1117,7 +1122,7 @@ function viewForm(kind, qs) {
   const lineHtml = (l, i) => {
     const m = D.mats.get(l.material_id) || { name: "?", unit: "" }, have = at(l.material_id, src);
     const over = kind !== "receive" && kind !== "request" && Number(l.qty) > have;
-    return `<div class="line"><span><b>${esc(m.name)}</b><small class="${over ? "c-bad" : ""}">${kind === "receive" ? "сейчас " + qty(total(l.material_id), m.unit) : "в наличии " + qty(have, m.unit)}</small></span>
+    return `<div class="line"><span><b>${mname(m)}</b><small class="${over ? "c-bad" : ""}">${kind === "receive" ? "сейчас " + qty(total(l.material_id), m.unit) : "в наличии " + qty(have, m.unit)}</small></span>
       <input class="inp" inputmode="decimal" data-l="${i}" data-k="qty" value="${esc(l.qty)}" placeholder="кол-во" aria-label="Количество">
       <button class="x" data-del="${i}" aria-label="Убрать">×</button>
       ${kind === "receive" ? `<div class="more"><input class="inp" inputmode="decimal" data-l="${i}" data-k="price" value="${esc(l.price ?? "")}" placeholder="цена, ₽">
@@ -1196,7 +1201,7 @@ function viewReqs() {
   const card = (r) => {
     let rl = [], iss = {};
     try { rl = JSON.parse(r.lines || "[]"); iss = JSON.parse(r.issued || "{}") || {}; } catch { /* broken JSON */ }
-    const lines = rl.map((l) => { const m = D.mats.get(l.material_id) || { name: "?" }; return `${esc(m.name)} — ${qty(l.qty)}${iss[l.material_id] ? ` (выдано ${qty(iss[l.material_id])})` : ""}`; }).join("<br>");
+    const lines = rl.map((l) => { const m = D.mats.get(l.material_id) || { name: "?" }; return `${mname(m)} — ${qty(l.qty)}${iss[l.material_id] ? ` (выдано ${qty(iss[l.material_id])})` : ""}`; }).join("<br>");
     const h = can("handle_requests"), op = ["new", "accepted", "partial"].includes(r.status);
     return `<div class="ev"><b>Заявка № ${esc(r.number || "—")} · ${esc(placeName(r.location_id))}</b> ${chip(RQ_ST, r.status)}${r.priority !== "normal" ? ` <span class="chip bad">${r.priority === "critical" ? "критично" : "срочно"}</span>` : ""}
       <small>${esc(r.created_name || r.created_by)} · ${when(r.created_at)}${r.need_date ? " · нужно к " + fmtDate(r.need_date) : ""}</small>
@@ -1431,7 +1436,7 @@ function route() {
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
     case undefined: return nurse() ? viewNurse() : viewHome();
-    case "use": return viewUse(qs);                 // 3.25: the nurse's «Записать расход»
+    case "use": return viewUse(qs);                 // 3.26: the nurse's «Записать расход»
     case "get": return viewGet();
     case "n": return nurseGo(p[1]);
     case "scan": return viewScan();

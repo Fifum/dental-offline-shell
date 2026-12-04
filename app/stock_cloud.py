@@ -36,7 +36,7 @@ phones of the clinic (/v1/phones: the hashes of their tokens and of their own PI
 the phones on the Wi-Fi (the replicated setting of the stock `lan:<node>`: the cloud app shows «Склад через Wi-Fi клиники»).
 Photos of materials from the phones come into the photos of the card (material_docs «MDP-<id>»), as those of equipment do.
 
-3.25: the nurse's phone. «Я на месте» / «Ухожу» come down as rows of `shift_marks`, and every computer puts them into its
+3.26: the nurse's phone. «Я на месте» / «Ухожу» come down as rows of `shift_marks`, and every computer puts them into its
 timesheet (timesheet.apply_phone_marks). The computer that talks to Dentist Plus (dp_main «main» or «solo») puts the doctors'
 hours of today and tomorrow by chair into the replicated setting of the stock `doc_hours` — the chair, the doctor, the hours,
 nothing of the patients — so the phone shows «Сейчас врач» of the nurse's cabinet (stock_locations.chair).
@@ -64,7 +64,7 @@ DEFAULT_URL = "https://jdqlcvmcfqtvzuymxhgg.supabase.co/functions/v1/stock"
 PHONE_URL = config.PHONE_URL
 TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
           "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs",
-          "shift_marks")  # 3.25: «Я на месте» / «Ухожу» of the phones
+          "shift_marks")  # 3.26: «Я на месте» / «Ухожу» of the phones
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 INTERVAL = 60          # seconds between syncs
@@ -656,7 +656,7 @@ class StockCloud:
             log.info("lan setting: %s", e)
             return False
 
-    # ------------------------------------------------- 3.25: the nurse's phone --
+    # ------------------------------------------------- 3.26: the nurse's phone --
     def _apply_marks(self) -> int:
         try:
             import timesheet

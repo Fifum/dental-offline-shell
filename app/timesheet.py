@@ -10,11 +10,14 @@ A staff account is stored under its login («login:<login>»), not under the loc
 accounts differ between computers; the screens get the usual «u:<id>» keys. Since 3.6.1 the work schedules are stored
 the same way (staffref.py).
 
-3.25: «Я на месте» / «Ухожу» on the phone of the employee (phone/, the nurse's home). The phone does not write the timesheet:
+3.26: «Я на месте» / «Ухожу» on the phone of the employee (phone/, the nurse's home). The phone does not write the timesheet:
 it leaves a row in `shift_marks` (the cloud of the stock or this computer on the clinic's Wi-Fi), the rows travel like every
-replicated table, and every computer applies a row it has not applied yet with the same `clock` as the button of the program
-(`apply_phone_marks`), at the time the phone pressed it. Two computers applying the same row write the same arrival, so the
-merge of time_marks keeps it. A mark made at the computer leaves a row too (already applied), so the phone shows the same day.
+replicated table, and every computer puts each row into its own timesheet once (`apply_phone_marks`; what it has applied is
+its own `shift_marks_done`, never replicated: laptops that meet only through the cloud of the stock each apply every mark).
+A mark is applied the same whatever the order and however many times (`apply_mark`): the earliest arrival and the latest
+leaving of the day are kept, an arrival after the leaving opens the day again, a day corrected by hand only gets an empty
+time filled — so two computers write the same day and the merge of time_marks keeps it. A mark made at the computer leaves
+a row too (applied here already), so the phone shows the same day and the other computers put it into their timesheets.
 """
 from __future__ import annotations
 
@@ -35,6 +38,7 @@ CREATE TABLE IF NOT EXISTS shift_marks(
     id TEXT PRIMARY KEY, login TEXT, kind TEXT, at TEXT, date TEXT, location_id TEXT, source TEXT, applied_at TEXT, result TEXT,
     created_at TEXT, updated_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_shift_marks_login ON shift_marks(login, date);
+CREATE TABLE IF NOT EXISTS shift_marks_done(id TEXT PRIMARY KEY, result TEXT, at TEXT);
 """
 MARK_KEEP_DAYS = 3   # a phone's mark whose employee this computer does not know yet waits this long, then is given up
 DEFAULTS = {"late_grace": 5, "early_grace": 5}
@@ -136,11 +140,12 @@ class Timesheet:
                 if hm < cur["came"]:
                     hm = cur["came"]
                 c.execute('UPDATE time_marks SET "left"=?, updated_at=? WHERE id=?', (hm, _now(), cur["id"]))
-            if source == "pc" and u.get("login"):  # 3.25: the phone of the employee shows the same day
-                at = now.strftime("%Y-%m-%d %H:%M:%S")
+            if source == "pc" and u.get("login"):  # 3.26: the phone of the employee shows the same day
+                at, rid = now.strftime("%Y-%m-%d %H:%M:%S"), f"SMC-{secrets.token_hex(6)}"
                 c.execute("""INSERT OR IGNORE INTO shift_marks(id, login, kind, at, date, location_id, source, applied_at, result,
                              created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                          (f"SMC-{secrets.token_hex(6)}", str(u["login"]).lower(), kind, at, day, "", "pc", _now(), "ok", _now(), _now()))
+                          (rid, str(u["login"]).lower(), kind, at, day, "", "pc", _now(), "ok", _now(), _now()))
+                c.execute("INSERT OR IGNORE INTO shift_marks_done(id, result, at) VALUES(?, 'ok', ?)", (rid, _now()))
         return self.me(u, now)
 
     def me(self, u, now=None) -> dict:
@@ -284,38 +289,74 @@ class Timesheet:
         return out
 
 
-# ------------------------------------------------------------------ 3.25: the marks of the phones --
+# ------------------------------------------------------------------ 3.26: the marks of the phones --
+def apply_mark(db, u, kind, at) -> str:
+    """One «Я на месте» / «Ухожу» (of a phone, or of another computer) put into this computer's timesheet — the same whatever
+    the order the marks come in and however many times one comes: an arrival earlier than the one written moves it, a leaving
+    later than the one written moves it, an arrival after the leaving opens the day again (she came back); a day corrected by
+    hand only gets an empty time filled. → "ok", or why nothing was written."""
+    skey = user_person(u)
+    if not skey:
+        return "нет сотрудника"
+    if kind not in ("in", "out"):
+        return "неизвестная отметка"
+    day, hm = at.date().isoformat(), at.strftime("%H:%M")
+    rid = f"{skey}|{day}"
+    with db.tx() as c:
+        r = c.execute("SELECT * FROM time_marks WHERE id=?", (rid,)).fetchone()
+        cur = dict(r) if r else {}
+        came, left, edited = cur.get("came") or "", cur.get("left") or "", int(cur.get("edited") or 0)
+        sets = {}
+        if kind == "in":
+            if not cur:
+                c.execute("""INSERT INTO time_marks(id, person, date, came, "left", note, by, edited, updated_at)
+                             VALUES(?,?,?,?,?,?,?,?,?)""", (rid, skey, day, hm, None, "", u.get("name") or "", 0, _now()))
+            elif not came:
+                sets["came"] = hm
+            elif edited:
+                pass                       # corrected by hand: its times stay
+            elif hm < came:
+                sets["came"] = hm          # the earliest arrival of the day
+            elif left and hm > left:
+                sets["left"] = None        # came back after leaving
+        else:
+            if not came:
+                return "Сначала отметьте приход"
+            hm = max(hm, came)
+            if not left or (not edited and hm > left):
+                sets["left"] = hm          # the latest leaving of the day
+        if sets:
+            c.execute(f"""UPDATE time_marks SET {", ".join(f'"{k}"=?' for k in sets)}, updated_at=? WHERE id=?""",
+                      (*sets.values(), _now(), rid))
+    return "ok"
+
+
 def apply_phone_marks(db, today=None) -> int:
-    """Put the phones' «Я на месте» / «Ухожу» (shift_marks not applied here yet) into the timesheet, oldest first, at the
-    time the phone pressed it. → how many were applied. A mark of an employee this computer does not know (the staff have
-    not come here yet) waits MARK_KEEP_DAYS, then is marked as given up."""
-    ts = Timesheet(db)
-    rows = db.q("SELECT * FROM shift_marks WHERE COALESCE(applied_at,'')='' ORDER BY at, id")
+    """Put the marks of shift_marks this computer has not applied yet into its timesheet, oldest first, at the time they were
+    pressed. → how many were applied. A mark of an employee this computer does not know (the staff have not come here yet)
+    waits MARK_KEEP_DAYS, then is given up."""
+    Timesheet(db)
+    rows = db.q("SELECT * FROM shift_marks WHERE id NOT IN (SELECT id FROM shift_marks_done) ORDER BY at, id")
     if not rows:
         return 0
     today = today or date.today()
     done = 0
     for r in rows:
-        result = "ok"
         try:
             at = datetime.strptime(str(r["at"] or "")[:19], "%Y-%m-%d %H:%M:%S")
         except ValueError:
-            at, result = None, "неверное время отметки"
-        u = db.one("SELECT * FROM users WHERE login=? AND status='active'", (str(r["login"] or "").lower(),))
-        if at and not u:
+            at = None
+        u = db.one("SELECT * FROM users WHERE lower(login)=? AND status='active'", (str(r["login"] or "").lower(),))
+        if not at:
+            result = "неверное время отметки"
+        elif not u:
             if (today - at.date()).days <= MARK_KEEP_DAYS:
                 continue
             result = "сотрудник не найден на этом компьютере"
-        elif at:
-            try:
-                ts.clock(dict(u), r["kind"], now=at, source="phone")
-            except ValueError as e:      # «Сначала отметьте приход»: the row is kept with why
-                result = str(e)[:200]
-            except sqlite3.Error as e:   # the answer after the mark (work_shifts of an old database): the mark is in
-                result = "ok" if db.one("SELECT 1 AS x FROM time_marks WHERE date=?", (at.date().isoformat(),)) else str(e)[:200]
+        else:
+            result = apply_mark(db, dict(u), r["kind"], at)
         with db.tx() as c:
-            c.execute("UPDATE shift_marks SET applied_at=?, result=?, updated_at=? WHERE id=? AND COALESCE(applied_at,'')=''",
-                      (_now(), result, _now(), r["id"]))
+            c.execute("INSERT OR IGNORE INTO shift_marks_done(id, result, at) VALUES(?,?,?)", (r["id"], result[:200], _now()))
         done += 1
     return done
 

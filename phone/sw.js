@@ -7,7 +7,7 @@ const SHELL = ["", "index.html", "styles.css", "app.js", "config.js", "manifest.
   "icons/icon-192.png", "fonts/inter-latin-400-normal.woff2", "fonts/inter-cyrillic-400-normal.woff2",
   "fonts/inter-latin-600-normal.woff2", "fonts/inter-cyrillic-600-normal.woff2", "fonts/inter-latin-700-normal.woff2",
   "fonts/inter-cyrillic-700-normal.woff2",
-  // 3.25: the pictures of the usual materials («Записать расход» of the nurse)
+  // 3.26: the pictures of the usual materials («Записать расход» of the nurse)
   ...["box", "carpule", "syringe", "disinfectant", "gloves", "napkins", "tube", "bottle", "jar"].map((n) => `img/${n}.webp`)].map((x) => BASE + x);
 // the pages that are the app itself (one index.html): its start, /e/<инв. №>, /m/<номер>, /j; others (/s/ca) are pages of their own
 const appPage = (p) => p === BASE || p === BASE + "index.html" || /^(e|m)\/[^/]/.test(p.slice(BASE.length)) || /^j\/?$/.test(p.slice(BASE.length));

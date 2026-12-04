@@ -15,7 +15,7 @@ over the clinic's network.
 
 One `.exe` that installs itself for the current user — no admin rights, no server to run.
 
-**Version 3.24** · 72 releases since 1.3 (November 2026) · 95 test scripts · Python, SQLite and plain HTML/CSS/JS
+**Version 3.26** · 74 releases since 1.3 (December 2026) · 99 test scripts · Python, SQLite and plain HTML/CSS/JS
 
 ![Schedule: doctors' columns, the next patient with an allergy flag, visit statuses as in Dentist Plus](docs/screenshots/01-schedule.png)
 
@@ -168,6 +168,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **What it does (3.17)** | Home with tasks (approvals, cabinet requests, below minimum, expiry, service), the stock list, material and equipment cards, receipt, consumption and write-off, requests, approval, issue to a cabinet, photos, the scanner for barcodes and QR labels; the same rights as on the computer |
 | **The phone of one person (3.18.3)** | «Подключить мой телефон» shows a one-time personal QR (15 minutes); the person makes up a 6-digit PIN on the phone (weak ones are refused) and the phone opens with that PIN only; the director resets PINs and disconnects phones, and a dismissal does it at once |
 | **Through the internet** | A PWA on Vercel and a small stock cloud (Supabase edge function): stock and equipment only, no patients; operations queue on the phone without the network and go by themselves |
+| **The nurse's phone (3.26)** | Her own home screen of big tiles and big buttons; «Я на месте» / «Ухожу» go into the timesheet of every clinic computer (each puts every mark in once, whatever road it came by); the doctor working in her cabinet's chair now and next, from the Dentist Plus schedule with no patients in it; «Записать расход» in two steps — the material by its picture, then how many |
 | **Through the clinic's Wi-Fi (3.19)** | No internet — the clinic computer serves the same app under `/s/` and answers its API itself; the camera scanner works over https with **the clinic's own certificate authority** (Android certificate / iPhone profile, the key never leaves the clinic computer, the fingerprint is shown on both sides) |
 
 ### CRM
@@ -240,6 +241,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **3.22** | Cash handed over by an act, confirmed by the recipient; the reports' Excel as a readable workbook; new cards during the inventory count |
 | **3.23** | «Касса администратора» with tiles and payments before the services; the same calm tiles in the stock, the equipment and the laboratory |
 | **3.24** | Settings that are quick to find; the program's own drop-down lists; an update dialog that fits any laptop screen |
+| **3.26** | The nurse's own phone screen: «Я на месте» / «Ухожу» into the timesheet, the doctor of her chair, «Записать расход» in two steps |
 
 ---
 

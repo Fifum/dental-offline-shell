@@ -15,7 +15,7 @@
 //          /p/me · /p/pull {since} · /p/op {op, kind, id, …} · /p/logout (X-DD-Session)
 //          3.18.3: /p/pair_info {token} · /p/pair {token, pin, name} → a phone bound to that person, signed in at once ·
 //          /p/login {pin} on a bound phone (the person is the phone's) · /p/pin {old, pin} (X-DD-Session) — a new PIN
-// Shift:   3.25 /p/op kind «shift» {what: in|out, location_id} — a row of shift_marks; the laptops put it into their
+// Shift:   3.26 /p/op kind «shift» {what: in|out, location_id} — a row of shift_marks; the laptops put it into their
 //          timesheet (app/timesheet.py apply_phone_marks). The doctors' hours by chair come from a laptop as stock_settings
 //          «doc_hours» (no patients).
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
@@ -27,7 +27,7 @@ const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3,
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks"];
-const SHIFT_T = "shift_marks";  // 3.25: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
+const SHIFT_T = "shift_marks";  // 3.26: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
 const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "stock_requests", "stock_approvals", "material_docs"]);
 const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"]);
@@ -640,7 +640,7 @@ async function ppull(ctx: Ctx, f: any) {
   const all = ctx.perms.has("stock_edit") || ctx.perms.has("stock_approve");
   const rows = [];
   for (const x of r.rows) {
-    if (x.t === SHIFT_T) {  // 3.25: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
+    if (x.t === SHIFT_T) {  // 3.26: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
       if (!x.row || String(x.row.login || "").toLowerCase() === String(ctx.user.login).toLowerCase()) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
       continue;
     }
@@ -1162,7 +1162,7 @@ async function opBarcode(ctx: Ctx, f: any) {
   return { id: m.data.id, message: "Штрихкод привязан" };
 }
 
-// 3.25 «Я на месте» / «Ухожу»: a row of shift_marks at the clinic's time; the laptops apply it to their timesheet as the button
+// 3.26 «Я на месте» / «Ухожу»: a row of shift_marks at the clinic's time; the laptops apply it to their timesheet as the button
 // «Я пришёл» of the program. The id comes from the phone's operation, so a repeat after a lost answer is one mark.
 async function opShift(ctx: Ctx, f: any) {
   need(ctx, ...PHONE_PERMS.filter((x) => x !== "accounting"));

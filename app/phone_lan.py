@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS phone_local_fails(k TEXT PRIMARY KEY, n INTEGER DEFAU
 STOCK_T = {"materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
            "stock_requests", "stock_approvals", "material_docs"}
 EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"}
-SHIFT_T = "shift_marks"  # 3.25: «Я на месте» / «Ухожу» — each phone sees its own person's
+SHIFT_T = "shift_marks"  # 3.26: «Я на месте» / «Ухожу» — each phone sees its own person's
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
@@ -297,7 +297,7 @@ class PhoneLan:
         out = []
         for r in rows:
             t = r["tbl"]
-            if t == SHIFT_T:  # 3.25: one's own marks of arrival only
+            if t == SHIFT_T:  # 3.26: one's own marks of arrival only
                 row = json.loads(r["base"]) if r["base"] else None
                 if row is None or str(row.get("login") or "").lower() == str(u["login"]).lower():
                     out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
@@ -367,7 +367,7 @@ class PhoneLan:
 
     # each: what the phone sends (the format of the cloud's opXxx) → the program's own method
     def _shift(self, f, oid, u):
-        """3.25 «Я на месте» / «Ухожу»: the row the cloud would make, put into this computer's timesheet at once."""
+        """3.26 «Я на месте» / «Ухожу»: the row the cloud would make, put into this computer's timesheet at once."""
         import timesheet
         from datetime import datetime
         kind = "in" if f.get("what") == "in" else "out" if f.get("what") == "out" else ""
@@ -518,5 +518,5 @@ OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_
     "barcode": ((SE,), "material_set", PhoneLan._barcode),
     "equipment_photo": ((EQ,), "equipment_photo_add", PhoneLan._equipment_photo),
     "material_photo": ((SE, SO), "material_doc_add", PhoneLan._material_photo),
-    "shift": (("stock_view", SE, SO, SA, EQ), None, PhoneLan._shift),  # 3.25: anyone who signs in on a phone
+    "shift": (("stock_view", SE, SO, SA, EQ), None, PhoneLan._shift),  # 3.26: anyone who signs in on a phone
 }

@@ -63,6 +63,11 @@ NAMES = {"director": "Белова Ирина Андреевна",
          "nurse": "Новосельцева-Константинопольская Анастасия Владимировна",
          "admin": "Христорождественский Александр Вячеславович"}
 PH = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+# 3.26: the nurse's phone (the home of big tiles «Д», the shift, «Записать расход»), at 390×844 and the narrowest 320 px
+PHN = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+NURSE_SIZES = [(390, 844), (320, 640)]
+CAB = {"id": "LOC-vqa-cab1", "name": "Кабинет терапии № 1", "chair": "Кресло 1"}
+CAB2 = {"id": "LOC-vqa-cab2", "name": "Кабинет хирургии", "chair": "Кресло 2"}
 LONG_EQ = "Ультразвуковой пьезоэлектрический скалер для снятия зубных отложений Woodpecker UDS-L LED с подсветкой"
 LONG_MAT = "Композитный светоотверждаемый пломбировочный материал Estelite Sigma Quick, оттенок A3.5, шприц 3,8 г"
 NOTES = sorted((ROOT / "docs").glob("Что нового в версии *.txt"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.stem)])[-1].read_text(encoding="utf-8-sig")
@@ -132,6 +137,33 @@ def prep_db():
     c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
               "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
               (PH["id"], "Телефон", "director", auth.hash_password(PH["pin"]), hashlib.sha256(PH["token"].encode()).hexdigest()))
+    # 3.26: the nurse's phone — two cabinets with a chair, materials in the first (some used there lately: «Часто берёте»),
+    # the doctors' hours of her chair today (the longest names: the green strip and «Сегодня: …» must not break them)
+    c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
+              "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
+              (PHN["id"], "Телефон", "vqa_nurse", auth.hash_password(PHN["pin"]), hashlib.sha256(PHN["token"].encode()).hexdigest()))
+    for n, p in enumerate((CAB, CAB2), 1):
+        c.execute("INSERT OR REPLACE INTO stock_locations(id, name, kind, branch_id, chair, active, sort, comment, created_at, updated_at) "
+                  "VALUES(?,?,'cabinet','',?,1,?,'',datetime('now'),datetime('now'))", (p["id"], p["name"], p["chair"], n))
+    mats = [r[0] for r in c.execute("SELECT id FROM materials WHERE active=1 AND id<>? ORDER BY name LIMIT 7", (mat[0],))]
+    day = time.strftime("%Y-%m-%d")
+    for k, mid in enumerate([mat[0], *mats]):
+        q = 6 + k * 3
+        for loc, sign in (("", -1), (CAB["id"], 1)):
+            c.execute("INSERT INTO stock_moves(material_id, qty, price, kind, reason, user_name, at, location_id) VALUES(?,?,0,'transfer','',?,?,?)",
+                      (mid, sign * q, "Белова И. А.", f"{day} 08:{10 + k:02d}:00", loc))
+        if k < 4:  # used in the cabinet in the last weeks
+            for d in range(3 - k):
+                c.execute("INSERT INTO stock_moves(material_id, qty, price, kind, reason, user_name, at, location_id) VALUES(?,?,0,'service','',?,?,?)",
+                          (mid, -1, "Белова И. А.", f"{day} 0{8 + d}:40:00", CAB["id"]))
+    h = int(time.strftime("%H"))
+    first = {"chair": CAB["chair"], "doctor": "Христорождественский А. В.", "from": f"{max(0, h - 1):02d}:00",
+             "to": f"{h + 1:02d}:00" if h < 23 else "23:59"}
+    hours = [first] + ([{"chair": CAB["chair"], "doctor": "Новосельцева-Константинопольская А. В.", "from": first["to"],
+                         "to": f"{min(23, h + 5):02d}:59"}] if h < 23 else [])
+    hours.append({"chair": CAB2["chair"], "doctor": "Белова И. А.", "from": "09:00", "to": "15:00"})
+    c.execute("INSERT OR REPLACE INTO stock_settings(k, v, updated_at) VALUES('doc_hours', ?, datetime('now'))",
+              (json.dumps({"days": {day: hours}, "at": day + " 07:00:00"}, ensure_ascii=False),))
     c.commit()
     c.close()
     return {"eq": eq[0], "inv": eq[1], "mat": mat[0], "matnum": mat[1]}
@@ -556,6 +588,101 @@ async def phone_track(browser, ids):
     return out
 
 
+# 3.26: the nurse presses with a thumb in gloves — every button of her screens is at least 60 px high (the tiles, the red
+# «Я на месте», «Записать N шт.», the stepper, the ready numbers, the forms' buttons); the back arrow, the avatar, the name
+# of the cabinet in the header and the tabs are the exceptions of the design
+TARGETS = """() => {
+  const out = [];
+  const shown = e => e.checkVisibility({opacityProperty: true, visibilityProperty: true});
+  for (const e of document.querySelectorAll('#app button, #app a.btn, #app a.tl, #app .row, .sheet button, .sheet .row')) {
+    if (!shown(e) || e.closest('.tabs,.nhd,.top') || e.matches('.back,.av,.chip,[data-del],.sc-close')) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height >= 59.5) continue;
+    const sel = e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map(c => '.' + c).join('');
+    out.push({kind: 'small-target', sev: 'bug', sel, text: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 60),
+              rect: {x: r.x, y: r.y, w: r.width, h: r.height}, info: `a nurse's button ${Math.round(r.height)} px high (at least 60)`});
+  }
+  return out; }"""
+
+
+async def nurse_track(browser, ids):
+    """3.26: the nurse's phone (/s/): the home of big tiles before and after «Я на месте» (the cabinet chosen in the sheet),
+    «Записать расход» (both steps), «Получить со склада», «Материалы кабинета» and the forms with her cabinet put in;
+    390×844 and 320×640, light and dark."""
+    db = DATA / "DentalDesk" / "clinic.db"
+    for size in NURSE_SIZES:
+        for theme in THEMES:
+            if ARGS.only and "nurse" not in ARGS.only and ARGS.only not in "phone/":
+                return
+            # every pass starts before «Я на месте»: the marks of the pass before are taken back (the phone gets them deleted)
+            with sqlite3.connect(db, timeout=30) as c:
+                c.execute("DELETE FROM shift_marks WHERE login='vqa_nurse'")
+                c.execute("DELETE FROM time_marks WHERE person='login:vqa_nurse'")
+            ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, is_mobile=True,
+                                            has_touch=True, color_scheme=theme, reduced_motion="reduce", locale="ru-RU")
+            await ctx.add_init_script(FETCHES)
+            page = await ctx.new_page()
+            page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+            t = Track("phone-nurse", ctx, page)
+            await page.goto(URL + "s/")
+            await page.evaluate("""([d, name]) => localStorage.setItem('dd.device', JSON.stringify({id: d.id, token: d.token, login: 'vqa_nurse',
+                name, role_title: 'Медсестра'}))""", [PHN, NAMES["nurse"]])
+            await page.goto(URL + "s/#/pin")
+            await page.reload()
+            await t.settle(400)
+            for ch in PHN["pin"]:
+                await page.get_by_role("button", name=ch, exact=True).first.click()
+                await page.wait_for_timeout(60)
+            await page.wait_for_timeout(1500)
+            await t.settle(400)
+
+            async def look(name, scroll=True):
+                if scroll:
+                    await page.evaluate("() => window.scrollTo(0, 0)")
+                await page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")  # «Отмечено: …» passes by itself
+                found = await t.check(name, size, theme)
+                for i in await page.evaluate(TARGETS):
+                    i.update(track=t.name, screen=name, size=f"{size[0]}×{size[1]}", theme=theme)
+                    i["allowed"] = allowed(i)
+                    ISSUES.append(i)
+                    found.append(i)
+                await t.capture(name, size, theme)
+                if found:
+                    await t.crops(found, size, theme)
+
+            await page.evaluate("() => { location.hash = '#/'; }")
+            await t.settle(350)
+            await look("phone/nurse-home")
+            await page.locator("#came").click()
+            await page.wait_for_timeout(400)
+            await look("phone/nurse-choose-cabinet", scroll=False)
+            await page.locator(f'[data-c="{CAB["id"]}"]').click()
+            await page.wait_for_timeout(1200)
+            await t.settle(400)
+            await look("phone/nurse-home-in")
+            routes = [("phone/nurse-use", "#/use"), ("phone/nurse-use-qty", f"#/use?m={ids['mat']}"), ("phone/nurse-get", "#/get"),
+                      ("phone/nurse-cabinet", "#/n/cabinet"), ("phone/nurse-request", "#/n/request"),
+                      ("phone/nurse-writeoff", "#/n/writeoff"), ("phone/nurse-return", "#/n/return"), ("phone/nurse-take", "#/n/take"),
+                      ("phone/nurse-me", "#/me")]
+            for name, h in routes:
+                await page.evaluate("(h) => { location.hash = h; }", h)
+                await t.settle(350)
+                await look(name)
+            # «Ухожу» (confirmed), then the home after it
+            await page.evaluate("() => { location.hash = '#/'; }")
+            await t.settle(350)
+            if await page.locator("#leave").count():
+                await page.locator("#leave").click()
+                await page.wait_for_timeout(1200)
+                await t.settle(300)
+                await look("phone/nurse-home-left")
+            else:
+                ISSUES.append({"kind": "error", "sev": "bug", "sel": "#leave", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                               "info": "no «Ухожу» after «Я на месте»", "track": t.name, "screen": "phone/nurse-home-in",
+                               "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+            await ctx.close()
+
+
 # --------------------------------------------------------------- the report
 def report(elapsed):
     groups = {}
@@ -631,7 +758,7 @@ async def main():
         jobs += [desk_track(browser, f"nurse-PIN {w}", (w, h), "nurse", ids, login_pin) for w, h in DESK]
         jobs += [desk_track(browser, f"admin-password {w}", (w, h), "admin", ids, login_password) for w, h in DESK]
         jobs += [auth_track(browser, s) for s in DESK]
-        jobs += [print_track(browser, ids), phone_track(browser, ids)]
+        jobs += [print_track(browser, ids), phone_track(browser, ids), nurse_track(browser, ids)]
         res = await asyncio.gather(*jobs, return_exceptions=True)
         for r in res:
             if isinstance(r, Exception):
