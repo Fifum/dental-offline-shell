@@ -285,7 +285,7 @@ def fn(src, name):
     return src[i:src.index("\n}\n", i)]
 
 
-check("index.ts: stock_orders in TABLES, not in the phones' STOCK_T", '"staff_tasks", "stock_orders"]' in ts
+check("index.ts: stock_orders in TABLES, not in the phones' STOCK_T", '"shift_checks", "stock_orders"]' in ts
       and '"stock_orders"' not in ts[ts.index("const STOCK_T"):ts.index("const EQUIP_T")])
 check("index.ts: me() — control and control_all", 'control: p.has("stock_control") || p.has("stock_control_all"), control_all: p.has("stock_control_all")' in ts)
 dc = fn(ts, "decideControl")
