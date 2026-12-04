@@ -182,6 +182,9 @@ check("UI: the approval flow is shown to a nurse", "Списание через 
 plat = (ui / "platform.js").read_text(encoding="utf-8")
 check("UI: «Мой профиль» with the phone PIN", "Мой профиль" in plat and "phone_pin_new" in plat and "показан один раз" in plat)
 check("UI: menu item", 'id="ucProfile"' in (ui / "index.html").read_text(encoding="utf-8"))
+# the user's menu: «Подключить мой телефон» right there (anyone, whatever the position: a nurse has no tab «Телефон»)
+check("UI: menu item «Подключить мой телефон»", 'id="ucPhone">Подключить мой телефон<' in (ui / "index.html").read_text(encoding="utf-8")
+      and '$("#ucPhone").onclick' in plat and "spPair(" in plat)
 check("UI: reset in «Сотрудники»", "staff_phone_pin_reset" in (ui / "staff.js").read_text(encoding="utf-8"))
 
 print(f"OK: {OK[0]} FAIL: {len(FAIL)}")

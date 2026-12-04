@@ -451,6 +451,12 @@ async def screen_list(t, ids):
         if "settings" in views:
             out.append(("assistant/settings-ai", "async () => { closeModal(); show('settings'); settingsGo('ai', {flash: false}); }", None))
     out.append(("tasks", "async () => { closeModal(); await openTasks(); }", None))  # 3.27: the bell's window «Задачи»
+    # «Подключить мой телефон» in the user's menu: the personal QR at once. The pairing is stubbed: the harness never calls the cloud.
+    out.append(("menu/my-phone", """async () => { closeModal(); if (!window.__vqaPost) { window.__vqaPost = post;
+          post = (k, n, a) => n === 'stock_cloud_pair' ? Promise.resolve({minutes: 15, name: (ME || {}).name,
+            qr: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29 29'><rect width='29' height='29' fill='white'/><rect x='2' y='2' width='7' height='7'/><rect x='20' y='2' width='7' height='7'/><rect x='2' y='20' width='7' height='7'/></svg>"})
+            : window.__vqaPost(k, n, a); }
+          document.getElementById('ucPhone').click(); await new Promise(r => setTimeout(r, 300)); }""", None))
     if await p.evaluate("() => can('staff')"):  # 3.28: the employee's card with «Может утверждать списания» (the stock manager)
         out.append(("staff/employee-card", """async () => { closeModal(); show('staff'); const r = await authApi.staff_list();
           editStaff((r.staff || r).find(x => x.login === 'vqa_manager')); }""", None))

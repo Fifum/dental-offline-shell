@@ -524,6 +524,16 @@ async function openMyProfile() {
     $("#pfGo", box).onclick = go; pw.onkeydown = e => { if (e.key === "Enter") go(); };
   };
 }
+/* «Подключить мой телефон» in the menu of the user: one press — the personal QR at once. Before, it was only inside «Мой профиль»,
+   and a nurse without the tab «Телефон» did not find it. The same QR as there (stock-phone.js spPair: 15 minutes, one phone). */
+$("#ucPhone").onclick = () => {
+  if (typeof spPair !== "function") return openMyProfile();
+  const box = modal(`<div class="m-h"><h3>Подключить мой телефон</h3><button class="x" data-close>×</button></div>
+    <div class="m-b"><div id="ucPairBox"></div>
+      <p class="hint">На телефоне можно войти и логином и паролем программы. Забыли ПИН или новый телефон — подключите ещё раз.</p></div>
+    <div class="m-f"><span class="muted"></span><button class="btn ghost" data-close>Закрыть</button></div>`);
+  spPair($("#ucPairBox", box));
+};
 $("#ucSwitch").onclick = async () => {
   try { await authApi.logout(); } catch (e) {}
   ME = null; TOKEN = ""; sessionStorage.removeItem(SESSION_KEY);
