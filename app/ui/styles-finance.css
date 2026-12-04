@@ -81,6 +81,7 @@
 .sl-box .pb-head{flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .sl-box .note-line{margin:10px 16px 8px}
 .sl-box .sl-role{width:28%;min-width:180px}
+.modal.sl-win{width:860px}
 .sl-list{display:flex;flex-direction:column;gap:6px;margin:12px 0 10px}
 .sl-it{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto auto;gap:6px;align-items:center}
 .sl-n{color:var(--muted);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}

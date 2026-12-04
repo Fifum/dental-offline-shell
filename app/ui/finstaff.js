@@ -245,7 +245,8 @@ function editShiftList(key) {
   const box = modal(`<div class="m-h"><h3>Задачи на смену: ${esc(x.title)}</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><p class="muted">Один пункт — одно дело за смену, коротко и понятно: «Подготовить кабинет к приёму», «Сдать инструменты на стерилизацию».</p>
       <div class="sl-list" id="slList"></div><button class="btn ghost small" id="slAdd">+ Добавить пункт</button><div class="auth-err" id="slErr"></div></div>
-    <div class="m-f"><span class="muted" id="slCnt"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="slOk">Сохранить</button></div>`, {wide: true});
+    <div class="m-f"><span class="muted" id="slCnt"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="slOk">Сохранить</button></div>`);
+  box.classList.add("sl-win");  // as wide as a long item needs, as tall as the list
   const draw = focus => {
     $("#slList", box).innerHTML = items.length ? items.map((it, i) => `<div class="sl-it"><span class="sl-n">${i + 1}</span>
         <input class="input" data-i="${i}" maxlength="${r.item_max}" value="${esc(it.title)}" placeholder="Что сделать за смену">
