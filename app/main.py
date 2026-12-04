@@ -1188,8 +1188,9 @@ class Api:
         import timesheet
         lists = timesheet.checklists(self._db)
         rs = auth.roles(self._db)
-        return {"roles": [{"key": k, "title": v["title"], "items": lists.get(k, [])} for k, v in
-                          sorted(rs.items(), key=lambda kv: (kv[1].get("sort", 99), kv[1]["title"]))],
+        n = {r["role"]: r["n"] for r in self._db.q("SELECT role, COUNT(*) AS n FROM users WHERE status='active' GROUP BY role")}
+        return {"roles": [{"key": k, "title": v["title"], "items": lists.get(k, []), "people": n.get(k, 0)} for k, v in
+                          sorted(rs.items(), key=lambda kv: (kv[1].get("sort", 99), kv[1]["title"])) if k != "director"],
                 "max": timesheet.LIST_MAX, "item_max": timesheet.ITEM_MAX}
 
     def shift_list_save(self, role, items):

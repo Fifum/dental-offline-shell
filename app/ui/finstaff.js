@@ -168,7 +168,7 @@ async function loadTimesheet() {
   const today = iso(new Date()), wd = d => (parseDay(d).getDay() + 6) % 7;
   const ST = {ok: "ts-ok", late: "ts-late", early: "ts-late", absent: "ts-bad", noleave: "ts-bad", extra: "ts-extra", wait: "ts-wait", future: "ts-fut", untracked: "ts-fut"};
   const head = r.days.map(d => `<th class="sh-d ${wd(d) >= 5 ? "we" : ""} ${d === today ? "today" : ""}"><b>${+d.slice(8)}</b><small>${WD_SHORT[wd(d)]}</small></th>`).join("");
-  const tip = (d, c) => [fmtShort(d), c.plan ? `график ${c.plan[0]}–${c.plan[1]}` : "вне графика", c.came ? `пришёл ${c.came}` : "", c.left ? `ушёл ${c.left}` : "",
+  const tip = (d, c) => [fmtShort(d), c.plan ? `график ${c.plan[0]}–${c.plan[1]}` : "вне графика", c.came ? `пришёл ${c.came}` : "", c.left ? `ушёл ${c.left}` : "", c.break ? `перерыв ${c.break} мин` : "",
     c.late ? `опоздание ${c.late} мин` : "", c.early ? `ушёл раньше на ${c.early} мин` : "", r.statuses[c.status] && !["ok", "late", "early"].includes(c.status) ? r.statuses[c.status] : "",
     c.edited ? "исправлено вручную" : "", c.note].filter(Boolean).join(" · ");
   const rows = r.rows.map(p => `<tr><th class="sh-p"><b>${esc(p.name)}</b><small class="muted">${esc(p.position || (p.kind === "doctor" ? "врач" : "сотрудник"))}</small></th>${
@@ -178,7 +178,7 @@ async function loadTimesheet() {
   $("#shBody").innerHTML = `<div class="tab-tools rep-tools"><div class="month-nav"><button class="icon-btn" id="tsPrev" title="Предыдущий месяц">‹</button><b>${monthName(r.month)}</b><button class="icon-btn" id="tsNext" title="Следующий месяц">›</button></div>
       <button class="pill-btn" id="tsToday">Текущий месяц</button><span class="grow"></span>
       ${me && me.can ? `<span class="muted">${me.state === "out" ? "Вы ещё не отметились" : me.state === "in" ? `Вы пришли в ${esc(me.came)}` : `Вы пришли в ${esc(me.came)}, ушли в ${esc(me.left)}`}</span><button class="btn ${me.state === "in" ? "ghost" : ""}" id="tsClock">${me.state === "in" ? "Я ушёл" : "Я пришёл"}</button>` : ""}
-      ${r.can_edit ? `<button class="icon-btn" id="tsSet" title="Допуск опоздания"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg></button>` : ""}<button class="icon-btn" id="tsPrint" title="Печать табеля">${PRINT_ICON}</button></div>
+      ${r.can_edit ? `<button class="icon-btn" id="tsSet" title="Допуск опоздания и обычный перерыв"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg></button>` : ""}<button class="icon-btn" id="tsPrint" title="Печать табеля">${PRINT_ICON}</button></div>
     <div class="pbody sh-wrap">${r.rows.length ? `<table class="sh-tbl ts-tbl" id="tsTbl"><thead><tr><th class="sh-p">Сотрудник</th>${head}<th class="sh-t">Факт / график</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<div class="empty"><b>${r.all ? "За месяц нет ни графика, ни отметок" : r.linked === false ? "Вы вошли не под своей учётной записью" : "У вас пока нет отметок за этот месяц"}</b><span>Сотрудник отмечает приход и уход кнопкой «Я пришёл» / «Я ушёл» — здесь или в меню своего имени вверху справа. График составляется во вкладке «График».</span></div>`}</div>
     <div class="ts-legend"><span class="ts-ok">по графику</span><span class="ts-late">опоздание или ранний уход (больше ${r.settings.late_grace} мин)</span><span class="ts-bad">нет отметки / нет ухода</span><span class="ts-extra">вне графика</span></div>
@@ -199,10 +199,11 @@ function editMark(key, day) {
   const box = modal(`<div class="m-h"><h3>${esc(p.name || "")}</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><p class="muted">${esc(fmtDate(day))}${c.plan ? ` · по графику ${esc(c.plan[0])}–${esc(c.plan[1])}` : " · смены по графику нет"}</p>
       <div class="grid2"><label class="fl">Пришёл<input class="input" type="time" id="tmC" value="${esc(c.came || (c.plan ? c.plan[0] : ""))}" autofocus></label><label class="fl">Ушёл<input class="input" type="time" id="tmL" value="${esc(c.left || "")}"></label></div>
+      <label class="fl">Перерыв, мин<input class="input num" type="number" min="0" max="600" step="1" id="tmB" value="${c.break || ""}" placeholder="0"></label><p class="hint">Вычитается из отработанного. Перерывы, отмеченные в телефоне, считаются сами.</p>
       <label class="fl">Заметка<input class="input" id="tmN" value="${esc(c.note || "")}" placeholder="Забыл отметиться, отпросился…"></label><div class="auth-err" id="tmErr"></div></div>
     <div class="m-f">${c.came ? `<button class="btn ghost small danger" id="tmDel">Убрать отметку</button>` : ""}<span class="muted">Исправление будет помечено</span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="tmOk">Сохранить</button></div>`);
   $("#tmOk", box).onclick = async () => {
-    try { await api.time_mark_save({person: key, date: day, came: $("#tmC").value, left: $("#tmL").value, note: $("#tmN").value}); closeModal(); loadTimesheet(); }
+    try { await api.time_mark_save({person: key, date: day, came: $("#tmC").value, left: $("#tmL").value, break_min: $("#tmB").value || 0, note: $("#tmN").value}); closeModal(); loadTimesheet(); }
     catch (e) { $("#tmErr").textContent = errText(e); }
   };
   const del = $("#tmDel", box);
@@ -210,13 +211,62 @@ function editMark(key, day) {
 }
 
 function tsSettings(s) {
-  const box = modal(`<div class="m-h"><h3>Табель: допуск</h3><button class="x" data-close>×</button></div>
+  const box = modal(`<div class="m-h"><h3>Табель: допуск и перерыв</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><div class="grid2"><label class="fl">Опоздание не считается до, мин<input class="input num" type="number" min="0" max="120" id="tgL" value="${s.late_grace}"></label>
-      <label class="fl">Ранний уход не считается до, мин<input class="input num" type="number" min="0" max="120" id="tgE" value="${s.early_grace}"></label></div><div class="auth-err" id="tgErr"></div></div>
+      <label class="fl">Ранний уход не считается до, мин<input class="input num" type="number" min="0" max="120" id="tgE" value="${s.early_grace}"></label></div>
+      <label class="fl">Обычный перерыв, мин<input class="input num" type="number" min="0" max="120" id="tgB" value="${s.break_usual ?? 30}"></label><p class="hint">Сотрудник видит его в телефоне на перерыве («Обычно 30 мин»). Из табеля вычитается перерыв, который отмечен.</p><div class="auth-err" id="tgErr"></div></div>
     <div class="m-f"><span class="muted">Одинаково на всех компьютерах клиники</span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="tgOk">Сохранить</button></div>`);
   $("#tgOk", box).onclick = async () => {
-    try { await api.timesheet_settings_save({late_grace: $("#tgL").value, early_grace: $("#tgE").value}); closeModal(); loadTimesheet(); }
+    try { await api.timesheet_settings_save({late_grace: $("#tgL").value, early_grace: $("#tgE").value, break_usual: $("#tgB").value}); closeModal(); loadTimesheet(); }
     catch (e) { $("#tgErr").textContent = errText(e); }
+  };
+}
+
+/* ------------------------------------------------------------ «Графики» → «Чек-лист смены» (3.29) */
+/* What an employee of each position does in a shift; the phone shows it in «Моя смена» → «Задачи на смену» with big ticks.
+   A changed list is today's and the next days' at once; the days before keep the list they had (and their ticks). */
+async function loadShiftLists() {
+  bindShiftTabs();
+  let r;
+  try { r = await api.shift_lists(); } catch (e) { $("#shBody").innerHTML = `<div class="empty"><b>${esc(errText(e))}</b></div>`; return; }
+  S.slData = r;
+  const sum = l => l.length ? `${l.length} ${plural(l.length, "пункт", "пункта", "пунктов")}: ${l.slice(0, 3).map(x => x.title).join(" · ")}${l.length > 3 ? " …" : ""}` : "не составлен";
+  $("#shBody").innerHTML = `<div class="pbody sl-box"><div class="pb-head"><b>Задачи на смену по должностям</b><span class="muted">сотрудник отмечает их в телефоне: «Моя смена» → «Задачи на смену»</span></div>
+      <table class="tbl compact"><tbody>${r.roles.map(x => `<tr class="lnk-row" data-sl="${esc(x.key)}"><td class="sl-role"><b>${esc(x.title)}</b>${x.people ? `<br><small class="muted">${x.people} ${plural(x.people, "сотрудник", "сотрудника", "сотрудников")}</small>` : ""}</td>
+        <td class="${x.items.length ? "" : "muted"}">${esc(sum(x.items))}</td><td class="row-acts"><button class="linkbtn">${x.items.length ? "изменить" : "составить"}</button></td></tr>`).join("")}</tbody></table>
+      <div class="muted note-line">Новый список действует с сегодняшнего дня, прошлые дни остаются как были. На телефоны он приходит через облако склада или Wi-Fi клиники. Отметки видны сотруднику и директору — в его «Истории смен» и здесь, в табеле.</div></div>`;
+  $$("#shBody [data-sl]").forEach(tr => tr.onclick = () => editShiftList(tr.dataset.sl));
+}
+
+function editShiftList(key) {
+  const r = S.slData, x = r.roles.find(y => y.key === key);
+  if (!x) return;
+  const items = x.items.map(i => ({...i}));
+  const box = modal(`<div class="m-h"><h3>Задачи на смену: ${esc(x.title)}</h3><button class="x" data-close>×</button></div>
+    <div class="m-b"><p class="muted">Один пункт — одно дело за смену, коротко и понятно: «Подготовить кабинет к приёму», «Сдать инструменты на стерилизацию».</p>
+      <div class="sl-list" id="slList"></div><button class="btn ghost small" id="slAdd">+ Добавить пункт</button><div class="auth-err" id="slErr"></div></div>
+    <div class="m-f"><span class="muted" id="slCnt"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="slOk">Сохранить</button></div>`, {wide: true});
+  const draw = focus => {
+    $("#slList", box).innerHTML = items.length ? items.map((it, i) => `<div class="sl-it"><span class="sl-n">${i + 1}</span>
+        <input class="input" data-i="${i}" maxlength="${r.item_max}" value="${esc(it.title)}" placeholder="Что сделать за смену">
+        <button class="icon-btn" data-up="${i}" title="Выше"${i ? "" : " disabled"}>↑</button><button class="icon-btn" data-dn="${i}" title="Ниже"${i < items.length - 1 ? "" : " disabled"}>↓</button>
+        <button class="icon-btn" data-rm="${i}" title="Убрать пункт">×</button></div>`).join("")
+      : `<div class="empty sm"><b>Пунктов пока нет</b><span>Добавьте, что сотрудник этой должности делает за смену</span></div>`;
+    $("#slCnt", box).textContent = `${items.length} из ${r.max}`;
+    $("#slAdd", box).disabled = items.length >= r.max;
+    $$("[data-i]", box).forEach(inp => inp.oninput = () => { items[+inp.dataset.i].title = inp.value; });
+    $$("[data-i]", box).forEach(inp => inp.onkeydown = e => { if (e.key === "Enter" && items.length < r.max) { e.preventDefault(); items.splice(+inp.dataset.i + 1, 0, {id: "", title: ""}); draw(+inp.dataset.i + 1); } });
+    const swap = (i, j) => { [items[i], items[j]] = [items[j], items[i]]; draw(); };
+    $$("[data-up]", box).forEach(b => b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1));
+    $$("[data-dn]", box).forEach(b => b.onclick = () => swap(+b.dataset.dn, +b.dataset.dn + 1));
+    $$("[data-rm]", box).forEach(b => b.onclick = () => { items.splice(+b.dataset.rm, 1); draw(); });
+    if (focus != null) { const f = $(`[data-i="${focus}"]`, box); if (f) f.focus(); }
+  };
+  draw();
+  $("#slAdd", box).onclick = () => { items.push({id: "", title: ""}); draw(items.length - 1); };
+  $("#slOk", box).onclick = async () => {
+    try { await api.shift_list_save(key, items.filter(i => i.title.trim())); closeModal(); toast("Чек-лист сохранён"); loadShiftLists(); }
+    catch (e) { $("#slErr", box).textContent = errText(e); }
   };
 }
 

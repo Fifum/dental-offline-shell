@@ -123,7 +123,7 @@ timesheet.phone_mark(A, "ira", "in", DAY + " 08:52:10", "LOC-1", "op00000001")
 check("the same operation again: one row, one mark", A.one("SELECT COUNT(*) AS n FROM shift_marks WHERE login='ira'")["n"] == 1
       and tm(A, "ira")[0]["came"] == "08:52")
 refuses("«Ухожу» before «Я на месте» is refused", lambda: timesheet.phone_mark(A, "olga", "out", DAY + " 09:00:00", "", "op00000002"),
-        "Сначала отметьте приход")
+        "Сначала начните смену")  # 3.29: «Начать смену» / «Завершить смену»
 check("… and leaves no row", not A.one("SELECT 1 AS x FROM shift_marks WHERE login='olga'"))
 refuses("an unknown mark is refused", lambda: timesheet.phone_mark(A, "ira", "lunch", DAY + " 12:00:00"), "Неизвестная отметка")
 timesheet.phone_mark(A, "ira", "out", DAY + " 18:02:00", "LOC-1", "op00000003")
@@ -341,14 +341,14 @@ for _ in range(2):  # (a clock that crosses midnight between the two marks: once
     rout = op(ui, pi, {"kind": "shift", "what": "out", "location_id": "LOC-1"})
     if date.today().isoformat() == day0:
         break
-check("op «shift» in: the mark, the message with the time", rin["kind"] == "in" and rin["message"].startswith("Отмечено: вы на месте с ")
+check("op «shift» in: the mark, the message with the time", rin["kind"] == "in" and rin["message"].startswith("Смена начата в ")
       and rin["message"].endswith(rin["at"][11:16]), rin)
-check("op «shift» out", rout["kind"] == "out" and rout["message"].startswith("Отмечено: ушли в "), rout)
+check("op «shift» out", rout["kind"] == "out" and rout["message"].startswith("Смена завершена в "), rout)
 tl = tm(L, "ira", rin["at"][:10])
 check("… in the timesheet of this computer at once", tl and tl[0]["came"] == rin["at"][11:16] and tl[0]["left"], tl)
-refuses("«Ухожу» first over Wi-Fi is refused", lambda: op(uo, po, {"kind": "shift", "what": "out"}), "Сначала отметьте приход")
+refuses("«Ухожу» first over Wi-Fi is refused", lambda: op(uo, po, {"kind": "shift", "what": "out"}), "Сначала начните смену")
 refuses("a cabinet that is not there is refused", lambda: op(uo, po, {"kind": "shift", "what": "in", "location_id": "LOC-x"}), "Кабинет не найден")
-refuses("an unknown mark is refused", lambda: op(uo, po, {"kind": "shift", "what": "break"}), "Неизвестная отметка")
+refuses("an unknown mark is refused", lambda: op(uo, po, {"kind": "shift", "what": "lunch"}), "Неизвестная отметка")  # 3.29: «break» is one
 timesheet.Timesheet(L).clock(dict(L.one("SELECT * FROM users WHERE login='olga'")), "in", now=datetime.now())
 with L.tx() as c:
     c.execute("INSERT OR REPLACE INTO stock_settings(k, v, updated_at) VALUES('doc_hours', ?, '2026-12-04')", (json.dumps({"days": {}}),))
@@ -373,7 +373,7 @@ check("ppull: one's own marks only (login), a deleted row to all",
       "x.t === SHIFT_T" in pp and "String(x.row.login || \"\").toLowerCase() === String(ctx.user.login).toLowerCase()" in pp and "!x.row ||" in pp)
 osh = fn[fn.index("async function opShift"):fn.index("const OPS")]
 check("opShift: the rights of a phone, the cabinet checked, «out» only after «in», the op's id, the clinic's time",
-      "need(ctx," in osh and "await place(ctx, lid)" in osh and "Сначала отметьте приход" in osh and '"SM-" + clean(f.op, 80)' in osh
+      "need(ctx," in osh and "await place(ctx, lid)" in osh and "markRule(kind," in osh and "Сначала начните смену" in fn and '"SM-" + clean(f.op, 80)' in osh
       and "localNow(ctx)" in osh and "shift: opShift" in fn)
 lit = osh[osh.index("row: {") + 6:osh.index("} }]")]
 keys = {x.split(":")[0].strip() for x in lit.split(",") if x.strip()}
@@ -403,9 +403,9 @@ pics = re.findall(r'\.\.\.\[([^\]]+)\]\.map\(\(n\) => `img/\$\{n\}\.webp`\)', sw
 names = re.findall(r'"(\w+)"', pics[0]) if pics else []
 check("the pictures of materials are kept offline and are there", names and all((ROOT / "phone" / "img" / f"{n}.webp").exists() for n in names)
       and all(f'"{n}"' in app or f"{n}" in app for n in names), names)
-check("the nurse's buttons are big (60 px): the forms, the ready numbers, the stepper's neighbours, the strip's button",
+check("the nurse's buttons are big (60 px): the forms, the ready numbers, the stepper's neighbours, the buttons of the shift",
       ".nurse .btn{min-height:60px" in css and ".qchips button{flex:1;height:60px" in css and ".nurse .seg button{min-height:60px" in css
-      and "min-height:60px;padding:6px 14px" in css and ".nu .sheet .btn{min-height:60px" in css)
+      and ".ms-btns button{min-height:62px" in css and "min-height:70px" in css and ".nu .sheet .btn{min-height:60px" in css)
 check("the card of step 2 has its own class (.one is the column of buttons of every screen)",
       ".ucard{" in css and not re.search(r"(^|\n)\.one\{", css) and 'class="ucard"' in app and 'class="acts one' in app)
 check("a number held with its unit in the names of materials", "const GLUE_UNIT" in app and "mname(m)" in app)

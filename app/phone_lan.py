@@ -433,10 +433,10 @@ class PhoneLan:
         if lid and not self.db.one("SELECT 1 AS x FROM stock_locations WHERE id=? AND active=1", (lid,)):
             raise PhoneError("Кабинет не найден")
         try:
-            timesheet.phone_mark(self.db, str(u["login"]).lower(), kind, at, lid, oid)
+            r = timesheet.phone_mark(self.db, str(u["login"]).lower(), kind, at, lid, oid)
         except ValueError as e:
             raise PhoneError(str(e)) from None
-        return {"kind": kind, "at": at, "message": MARK_MSG[kind] + at[11:16]}
+        return {"kind": r["kind"], "at": r["at"], "message": MARK_MSG.get(r["kind"], "Отмечено в ") + r["at"][11:16]}
 
     def _task_done(self, f, oid, u):
         """3.27 «Сделано»: the program's own rule — only the one the task was given to."""

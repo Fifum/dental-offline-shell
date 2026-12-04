@@ -16,6 +16,7 @@ tools/visual_qa_allow.txt), 0 when the report is clean. Needs playwright and pil
 """
 import argparse
 import asyncio
+import datetime
 import hashlib
 import html
 import json
@@ -219,9 +220,33 @@ def prep_db():
                   "status, done_at, done_by, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (tid, "director", NAMES["director"], "Директор", who, name, title, details, due, status,
                    at if status == "done" else None, who if status == "done" else None, at, at))
+    # 3.29 «Моя смена»: the nurse's work schedule 09:00–18:00 on the weekdays of this month and the one before, her timesheet of
+    # the past days (one late, one left early, one with no leaving, the break of 30 min) and the checklist of the position
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='shift_days'").fetchone():  # a baseline before 3.29 has none
+        t0 = datetime.date.today()
+        a = (t0.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+        d, n = a, 0
+        while d <= t0 + datetime.timedelta(days=1):
+            if d.weekday() < 5:
+                c.execute('INSERT OR REPLACE INTO work_shifts(person, date, start, "end", note, user_name, updated_at) '
+                          "VALUES('login:vqa_nurse',?,'09:00','18:00','','Белова И. А.',datetime('now'))", (d.isoformat(),))
+                if d < t0:
+                    came, left = [("08:52", "18:04"), ("09:14", "18:02"), ("08:47", "17:31"), ("08:55", "18:10"), ("08:58", None)][n % 5]
+                    c.execute('INSERT OR REPLACE INTO time_marks(id, person, date, came, "left", note, by, edited, updated_at, break_min) '
+                              "VALUES(?, 'login:vqa_nurse', ?, ?, ?, '', ?, 0, datetime('now'), ?)",
+                              (f"login:vqa_nurse|{d.isoformat()}", d.isoformat(), came, left, NAMES["nurse"], 30 if left else None))
+                    n += 1
+            d += datetime.timedelta(days=1)
+        c.execute("INSERT OR REPLACE INTO staff_settings(k, v, updated_at) VALUES('shift_list:nurse', ?, datetime('now'))",
+                  (json.dumps([{"id": f"vqa{k}", "title": x} for k, x in enumerate(SHIFT_LIST)], ensure_ascii=False),))
     c.commit()
     c.close()
     return {"eq": eq[0], "inv": eq[1], "mat": mat[0], "matnum": mat[1]}
+
+
+SHIFT_LIST = ["Подготовить кабинет к приёму: включить установку, проверить наконечники и слюноотсос",
+              "Проверить стерилизатор и записать цикл в журнал", "Пополнить расходники на стойке",
+              "Обработать поверхности после каждого приёма", "Сдать инструменты на стерилизацию", "Закрыть кабинет: выключить свет и воду"]
 
 
 def TASKS(dd, hh):  # noqa: N802 — 3.27: the tasks of prep_db
@@ -460,6 +485,16 @@ async def screen_list(t, ids):
     if await p.evaluate("() => can('staff')"):  # 3.28: the employee's card with «Может утверждать списания» (the stock manager)
         out.append(("staff/employee-card", """async () => { closeModal(); show('staff'); const r = await authApi.staff_list();
           editStaff((r.staff || r).find(x => x.login === 'vqa_manager')); }""", None))
+    if "shifts" in views:  # 3.29: «Табель» (the correction of a day with the break, the settings), «Чек-лист смены» and its window
+        out.append(("shifts/fact", "async () => { closeModal(); S.shTab = 'fact'; show('shifts'); await loadTimesheet(); }", None))
+        if await p.evaluate("() => can('shifts_edit')"):
+            out.append(("shifts/mark-edit", """async () => { closeModal(); S.shTab = 'fact'; show('shifts'); await loadTimesheet();
+              const p = S.tsData.rows.find(r => Object.values(r.cells).some(c => c.came)) || S.tsData.rows[0];
+              if (p) editMark(p.key, Object.keys(p.cells).find(d => p.cells[d].came) || S.tsData.days[0]); }""", None))
+            out.append(("shifts/ts-settings", "async () => { closeModal(); S.shTab = 'fact'; show('shifts'); await loadTimesheet(); tsSettings(S.tsData.settings); }", None))
+        if await p.evaluate("() => canAny('shifts_edit', 'staff')"):
+            out.append(("shifts/list", "async () => { closeModal(); S.shTab = 'list'; show('shifts'); await loadShiftLists(); }", None))
+            out.append(("shifts/list-edit", "async () => { closeModal(); S.shTab = 'list'; show('shifts'); await loadShiftLists(); editShiftList('nurse'); }", None))
     if ARGS.only:
         out = [x for x in out if ARGS.only in x[0]]
     return out
@@ -740,9 +775,10 @@ TARGETS = """() => {
 
 
 async def nurse_track(browser, ids):
-    """3.26: the nurse's phone (/s/): the home of big tiles before and after «Я на месте» (the cabinet chosen in the sheet),
+    """3.26: the nurse's phone (/s/): the home of big tiles before and after «Начать смену» (the cabinet chosen in the sheet),
     «Записать расход» (both steps), «Получить со склада», «Материалы кабинета» and the forms with her cabinet put in;
-    390×844 and 320×640, light and dark."""
+    3.29: «Моя смена» — the screen, «Задачи на смену» (two ticked), the results, the history (this month and the one before),
+    the break (the screen and the card of the home), «Завершить смену»; 390×844 and 320×640, light and dark."""
     db = DATA / "DentalDesk" / "clinic.db"
     for size in NURSE_SIZES:
         for theme in THEMES:
@@ -750,8 +786,11 @@ async def nurse_track(browser, ids):
                 return
             # every pass starts before «Я на месте»: the marks of the pass before are taken back (the phone gets them deleted)
             with sqlite3.connect(db, timeout=30) as c:
+                day = time.strftime("%Y-%m-%d")
                 c.execute("DELETE FROM shift_marks WHERE login='vqa_nurse'")
-                c.execute("DELETE FROM time_marks WHERE person='login:vqa_nurse'")
+                c.execute("DELETE FROM time_marks WHERE person='login:vqa_nurse' AND date>=?", (day,))
+                if c.execute("SELECT 1 FROM sqlite_master WHERE name='shift_checks'").fetchone():  # 3.29
+                    c.execute("DELETE FROM shift_checks WHERE login='vqa_nurse'")
             ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, is_mobile=True,
                                             has_touch=True, color_scheme=theme, reduced_motion="reduce", locale="ru-RU")
             await ctx.add_init_script(FETCHES)
@@ -787,7 +826,7 @@ async def nurse_track(browser, ids):
             await page.evaluate("() => { location.hash = '#/'; }")
             await t.settle(350)
             await look("phone/nurse-home")
-            await page.locator("#came").click()
+            await page.locator("#msStart").click()
             await page.wait_for_timeout(400)
             await look("phone/nurse-choose-cabinet", scroll=False)
             await page.locator(f'[data-c="{CAB["id"]}"]').click()
@@ -797,23 +836,52 @@ async def nurse_track(browser, ids):
             routes = [("phone/nurse-use", "#/use"), ("phone/nurse-use-qty", f"#/use?m={ids['mat']}"), ("phone/nurse-get", "#/get"),
                       ("phone/nurse-cabinet", "#/n/cabinet"), ("phone/nurse-request", "#/n/request"),
                       ("phone/nurse-writeoff", "#/n/writeoff"), ("phone/nurse-return", "#/n/return"), ("phone/nurse-take", "#/n/take"),
-                      ("phone/nurse-me", "#/me"), ("phone/nurse-tasks", "#/tasks")]  # 3.27
+                      ("phone/nurse-me", "#/me"), ("phone/nurse-tasks", "#/tasks"),  # 3.27
+                      ("phone/nurse-shift", "#/shift"), ("phone/nurse-shift-list", "#/shift/list")]  # 3.29
             for name, h in routes:
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(350)
                 await look(name)
-            # «Ухожу» (confirmed), then the home after it
-            await page.evaluate("() => { location.hash = '#/'; }")
-            await t.settle(350)
-            if await page.locator("#leave").count():
-                await page.locator("#leave").click()
+
+            def missing(sel, info, screen):
+                ISSUES.append({"kind": "error", "sev": "bug", "sel": sel, "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                               "info": info, "track": t.name, "screen": screen, "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+
+            async def tap(sel, screen, info):
+                if not await page.locator(sel).count():
+                    return missing(sel, info, screen)
+                await page.locator(sel).first.click()
                 await page.wait_for_timeout(1200)
                 await t.settle(300)
+                return True
+
+            # 3.29: two items of «Задачи на смену» ticked, then the results and the history of the shifts
+            for _ in range(2):
+                await tap(".ms-ck:not(.on)", "phone/nurse-shift-list", "no item of «Задачи на смену» to tick")
+            await look("phone/nurse-shift-list-ticked")
+            prev = (datetime.date.today().replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m")
+            for name, h in (("phone/nurse-shift-results", "#/shift/results"), ("phone/nurse-shift-history", "#/shift/history"),
+                            ("phone/nurse-shift-history-prev", f"#/shift/history?m={prev}")):
+                await page.evaluate("(h) => { location.hash = h; }", h)
+                await t.settle(350)
+                await look(name)
+            # the break: the screen, the card of the home, «Закончить перерыв»
+            await page.evaluate("() => { location.hash = '#/shift'; }")
+            await t.settle(350)
+            if await tap("#msBreak", "phone/nurse-shift", "no «Перерыв» on the screen of the shift"):
+                await look("phone/nurse-shift-break")
+                await page.evaluate("() => { location.hash = '#/'; }")
+                await t.settle(350)
+                await look("phone/nurse-home-break")
+                await tap("#msBack", "phone/nurse-home-break", "no «Закончить перерыв» on the card of the home")
+            # «Завершить смену» (confirmed), then the screen and the home after it
+            await page.evaluate("() => { location.hash = '#/shift'; }")
+            await t.settle(350)
+            if await tap("#msEnd", "phone/nurse-shift", "no «Завершить смену» on the screen of the shift"):
+                await look("phone/nurse-shift-left")
+                await page.evaluate("() => { location.hash = '#/'; }")
+                await t.settle(350)
                 await look("phone/nurse-home-left")
-            else:
-                ISSUES.append({"kind": "error", "sev": "bug", "sel": "#leave", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
-                               "info": "no «Ухожу» after «Я на месте»", "track": t.name, "screen": "phone/nurse-home-in",
-                               "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
             await ctx.close()
 
 
@@ -856,7 +924,8 @@ async def manager_track(browser, ids):
                     await t.crops(found, size, theme)
 
             for name, h in (("phone/manager-home", "#/"), ("phone/manager-requests", "#/mreq"), ("phone/manager-approvals", "#/aps"),
-                            ("phone/manager-all", "#/all"), ("phone/manager-log", "#/log")):
+                            ("phone/manager-all", "#/all"), ("phone/manager-log", "#/log"),
+                            ("phone/manager-shift", "#/shift")):  # 3.29: «Моя смена» of a position without a cabinet
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(400)
                 if name == "phone/manager-home" and not await page.locator(".dec").count():

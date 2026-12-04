@@ -102,7 +102,7 @@ with d0.tx() as c:
     c.execute("INSERT OR REPLACE INTO sync_state(k, v) VALUES('catchup', '3.26')")
     c.execute("INSERT OR REPLACE INTO sync_state(k, v) VALUES('scloud_seq', '77')")
 replica.install(d0)
-check("the catch-up of 3.27 asks the cloud of the stock for everything again",
+check("the catch-up of 3.27 (or a later one) asks the cloud of the stock for everything again",
       d0.one("SELECT v FROM sync_state WHERE k='catchup'")["v"] == replica.CATCHUP and not d0.one("SELECT v FROM sync_state WHERE k='scloud_seq'"))
 cols = {r[1] for r in d0.conn.execute("PRAGMA table_info(staff_tasks)")}
 check("the row: who, to whom, what, by when, the status — nothing of a patient",

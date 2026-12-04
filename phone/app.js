@@ -16,7 +16,10 @@
    решения» — the first write-off in full with «Согласовать» / «Отклонить» (only with the right to approve: the position's, or
    the tick «Может утверждать списания» the director sets per employee), six tiles and «Все разделы»; the work screen
    «Заявки медсестёр» — a card per cabinet, «Выдать всё · N позиций», or «Выдать K из N» when the stock is short (when every
-   position is there but some not whole: «Выдать, что есть»). */
+   position is there but some not whole: «Выдать, что есть»).
+   3.29: «Моя смена» — the card on top of the nurse's home and the screen #/shift (the status with a ticking timer, «Перерыв»,
+   the current task, the plan of the shift, «Задачи на смену», the results, the history of the shifts): her own rows of
+   shift_days (the plan and the fact the computers work out) and shift_checks (the ticks), «break» / «back» marks. */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -66,6 +69,15 @@ const ICON = {
   door: '<path d="M6 20V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15M4 20h16"/><path d="M14.5 12.5v.01"/>',
   clip: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 13l2 2 4-4"/>',
   swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
+  // 3.29: «Моя смена»
+  coffee: '<path d="M5 9.5h11v4.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.3a2.6 2.6 0 0 1 0 5.2H16M8.5 3.5v2.5M12 3.5v2.5"/>',
+  stop: '<circle cx="12" cy="12" r="8.5"/><rect x="9.3" y="9.3" width="5.4" height="5.4" rx="1"/>',
+  play: '<circle cx="12" cy="12" r="8.5"/><path d="M10.3 8.8l4.8 3.2-4.8 3.2z"/>',
+  cal: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/>',
+  chart: '<path d="M6 19v-6M12 19V6M18 19v-9"/>',
+  hist: '<path d="M4 5v5h5"/><path d="M4.6 10A8 8 0 1 1 6 16.5"/><path d="M12 8v4.5l3 1.8"/>',
+  user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -190,7 +202,7 @@ async function whoAmI() {
 }
 /* 3.27: what a phone pulls follows the rights — the stock and the person's own rows («desk»), or only the own ones («own»: the
    marks and the tasks). A change pulls again from the start; what the stock gave before the rights were taken away does not stay. */
-const PERSONAL = new Set(["shift_marks", "staff_tasks"]);
+const PERSONAL = new Set(["shift_marks", "staff_tasks", "shift_days", "shift_checks"]);  // 3.29: «Моя смена»
 async function scopeTo(user) {
   const sc = user && user.can && (user.can.stock || user.can.equipment) ? "desk" : "own";
   const was = LS.get("scope") ?? ([...S.rows.values()].some((x) => !PERSONAL.has(x.t)) ? "desk" : "own");  // (a phone from before 3.27)
@@ -221,14 +233,14 @@ async function flush() {
 async function dropQ(op) { S.queue = S.queue.filter((q) => q.op !== op); await idbDel("queue", [op]); badge(); }
 
 /* an operation: into the queue first, then to the cloud; without the network it waits there */
-async function doOp(body, title) {
+async function doOp(body, title, quiet) {
   body.op = body.op || opId();
   const q = { op: body.op, body, title, at: Date.now() };
   S.queue.push(q); busy.add(q.op); await idbPut("queue", [q]); badge();
   try {
     const r = await call("/p/op", body, "session");
     await dropQ(q.op);
-    toast(r.message || "Готово");
+    if (!quiet) toast(r.message || "Готово");
     sync();
     return r;
   } catch (e) {
@@ -246,7 +258,8 @@ const idOf = (k) => { try { return JSON.parse(k)[0]; } catch { return k; } };
 function index() {
   D = { mats: new Map(), bar: new Map(), num: new Map(), eq: new Map(), inv: new Map(), locs: new Map(), sups: new Map(), docs: new Map(),
     moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set(), marks: [],
-    tasks: [] };
+    tasks: [], days: new Map(), checks: [] };
+  const me = String((S.user || {}).login || "").toLowerCase();
   for (const { t, k, row } of S.rows.values()) {
     const id = idOf(k);
     if (t === "materials") {
@@ -266,6 +279,8 @@ function index() {
     else if (t === "stock_settings") D.set.set(id, row.v);
     else if (t === "shift_marks") D.marks.push(row);  // 3.26: «Я на месте» / «Ухожу» — only one's own come here
     else if (t === "staff_tasks") D.tasks.push(row);  // 3.27: «Задачи» — given to this person or set by them
+    else if (t === "shift_days") { if (String(row.login || "").toLowerCase() === me) D.days.set(row.date, row); }  // 3.29: «Моя смена»
+    else if (t === "shift_checks") { if (String(row.login || "").toLowerCase() === me) D.checks.push(row); }
     else if (t === "equipment_docs" && !Number(row.deleted || 0)) D.edocs.add(id);  // 3.16: «EDP-<op>» — a photo of this phone is in the card
     else if (t === "material_docs" && !Number(row.deleted || 0)) D.mdocs.add(id);   // 3.19: «MDP-<op>» — the same for a material
   }
@@ -347,6 +362,7 @@ function downBanner() {
 
 function page(title, body, opt = {}) {
   stopCam();
+  clearInterval(S.tick); S.tick = null;  // 3.29: the timer of «Моя смена» ticks only on its own screen
   const tab = opt.tab;
   const t = (h, n, label, cls = "", x = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}${x}</a>`;
   const nt = myTasks().length, tk = t("#/tasks", "tasks", "Задачи", "", nt ? `<span class="badge">${nt}</span>` : "");  // 3.27
@@ -355,16 +371,19 @@ function page(title, body, opt = {}) {
   app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
   document.body.classList.toggle("nu", nu);  // the sheets (outside #app) get the nurse's big buttons too
   // 3.27: «Задачи» in place of «Профиль» (the profile is on the avatar); a position with no screens yet has no tab bar
-  const nav = opt.flow || !desk() ? "" : nu ? `<nav class="tabs n3">${t("#/", "home", "Главная")}${t("#/scan", "scan", "Сканер", "scan")}${tk}</nav>`
+  const nav = opt.flow || opt.notabs || !desk() ? "" : nu ? `<nav class="tabs n3">${t("#/", "home", "Главная")}${t("#/scan", "scan", "Сканер", "scan")}${tk}</nav>`
     : `<nav class="tabs">${t("#/", "home", "Главная")}${can("stock") ? t("#/stock", "box", "Склад") : "<span></span>"}
       ${t("#/scan", "scan", "Скан", "scan")}${can("equipment") ? t("#/eq", "tool", "Оборудование") : "<span></span>"}${tk}</nav>`;
   app.innerHTML = (opt.bare ? "" : `<header class="top">${opt.back ? `<button class="back" data-back aria-label="Назад">${ico("back")}</button>` : ""}
       <h1>${esc(title)}</h1><span id="net" class="net" hidden></span>${opt.av ? `<a class="av" href="#/me" aria-label="Профиль">${esc(initials((S.user || {}).name || (S.user || {}).login))}</a>` : ""}</header><div id="down"></div>`) + body + nav;
   const b = $("[data-back]");
   if (b) b.onclick = () => (history.length > 1 ? history.back() : go("#/"));
+  widths();
   badge();
   window.scrollTo(0, 0);
 }
+/* the widths of the bars: the page allows no inline styles (CSP style-src 'self'), so they are set here */
+function widths(el = document) { $$("[data-pct]", el).forEach((x) => { x.style.width = Math.max(0, Math.min(100, Number(x.dataset.pct) || 0)) + "%"; }); }
 function gate(body) { stopCam(); app.className = "bare"; document.body.classList.remove("nu"); app.innerHTML = `<div class="gate"><div id="down"></div>${body}</div>`; downBanner(); }
 const brand = (clinic = S.clinic) => `<div class="brand"><i>${ico("scan").replace('class="ico"', 'class="ico c-brand"')}</i>Склад клиники${clinic ? " · " + esc(clinic) : ""}</div>`;
 const GLUE_UNIT = /(\d)[ 	]+(?=(?:мл|л|мкг|мг|г|кг|мкм|мм|см|м|шт|ед|уп|карп|Вт|кВт|В|Гц|бар|атм|°C|°С|°|%)(?![а-яёА-ЯЁa-zA-Z]))/g;
@@ -818,27 +837,16 @@ function myMarks(day) {
   const add = (m) => { if (!m || seen.has(m.id) || (day && m.date !== day)) return; seen.add(m.id); out.push(m); };
   D.marks.filter((m) => String(m.login || "").toLowerCase() === me).forEach(add);
   (S.marks || []).filter((m) => m.login === me).forEach(add);
-  for (const q of S.queue) if (q.body.kind === "shift" && !q.error) add({ id: "SM-" + q.op, login: me, kind: q.body.what, at: q.body.at, date: String(q.body.at || "").slice(0, 10), location_id: q.body.location_id || "" });
+  for (const q of S.queue) if (q.body.kind === "shift" && q.body.what !== "check" && !q.error) add({ id: "SM-" + q.op, login: me, kind: q.body.what, at: q.body.at, date: String(q.body.at || "").slice(0, 10), location_id: q.body.location_id || "" });
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
-function shiftNow() {
-  const last = myMarks(today()).slice(-1)[0];
-  return !last ? { state: "none" } : { state: last.kind === "out" ? "left" : "in", hm: String(last.at || "").slice(11, 16) };
-}
+const MARK_T = { in: "Начать смену", out: "Завершить смену", break: "Перерыв", back: "Закончить перерыв" };  // 3.29: the client's words
+const homeOrShift = () => /^(#\/?)?$|^#\/shift/.test(location.hash);
 async function markShift(what, c) {
   const op = opId(), at = stamp();
-  const r = await doOp({ op, kind: "shift", what, location_id: c || "", at }, what === "in" ? "Я на месте" : "Ухожу").catch((e) => { toast(e.message, true); return null; });
+  const r = await doOp({ op, kind: "shift", what, location_id: c || "", at }, MARK_T[what]).catch((e) => { toast(e.message, true); return null; });
   if (r && !r.queued) (S.marks = S.marks || []).push({ id: "SM-" + op, login: myLogin(), kind: what, at: r.at || at, date: (r.at || at).slice(0, 10), location_id: c || "" });
-  if (location.hash === "" || location.hash === "#/") route();  // the home of the nurse or of the manager
-}
-/* the strip of the shift under the name (the nurse's and the manager's home): before «Я на месте», at work with «Ухожу», gone */
-function shiftHtml(sh, lines = [], plan = "") {
-  return sh.state === "in"
-    ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b></div><button class="out" id="leave">Ухожу</button>
-        ${lines.length ? `<p class="docs">${lines.map((x) => `<span>${x}</span>`).join("")}</p>` : ""}</div>`
-    : sh.state === "left"
-      ? `<div class="shift off"><span class="dot"></span><div class="t"><b>Ушли в&nbsp;${sh.hm}</b><small>Хорошего вечера!</small></div><button class="out" id="again">Я снова на&nbsp;месте</button></div>`
-      : `<button class="came" id="came">${ico("check")}Я на месте</button>${plan ? `<p class="today">${plan}</p>` : ""}`;
+  if (homeOrShift()) route();
 }
 /* 3.27 (the card «Д»): the most urgent task with a big «Сделано», «Ещё N задачи» to the tab */
 function taskCardHtml(mt) {
@@ -848,9 +856,7 @@ function taskCardHtml(mt) {
       ${mt.length > 1 ? `<a class="tkc-more" href="#/tasks">Ещё ${mt.length - 1}&nbsp;${plural(mt.length - 1, "задача", "задачи", "задач")}${ico("chevr")}</a>` : ""}</div></div>` : "";
 }
 function bindTop(mt, c) {
-  const came = $("#came") || $("#again");
-  if (came) came.onclick = () => (c === undefined ? (came.disabled = true, markShift("in", "")) : withCab((cc) => { came.disabled = true; markShift("in", cc); }));
-  if ($("#leave")) $("#leave").onclick = () => { if (confirm("Отметить уход с работы?")) { $("#leave").disabled = true; markShift("out", c || ""); } };
+  bindShift(c);  // 3.29: the card «Моя смена» (c undefined: a position without a cabinet — the manager)
   if (mt[0]) $("#tdone").onclick = () => taskDone(mt[0], $("#tdone"));
 }
 const tile = (h, sq, icon, label, n) => `<a class="tl" href="${h}" data-tile="${h}"><span class="sq ${sq}">${ico(icon)}</span><b>${label}</b>${n ? `<span class="badge">${n}</span>` : ""}</a>`;
@@ -874,7 +880,6 @@ function doctorNow(c) {
   if (next) return [`Врач с&nbsp;${nb(next.from)}: ${nb(next.doctor)}`];
   return [list.length ? "Приёмы врачей на сегодня закончились" : "Сегодня врачей в кабинете нет"];
 }
-const dayPlan = (c) => { const l = doctorsOf(c); return l && l.length ? "Сегодня: " + l.map((x) => `${nb(x.doctor)} ${nb(x.from + "–" + x.to)}`).join(", ") : ""; };
 
 /* pictures of materials: a photo sent from this phone, else the usual picture by the words of the name (as the program, stock-nurse.js) */
 const MAT_PIC_RULES = [
@@ -893,15 +898,15 @@ function matPic(m) {
   return `<img src="img/${r ? r[0] : MAT_PIC_CATS[c] || "box"}.webp" alt="">`;
 }
 
-/* the home: who, the shift, six big tiles */
+/* the home: who, the card «Моя смена» (3.29, variant А), the first task, six big tiles */
 function viewNurse() {
-  const u = S.user || {}, c = cab(), sh = shiftNow();
+  const u = S.user || {}, c = cab();
   const ready = D.reqs.filter((r) => mine(r) && ["accepted", "partial"].includes(r.status)).length;
   const mt = myTasks();
   page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
       <button class="who2" id="cab"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${c === null ? "Выберите кабинет" : esc(placeName(c))}${cabinets().length ? ico("chevr") : ""}</small></button>
       <span id="net" class="net" hidden></span>${bellHtml(mt)}</div><div id="down"></div>
-    ${shiftHtml(sh, doctorNow(c), dayPlan(c))}${taskCardHtml(mt)}
+    ${shiftCard(c)}${taskCardHtml(mt)}
     <div class="tgrid">
       ${tile("#/use", "info", "drop", "Записать расход")}${tile("#/n/request", "", "cart", "Заказать материалы")}
       ${tile("#/get", "ok", "truck", "Получить со склада", ready)}${tile("#/n/writeoff", "warn", "broken", "Испорчено или просрочено")}
@@ -910,6 +915,279 @@ function viewNurse() {
     ${updated()}`, { tab: "#/", bare: true });
   if (cabinets().length) $("#cab").onclick = () => chooseCab();
   bindTop(mt, c);
+  S.tick = setInterval(() => refreshCard(c), 30000);  // the minutes of the card (in place: the page does not jump to the top)
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.29: «Моя смена» */
+/* Variant А: the card on top of the nurse's home opens the screen of the shift. The live state is her own marks of today
+   (shift_marks in / break / back / out — the ones made here count at once, the queued ones too); the plan, the history and the
+   checklist are her rows of shift_days, which the computers of the clinic work out from «Графики работы» and the timesheet;
+   the ticks are rows of shift_checks. The plan shows the doctors' hours of her chair — never the patients. */
+const MON1 = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+const tOf = (s) => { const d = s ? new Date(String(s).slice(0, 19).replace(" ", "T")) : null; return d && !isNaN(d) ? d : null; };  // the clinic's time
+const hmOf = (d) => (d ? String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") : "");
+const atDay = (day, hm) => (/^\d\d:\d\d$/.test(hm || "") ? new Date(`${day}T${hm}:00`) : null);
+const dur = (min) => { const m = Math.max(0, Math.floor(min || 0)), h = Math.floor(m / 60); return h ? `${h}&nbsp;ч${m % 60 ? ` ${m % 60}&nbsp;мин` : ""}` : `${m}&nbsp;мин`; };
+const clock = (sec) => { const s = Math.max(0, Math.floor(sec)); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((x) => String(x).padStart(2, "0")).join(":"); };
+const pct = (f) => Math.round(Math.max(0, Math.min(1, f || 0)) * 100);
+const bar = (f) => `<span class="ms-bar"><i data-pct="${pct(f)}"></i></span>`;
+const dayLong = (d) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
+const monthOf = (ym, n) => { const d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+const short = (t) => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > 18 ? s.slice(0, 17).trimEnd() + "…" : s; };
+const MARK_LOG = { in: "Начали смену", out: "Завершили смену", break: "Перерыв", back: "Закончили перерыв" };
+
+/** A day from her marks: none | in | break | left, the arrival, the leaving, the breaks (the open one apart), the time worked (s);
+ *  the plan and the usual break from her row of shift_days. Coming back after leaving opens the day again, as the timesheet does. */
+function shiftInfo(day = today()) {
+  let came = null, out = null, brk = 0, from = null, state = "none";
+  const marks = myMarks(day), breaks = [];
+  for (const m of marks) {
+    const t = tOf(m.at);
+    if (!t || !MARK_LOG[m.kind]) continue;
+    if (from && m.kind !== "break") { brk += (t - from) / 1e3; breaks.push({ from, to: t }); from = null; }
+    if (m.kind === "in") { came = came || t; out = null; state = "in"; }
+    else if (m.kind === "break") { from = from || t; state = "break"; }
+    else if (m.kind === "back") state = "in";
+    else if (m.kind === "out") { out = t; state = "left"; }
+  }
+  const now = new Date(), r = D.days.get(day) || {}, open = from ? Math.max(0, (now - from) / 1e3) : 0;
+  const worked = came ? Math.max(0, ((state === "left" ? out : now) - came) / 1e3 - brk - open) : 0;
+  const pS = atDay(day, r.plan_start), pE = atDay(day, r.plan_end);
+  return { state, came, out, brk, from, open, worked, breaks, marks, row: r, plan: pS && pE ? [r.plan_start, r.plan_end] : null, pE,
+    planMin: pS && pE ? Math.max(0, (pE - pS) / 6e4) : 0, usual: Number(r.break_usual ?? 30) || 30 };
+}
+/* «До конца смены 7 ч 36 мин» on the screen (after the plan's end: «По плану до 18:00») */
+const leftTxt = (s) => { const l = s.pE ? (s.pE - Date.now()) / 6e4 : 0; return l > 0 ? `До конца смены<b>${dur(l)}</b>` : `По плану до<b>${s.plan ? s.plan[1] : ""}</b>`; };
+
+/* «Задачи на смену»: the list of her position for the day (from shift_days) and her ticks — the cloud's rows, the ones made here
+   this session and the queued ones; the latest of each item wins */
+function checklist(d = today()) {
+  try { const l = JSON.parse((D.days.get(d) || {}).checklist || "[]"); return Array.isArray(l) ? l.filter((x) => x && x.id && x.title) : []; } catch { return []; }
+}
+function myChecks(d = today()) {
+  const out = new Map(), put = (item, v) => { const o = out.get(item); if (!o || String(v.at || "") >= String(o.at || "")) out.set(item, v); };
+  for (const r of D.checks) if (r.date === d) put(r.item, { done: !!Number(r.done), at: r.at });
+  for (const [k, v] of S.ticks || []) if (k.startsWith(d + "|")) put(k.slice(11), v);
+  for (const q of S.queue) if (q.body.kind === "shift" && q.body.what === "check" && !q.error && q.body.day === d) put(q.body.item, { done: !!q.body.done, at: q.body.at });
+  return out;
+}
+async function tick(it, done) {
+  if (!it) return;
+  const at = stamp(), day = today(), key = day + "|" + it.id;
+  (S.ticks = S.ticks || new Map()).set(key, { done, at });
+  const again = () => { if (location.hash !== "#/shift/list") return; const y = window.scrollY; route(); window.scrollTo(0, y); };  // the list keeps its place
+  again();
+  const r = await doOp({ kind: "shift", what: "check", item: it.id, done: done ? 1 : 0, at, day }, (done ? "Отмечено: " : "Снята отметка: ") + it.title, true)
+    .catch((e) => { toast(e.message, true); return null; });
+  if (!r) S.ticks.delete(key);
+  else if (r.at) S.ticks.set(key, { done, at: r.at });  // the time of the cloud (or of the computer): the same clock as its rows
+  again();
+}
+
+/* the card on top of the nurse's home (3.29; and of the stock manager's): not started → «Начать смену»; going → the time worked, to the end, the bar against the
+   plan, «Перерыв» and «Открыть»; a break → its minutes, «Закончить перерыв»; finished → when and how long, «Я снова на месте» */
+function shiftCard(c) {
+  const s = shiftInfo(), plan = s.plan ? s.plan.join("–") : "";
+  const hd = (title, sub) => `<a class="hd" href="#/shift"><span class="dot"></span><b>${title}</b><small>${sub}</small>${ico("chevr")}</a>`;
+  if (s.state === "none") {
+    const first = (doctorsOf(c) || [])[0];
+    const line = [plan && `План: ${nb(plan)}`, first && `с&nbsp;${nb(first.from)} врач ${nb(first.doctor)}`].filter(Boolean).join(" · ");
+    return `<div class="ms-card off" id="msCard">${hd("Моя смена", "не начата")}${line ? `<p class="plan">${line}</p>` : ""}
+      <button class="start" id="msStart">${ico("play")}Начать смену</button></div>`;
+  }
+  if (s.state === "left") {
+    return `<div class="ms-card off" id="msCard">${hd("Моя смена", "завершена")}
+      <p class="plan">Смена завершена в&nbsp;${hmOf(s.out)} · ${dur(s.worked / 60)}</p>
+      <div class="ms-acts one"><button class="b-soft" id="msAgain">${ico("play")}Я снова на месте</button></div></div>`;
+  }
+  if (s.state === "break") {
+    return `<div class="ms-card brk" id="msCard">${hd("Перерыв", `с&nbsp;${hmOf(s.from)}`)}
+      <div class="tm"><b class="ms-big">${dur(s.open / 60)}</b><span>обычно<b>${dur(s.usual)}</b></span></div>${bar(s.open / 60 / s.usual)}
+      <div class="ms-acts one"><button class="b-red" id="msBack">${ico("play")}Закончить перерыв</button></div></div>`;
+  }
+  const doc = doctorNow(c)[0];
+  return `<div class="ms-card" id="msCard">${hd("Моя смена", "идёт")}
+    <div class="tm"><b class="ms-big">${dur(s.worked / 60)}</b>${s.pE ? `<span>${s.pE > Date.now() ? `до конца<b>${dur((s.pE - Date.now()) / 6e4)}</b>` : `план до<b>${s.plan[1]}</b>`}</span>` : ""}</div>
+    ${s.planMin ? bar(s.worked / 60 / s.planMin) : ""}
+    <div class="sub"><span>с&nbsp;${hmOf(s.came)}${plan ? ` · план ${nb(plan)}` : ""}</span>${doc ? `<span>${doc}</span>` : ""}</div>
+    <div class="ms-acts"><button class="b-soft" id="msBreak">${ico("coffee")}Перерыв</button><a class="b-red" href="#/shift">Открыть${ico("chevr")}</a></div></div>`;
+}
+/* the cabinet of the shift: the nurse's; undefined — a position that works without one (the stock manager, 3.28) */
+const shiftCab = () => (nurse() ? cab() : undefined);
+function bindShift(c) {
+  const on = (id, fn) => { const b = $("#" + id); if (b) b.onclick = () => fn(b); };
+  const start = (b) => (c === undefined ? (b.disabled = true, markShift("in", "")) : withCab((cc) => { b.disabled = true; markShift("in", cc); }));
+  on("msStart", start); on("msAgain", start);
+  on("msBreak", (b) => { b.disabled = true; markShift("break", c); });
+  on("msBack", (b) => { b.disabled = true; markShift("back", c); });
+  on("msEnd", (b) => { if (confirm("Завершить смену? Время ухода уйдёт в табель клиники.")) { b.disabled = true; markShift("out", c); } });
+}
+function refreshCard(c) {  // the minutes of the card on the home, in place
+  const el = $("#msCard");
+  if (!el || $(".sheet") || !/^(#\/?)?$/.test(location.hash)) return;
+  el.outerHTML = shiftCard(c);
+  widths($("#msCard")); bindShift(c);
+}
+
+/* the header of the screens of the shift (no tab bar: a screen of its own, back to where she came from) */
+const shTop = (title, sub) => `<div class="ms-top"><button class="back" data-back aria-label="Назад">${ico("back")}</button>
+  <div class="t"><h1>${title}</h1><small>${sub}</small></div><span id="net" class="net" hidden></span></div><div id="down"></div>`;
+
+/* «План смены»: the arrival, the breaks, the doctors' hours of her chair, today's tasks with a time, the end — in time order */
+function planChips(s, c, d) {
+  const out = [], now = hmNow();
+  if (s.came) out.push({ t: hmOf(s.came), b: hmOf(s.came), l: "Пришли&nbsp;✓", cls: "done" });
+  else if (s.plan) out.push({ t: s.plan[0], b: s.plan[0], l: "Начало смены" });
+  for (const x of s.breaks) out.push({ t: hmOf(x.from), b: hmOf(x.from), l: `Перерыв ${dur((x.to - x.from) / 6e4)}`, cls: "done" });
+  if (s.from) out.push({ t: hmOf(s.from), b: hmOf(s.from), l: "Перерыв", cls: "brk" });
+  for (const x of doctorsOf(c) || []) out.push({ t: x.from, b: nb(`${x.from}–${x.to}`), l: nb(x.doctor), cls: x.from <= now && now < x.to ? "now" : x.to <= now ? "past" : "" });
+  for (const t of myTasks()) if (String(t.due || "").slice(0, 10) === d && t.due.length > 10) out.push({ t: t.due.slice(11, 16), b: t.due.slice(11, 16), l: esc(short(t.title)), cls: t.st === "late" ? "late" : "" });
+  if (s.state === "left") out.push({ t: hmOf(s.out), b: hmOf(s.out), l: "Ушли&nbsp;✓", cls: "done" });
+  else if (s.plan) out.push({ t: s.plan[1], b: s.plan[1], l: "Конец смены" });
+  return out.sort((a, b) => a.t.localeCompare(b.t));
+}
+
+/* what she did today: the numbers and the log of «Результаты смены» */
+function results(d = today()) {
+  const me = myLogin(), s = shiftInfo(d), day = (x) => String(x || "").slice(0, 10) === d;
+  const lines = (a) => { try { const l = JSON.parse(a.payload || "{}").lines; return Array.isArray(l) ? l : []; } catch { return []; } };
+  const aps = D.aps.filter((a) => mine(a) && a.kind === "consume" && day(a.created_at) && !["cancelled", "draft"].includes(a.status));
+  const reqs = D.reqs.filter((r) => mine(r) && day(r.created_at) && !["cancelled", "draft"].includes(r.status));
+  const cl = checklist(d), ck = myChecks(d), ticks = cl.filter((x) => (ck.get(x.id) || {}).done);
+  const tasks = (D.tasks || []).filter((t) => t.status === "done" && String(t.assignee || "").toLowerCase() === me && day(t.done_at));
+  return { s, aps, reqs, cl, ck, ticks, tasks, lines, useN: aps.reduce((n, a) => n + lines(a).length, 0), doneN: ticks.length + tasks.length };
+}
+
+/* the screen «Моя смена» */
+function viewShift() {
+  const c = shiftCab(), d = today(), s = shiftInfo(d), mt = myTasks(), t0 = mt[0], plan = s.plan ? s.plan.join("–") : "";
+  let st, btns;
+  if (s.state === "break") {
+    st = `<div class="ms-st brk"><div class="s1"><span class="dot"></span>Перерыв</div>
+      <div class="s2"><span>Начало перерыва: <b>${hmOf(s.from)}</b></span><span>Смена: <b>с&nbsp;${hmOf(s.came)}</b></span></div>
+      <div class="s3"><b class="clk" id="msClk">${clock(s.open)}</b><span>Обычно<b>${dur(s.usual)}</b></span></div>${bar(s.open / 60 / s.usual)}</div>`;
+    btns = `<div class="ms-btns one"><button class="b-red" id="msBack">${ico("play")}Закончить перерыв</button></div>`;
+  } else if (s.state === "in") {
+    st = `<div class="ms-st"><div class="s1"><span class="dot"></span>Смена идёт</div>
+      <div class="s2"><span>Начало: <b>${hmOf(s.came)}</b></span>${plan ? `<span>План: <b>${nb(plan)}</b></span>` : ""}</div>
+      <div class="s3"><b class="clk" id="msClk">${clock(s.worked)}</b>${s.pE ? `<span id="msLeft">${leftTxt(s)}</span>` : ""}</div>${s.planMin ? bar(s.worked / 60 / s.planMin) : ""}</div>`;
+    btns = `<div class="ms-btns"><button class="b-red" id="msEnd">${ico("stop")}Завершить смену</button><button class="b-soft" id="msBreak">${ico("coffee")}Перерыв</button></div>`;
+  } else if (s.state === "left") {
+    st = `<div class="ms-st off"><div class="s1"><span class="dot"></span>Смена завершена</div>
+      <div class="s2"><span>Пришли: <b>${hmOf(s.came)}</b></span><span>Ушли: <b>${hmOf(s.out)}</b></span></div>
+      <div class="s3"><b class="clk">${dur(s.worked / 60)}</b>${plan ? `<span>План<b>${nb(plan)}</b></span>` : ""}</div>${s.planMin ? bar(s.worked / 60 / s.planMin) : ""}</div>`;
+    btns = `<div class="ms-btns one"><button class="b-soft" id="msAgain">${ico("play")}Я снова на месте</button></div>`;
+  } else {
+    const first = (doctorsOf(c) || [])[0];
+    st = `<div class="ms-st off"><div class="s1"><span class="dot"></span>Смена не начата</div>
+      <div class="s2"><span>${plan ? `План: <b>${nb(plan)}</b>` : "План на сегодня не задан"}</span>${first ? `<span>Врач с&nbsp;${nb(first.from)}: <b>${nb(first.doctor)}</b></span>` : ""}</div></div>`;
+    btns = `<div class="ms-btns one"><button class="b-red" id="msStart">${ico("play")}Начать смену</button></div>`;
+  }
+  const now = t0 ? `<div class="ms-now"><div class="ms-lbl">${ico("target")}Текущая задача</div><b class="t">${esc(t0.title)}</b>
+      <small>${esc(fromLabel(t0))} · <span class="tkd d-${t0.st}">${nbsp(dueShort(t0))}</span></small>
+      <button class="done" id="msDone">${ico("check")}Отметить выполнение</button></div>` : "";
+  const chips = planChips(s, c, d);
+  const planSec = chips.length ? `<div class="ms-sec"><div class="h">${ico("cal")}План смены<span>сегодня</span></div><div class="ms-chips" id="msChips">
+      ${chips.map((x) => `<div class="ms-chip ${x.cls || ""}"><b>${x.b}</b><small>${x.l}</small></div>`).join("")}</div></div>` : "";
+  const cl = checklist(d), ck = myChecks(d), n = cl.filter((x) => (ck.get(x.id) || {}).done).length, r = results(d);
+  const nw = mt.filter((t) => String(t.created_at || "").slice(0, 10) === d).length, rest = mt.length - nw;
+  const tasksSub = !mt.length ? "Новых поручений нет" : nw ? `<span class="pill">${nw}&nbsp;${plural(nw, "новое", "новых", "новых")}</span>${rest ? ` · ещё ${rest} в&nbsp;работе` : ""}` : `${mt.length} в&nbsp;работе`;
+  const rows = `<div class="ms-sec ms-rows">
+    ${cl.length ? `<a href="#/shift/list"><span class="sq ok">${ico("tasks")}</span><span class="t"><b>Задачи на смену</b><small>${n} из ${cl.length} ${plural(cl.length, "выполнена", "выполнено", "выполнено")}</small><span class="pb"><i data-pct="${pct(n / cl.length)}"></i></span></span>${ico("chevr")}</a>` : ""}
+    <a href="#/tasks"><span class="sq">${ico("user")}</span><span class="t"><b>Поручения</b><small>${tasksSub}</small></span>${ico("chevr")}</a>
+    <a href="#/shift/results"><span class="sq info">${ico("chart")}</span><span class="t"><b>Результаты смены</b><small>расход ${r.useN} · задачи ${r.doneN} · ${dur(s.worked / 60)}</small></span>${ico("chevr")}</a>
+    <a href="#/shift/history"><span class="sq mut">${ico("hist")}</span><span class="t"><b>История смен</b><small>табель за ${MON1[Number(d.slice(5, 7)) - 1]}</small></span>${ico("chevr")}</a></div>`;
+  page("", shTop("Моя смена", [c ? esc(placeName(c)) : "", dayLong(d)].filter(Boolean).join(" · ")) + st + btns + now + planSec + rows, { bare: true, notabs: true });
+  bindShift(c);
+  if (t0) $("#msDone").onclick = () => taskDone(t0, $("#msDone"));
+  const box = $("#msChips"), cur = box && $(".ms-chip.now, .ms-chip.brk", box);
+  if (cur) box.scrollLeft = Math.max(0, cur.offsetLeft - box.offsetLeft - 16);  // the doctor of now in sight
+  S.tick = setInterval(() => {  // the timer ticks; a new state (a mark from the computer) draws the screen again
+    const k = $("#msClk");
+    if (!k) return;
+    const x = shiftInfo(d);
+    if (x.state !== s.state || d !== today()) return route();
+    k.textContent = clock(x.state === "break" ? x.open : x.worked);
+    const l = $("#msLeft"), b = $(".ms-st .ms-bar i");
+    if (l) l.innerHTML = leftTxt(x);
+    if (b) { b.dataset.pct = pct(x.state === "break" ? x.open / 60 / x.usual : x.planMin ? x.worked / 60 / x.planMin : 0); widths($(".ms-st")); }
+  }, 1000);
+}
+
+/* «Задачи на смену»: the list of her position, each item with a big tick */
+function viewShiftList() {
+  const d = today(), cl = checklist(d), ck = myChecks(d), n = cl.filter((x) => (ck.get(x.id) || {}).done).length;
+  const body = cl.length ? `<div class="ms-prog"><span><b>${n} из ${cl.length}</b> ${plural(cl.length, "выполнена", "выполнено", "выполнено")}</span>${bar(n / cl.length)}</div>
+      <div class="ms-sec ms-list">${cl.map((x) => { const v = ck.get(x.id) || {}; return `<button class="ms-ck${v.done ? " on" : ""}" data-i="${esc(x.id)}" aria-pressed="${v.done ? "true" : "false"}">
+        <span class="box">${ico("check")}</span><span class="t"><b>${esc(x.title)}</b>${v.done && v.at ? `<small>Отмечено в&nbsp;${esc(String(v.at).slice(11, 16))}</small>` : ""}</span></button>`; }).join("")}</div>
+      <p class="ms-mut">Список задач на смену для вашей должности составляет директор в программе. Отметки видны только вам и директору.</p>`
+    : `<div class="tk-none"><span class="sq ok">${ico("tasks")}</span><b>Список ещё не составлен</b><span>Задачи на смену для вашей должности директор задаёт в программе: «Графики работы» → «Чек-лист смены».</span></div>`;
+  page("", shTop("Задачи на смену", `Сегодня, ${dayLong(d)}`) + body, { bare: true, notabs: true });
+  $$("[data-i]").forEach((b) => (b.onclick = () => tick(cl.find((x) => x.id === b.dataset.i), !(ck.get(b.dataset.i) || {}).done)));
+}
+
+/* «Результаты смены»: the numbers of today and the log «Что сделано» */
+function viewShiftResults() {
+  const d = today(), r = results(d), s = r.s, brk = (s.brk + s.open) / 60;
+  const tk = r.tasks.length;
+  const nums = `<div class="ms-nums">
+    <div class="ms-num"><small>Отработано</small><b>${dur(s.worked / 60)}</b><em>${s.planMin ? `из ${dur(s.planMin)} по&nbsp;графику` : "по отметкам"}</em></div>
+    <div class="ms-num"><small>Перерыв</small><b>${dur(brk)}</b><em>${brk || s.from ? `обычно ${dur(s.usual)}` : "ещё не было"}</em></div>
+    <div class="ms-num"><small>Расход записан</small><b>${r.useN}</b><em>${plural(r.useN, "позиция", "позиции", "позиций")} материалов</em></div>
+    ${r.cl.length ? `<div class="ms-num"><small>Задачи</small><b>${r.ticks.length} из ${r.cl.length}</b><em>${tk ? `и ${tk}&nbsp;${plural(tk, "поручение", "поручения", "поручений")}` : "задачи на смену"}</em></div>`
+      : `<div class="ms-num"><small>Поручения</small><b>${tk}</b><em>${plural(tk, "выполнено", "выполнено", "выполнено")} сегодня</em></div>`}</div>`;
+  const log = [];
+  for (const m of s.marks) log.push({ t: String(m.at || "").slice(11, 16), a: MARK_LOG[m.kind] || "", b: m.kind === "in" && m.location_id && D.locs.has(m.location_id) ? esc(placeName(m.location_id)) : "" });
+  for (const x of r.ticks) log.push({ t: String((r.ck.get(x.id) || {}).at || "").slice(11, 16), a: `${esc(x.title)}&nbsp;✓`, b: "задача на смену" });
+  for (const a of r.aps) log.push({ t: String(a.created_at || "").slice(11, 16), a: `Расход: ${esc(a.summary || "")}`,
+    b: a.status === "pending" ? "на проверке у менеджера склада" : a.status === "rejected" ? "отклонён" : "" });
+  for (const q of r.reqs) { const n = r.lines(q).length; log.push({ t: String(q.created_at || "").slice(11, 16), a: `Заявка на склад №&nbsp;${esc(q.number || "—")}`, b: n ? `${n} ${plural(n, "позиция", "позиции", "позиций")}` : "" }); }
+  for (const t of r.tasks) log.push({ t: String(t.done_at || "").slice(11, 16), a: `${esc(t.title)}&nbsp;✓`, b: "поручение" });
+  log.sort((a, b) => a.t.localeCompare(b.t));
+  const body = nums + `<div class="ms-sec"><div class="h">${ico("hist")}Что сделано</div><div class="ms-log">${log.length
+    ? log.map((x) => `<div><span class="tt">${esc(x.t)}</span><span>${x.a}${x.b ? `<small>${x.b}</small>` : ""}</span></div>`).join("")
+    : `<div><span>Пока ничего — начните смену, отметьте задачи, запишите расход.</span></div>`}</div></div>
+    <p class="ms-mut">Начало, перерывы и конец смены уходят в табель на компьютере клиники.</p>`;
+  page("", shTop("Результаты смены", `Сегодня, ${dayLong(d)}`) + body, { bare: true, notabs: true });
+}
+
+/* «История смен»: a month of her days against the plan (the previous month and this one are on the phone) */
+const ST_PH = (r) => ({ ok: ["по графику", "ok"], late: [`опоздание ${Number(r.late_min) || ""}&nbsp;мин`, "warn"],
+  early: [`ушли раньше на ${Number(r.early_min) || ""}&nbsp;мин`, "warn"], absent: ["нет отметки", "bad"], noleave: ["нет ухода", "bad"],
+  extra: ["вне графика", ""] })[r.status] || null;
+function viewShiftHistory(qs) {
+  const t = today(), cur = t.slice(0, 7), prev = monthOf(cur, -1);
+  const m = [cur, prev].includes(qs.get("m")) ? qs.get("m") : cur;
+  const live = shiftInfo(t);
+  const days = [...D.days.values()].filter((r) => String(r.date).slice(0, 7) === m && r.date <= t && (r.came || r.plan_start || r.date === t))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (m === cur && live.came && !days.some((r) => r.date === t)) days.unshift({ date: t });  // today's shift before the computer's row
+  let n = 0, fact = 0, plan = 0;
+  const line = (r) => {
+    const today_ = r.date === t && live.came, wd = WD[new Date(r.date + "T12:00:00").getDay()];
+    const came = today_ ? hmOf(live.came) : r.came, left = today_ ? (live.state === "left" ? hmOf(live.out) : "") : r.left;
+    const f = today_ ? live.worked / 60 : Number(r.fact_min || 0), b = today_ ? (live.brk + live.open) / 60 : Number(r.break_min || 0);
+    const pm = r.plan_start && r.plan_end ? Math.max(0, (atDay(r.date, r.plan_end) - atDay(r.date, r.plan_start)) / 6e4) : 0;
+    if (came) { n++; fact += f; }
+    plan += pm;
+    const st = today_ && live.state !== "left" ? ["идёт смена", "acc"] : r.came ? ST_PH(r) : !came && r.status === "absent" ? ST_PH(r) : null;
+    const sub = [came && (left || today_) ? dur(f) : "", b ? `перерыв ${dur(b)}` : "", r.edited ? "исправлено в табеле" : ""].filter(Boolean).join(" · ");
+    return `<div class="ms-day"><span class="d"><b>${Number(r.date.slice(8, 10))}</b><small>${wd}</small></span><span class="t">
+      <b>${came ? `${esc(came)}–${esc(left || "…")}` : r.plan_start ? `по графику ${esc(r.plan_start)}–${esc(r.plan_end)}` : "—"}</b>${sub ? `<small>${sub}</small>` : ""}
+      ${st ? `<span class="chip ${st[1]}">${st[0].replace(/ /g, "&nbsp;")}</span>` : ""}</span></div>`;
+  };
+  const rows = days.map(line).join("");
+  const name = MON1[Number(m.slice(5, 7)) - 1];
+  const head = `<div class="ms-mon"><button id="hPrev" aria-label="Предыдущий месяц"${m === prev ? " disabled" : ""}>${ico("back")}</button>
+    <div class="m"><b>${name[0].toUpperCase() + name.slice(1)} ${m.slice(0, 4)}</b><small>${n} ${plural(n, "смена", "смены", "смен")} · ${dur(fact)}${plan ? ` из ${dur(plan)}` : ""}</small></div>
+    <button id="hNext" aria-label="Следующий месяц"${m === cur ? " disabled" : ""}>${ico("chevr")}</button></div>`;
+  const body = head + (rows ? `<div class="ms-sec">${rows}</div>` : `<div class="tk-none"><span class="sq mut">${ico("hist")}</span><b>Смен в этом месяце нет</b>
+      <span>${D.days.size ? "Здесь появятся дни, когда вы начинали смену или они были в графике." : "Табель приходит с компьютера клиники — он появится, когда программа на компьютере обновится."}</span></div>`)
+    + `<p class="ms-mut">Это ваш табель: начало и конец смены, перерывы и сравнение с графиком работы. Исправить отметку может директор в программе.</p>`;
+  page("", shTop("История смен", "Табель и прошлые смены") + body, { bare: true, notabs: true });
+  $("#hPrev").onclick = () => location.replace("#/shift/history?m=" + prev);
+  $("#hNext").onclick = () => location.replace("#/shift/history?m=" + cur);
 }
 const bellHtml = (mt) => `<a class="nbell" href="#/tasks" aria-label="Задачи">${ico("bell")}${mt.length ? `<span class="badge">${mt.length}</span>` : ""}</a>`;
 
@@ -1099,7 +1377,7 @@ function viewManager() {
   page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
       <div class="who2"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${esc(u.role_title || "Склад")}</small></div>
       <span id="net" class="net" hidden></span>${bellHtml(mt)}</div><div id="down"></div>
-    ${shiftHtml(shiftNow())}${taskCardHtml(mt)}
+    ${shiftCard()}${taskCardHtml(mt)}
     <div class="mlbl">Ждут вашего решения${n ? `<span class="badge">${n}</span>` : ""}</div>${dec}
     <div class="tgrid">
       ${tile("#/mreq", "", "inbox", "Заявки медсестёр", rq.length)}${tile("#/do/receive?new=1", "ok", "down", "Принять поставку")}
@@ -1110,6 +1388,7 @@ function viewManager() {
     ${updated()}`, { tab: "#/", bare: true });
   bindTop(mt);
   bindDecisions();
+  S.tick = setInterval(() => refreshCard(), 30000);  // 3.29: the minutes of the card «Моя смена»
 }
 
 /* «Заявки медсестёр»: a card per cabinet — who, when, «Срочно»; what with its picture, how much is asked and how much the main stock
@@ -1953,6 +2232,7 @@ function route() {
     case "do": return viewForm(p[1], qs);
     case "me": return viewMe();
     case "tasks": return p[1] === "add" ? viewTaskAdd() : viewTasks();  // 3.27
+    case "shift": return p[1] === "list" ? viewShiftList() : p[1] === "results" ? viewShiftResults() : p[1] === "history" ? viewShiftHistory(qs) : viewShift();  // 3.29
   }
   return viewHome();
 }

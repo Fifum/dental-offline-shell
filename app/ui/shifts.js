@@ -8,6 +8,7 @@ async function loadShifts() {
   if (typeof loadTimesheet === "function") {  // 3.4: «График» | «Табель»
     bindShiftTabs();
     if (S.shTab === "fact") return loadTimesheet();
+    if (S.shTab === "list") return loadShiftLists();  // 3.29: «Задачи на смену» по должностям
   }
   const r = await api.shifts_month(S.shMonth);
   S.shData = r;

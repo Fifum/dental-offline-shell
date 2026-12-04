@@ -423,12 +423,15 @@ def phone_mark(db, login, kind, at, location_id="", op="") -> dict:
         raise ValueError("Неизвестная отметка")
     Timesheet(db)
     day = at[:10]
+    rid = "SM-" + (op or secrets.token_hex(8))
+    had = db.one("SELECT kind, at FROM shift_marks WHERE id=?", (rid,)) if op else None
+    if had:  # 3.29: the same op again (its answer was lost): the mark it made, not a refusal by the rules
+        return {"id": rid, "kind": had["kind"], "at": had["at"]}
     if kind != "in":
         last = db.one("SELECT kind FROM shift_marks WHERE login=? AND date=? ORDER BY at DESC, id DESC LIMIT 1", (login, day))
         why = mark_rule(kind, last and last["kind"])
         if why:
             raise ValueError(why)
-    rid = "SM-" + (op or secrets.token_hex(8))
     with db.tx() as c:
         c.execute("""INSERT OR IGNORE INTO shift_marks(id, login, kind, at, date, location_id, source, applied_at, result, created_at,
                      updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (rid, login, kind, at, day, location_id or "", "phone", None, None,

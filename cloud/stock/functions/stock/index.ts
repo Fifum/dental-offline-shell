@@ -1226,7 +1226,11 @@ async function opShift(ctx: Ctx, f: any) {
   if (!kind) throw new E("Неизвестная отметка");
   const lid = clean(f.location_id, 60);
   if (lid) await place(ctx, lid);
-  const at = localNow(ctx), day = at.slice(0, 10), login = String(ctx.user.login).toLowerCase();
+  const id = "SM-" + clean(f.op, 80), login = String(ctx.user.login).toLowerCase();
+  const had = await one(ctx, SHIFT_T, id);  // 3.29: the same op again (its answer was lost): the mark it made, not a refusal
+  if (had && had.data && String(had.data.login || "").toLowerCase() === login)
+    return { id, kind: had.data.kind, at: had.data.at, message: (MARK_MSG[had.data.kind] || "Отмечено в ") + String(had.data.at).slice(11, 16) };
+  const at = localNow(ctx), day = at.slice(0, 10);
   if (kind !== "in") {
     const [last] = await sql`select data->>'kind' as kind from dd.rows where tenant_id = ${ctx.tenant.id} and tbl = ${SHIFT_T}
                              and data is not null and data->>'login' = ${login} and data->>'date' = ${day}
@@ -1234,7 +1238,6 @@ async function opShift(ctx: Ctx, f: any) {
     const why = markRule(kind, last ? last.kind : null);
     if (why) throw new E(why);
   }
-  const id = "SM-" + clean(f.op, 80);
   await write(ctx, [{ t: SHIFT_T, k: ks([id]), row: { id, login, kind, at, date: day, location_id: lid, source: "phone",
     applied_at: null, result: null, created_at: at, updated_at: at } }]);
   return { id, kind, at, message: MARK_MSG[kind] + at.slice(11, 16) };
