@@ -395,7 +395,9 @@ check("the tiles put her cabinet into the usual forms", all(f"{k}:" in ng for k 
 check("«Я на месте» / «Ухожу» send the op «shift»", 'kind: "shift", what, location_id: c || ""' in app and 'markShift("in", cc)' in app
       and 'markShift("out", c)' in app)
 check("the doctor of her chair from «doc_hours»", 'D.set.get("doc_hours")' in app and "chairNorm(x.chair) === ch" in app)
-check("a form or a step being filled is not redrawn by new data", "/^#\\/(do|pin|who|use|n\\/)/" in app)
+_keep = re.search(r"function render\(\) \{[^\n]*\n[^\n]*/\^#\\/\(([^)]*)\)/", app)  # 3.25 added «pw»: the routes, not one line
+check("a form or a step being filled is not redrawn by new data",
+      bool(_keep) and {"do", "pin", "who", "use", "n\\/"} <= set(_keep.group(1).split("|")))
 check("«Записать расход» sends the usual «use» of her cabinet", 'kind: "use", lines: [{ material_id: m.id, qty: String(n) }], location_id: c' in app)
 pics = re.findall(r'\.\.\.\[([^\]]+)\]\.map\(\(n\) => `img/\$\{n\}\.webp`\)', sw)
 names = re.findall(r'"(\w+)"', pics[0]) if pics else []

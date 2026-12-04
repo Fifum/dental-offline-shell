@@ -794,12 +794,16 @@ async def main():
         await ctx.close()
         ids = prep_db()
         print(f"set up in {time.time() - t0:.0f} s", flush=True)
+        # 3.26: the phones first, the computer's screens after them. A screen of the computer with the phone's QR («Склад →
+        # Телефон», «Настройки → Телефоны») connects the demo to a demo clinic of the stock cloud and syncs at once; the cloud's
+        # list of phones has none of the phones written into the data here (PH, PHN, PH_FREE), so the sync disconnected them
+        # in the middle of the phone tracks (the nurse's last pass ended on «Склад через Wi-Fi клиники»)
+        res = await asyncio.gather(*[auth_track(browser, s) for s in DESK], print_track(browser, ids), phone_track(browser, ids),
+                                   nurse_track(browser, ids), return_exceptions=True)
         jobs = [desk_track(browser, f"director {w}", (w, h), "director", ids, login_director) for w, h in DESK]
         jobs += [desk_track(browser, f"nurse-PIN {w}", (w, h), "nurse", ids, login_pin) for w, h in DESK]
         jobs += [desk_track(browser, f"admin-password {w}", (w, h), "admin", ids, login_password) for w, h in DESK]
-        jobs += [auth_track(browser, s) for s in DESK]
-        jobs += [print_track(browser, ids), phone_track(browser, ids), nurse_track(browser, ids)]
-        res = await asyncio.gather(*jobs, return_exceptions=True)
+        res += await asyncio.gather(*jobs, return_exceptions=True)
         for r in res:
             if isinstance(r, Exception):
                 ISSUES.append({"kind": "error", "sev": "bug", "sel": "", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
