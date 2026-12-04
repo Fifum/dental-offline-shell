@@ -387,13 +387,13 @@ sw = (ROOT / "phone" / "sw.js").read_text(encoding="utf-8")
 check("a nurse on the phone: stock_ops without editing or approving the stock",
       'const nurse = () => { const p = (S.user && S.user.perms) || []; return p.includes("stock_ops") && !p.includes("stock_edit") && !p.includes("stock_approve"); };' in app)
 check("routes: her home, «Записать расход», «Получить со склада», the tiles of the forms",
-      'case undefined: return nurse() ? viewNurse() : viewHome();' in app and 'case "use": return viewUse(qs);' in app
+      'case undefined: return nurse() ? viewNurse() : manager() ? viewManager() : viewHome();' in app and 'case "use": return viewUse(qs);' in app
       and 'case "get": return viewGet();' in app and 'case "n": return nurseGo(p[1]);' in app)
 ng = app[app.index("function nurseGo"):app.index("function viewGet")]
 check("the tiles put her cabinet into the usual forms", all(f"{k}:" in ng for k in ("request", "writeoff", "return", "take", "cabinet"))
       and "#/do/request?new=1&loc=" in ng and "#/do/transfer?new=1&from=" in ng and "#/stock?loc=" in ng)
 check("«Я на месте» / «Ухожу» send the op «shift»", 'kind: "shift", what, location_id: c || ""' in app and 'markShift("in", cc)' in app
-      and 'markShift("out", c)' in app)
+      and 'markShift("out", c || "")' in app)  # 3.28: the top «Д» is shared with the manager (no cabinet)
 check("the doctor of her chair from «doc_hours»", 'D.set.get("doc_hours")' in app and "chairNorm(x.chair) === ch" in app)
 _keep = re.search(r"function render\(\) \{[^\n]*\n[^\n]*/\^#\\/\(([^)]*)\)/", app)  # 3.25 added «pw»: the routes, not one line
 check("a form or a step being filled is not redrawn by new data",

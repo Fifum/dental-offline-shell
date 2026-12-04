@@ -226,7 +226,8 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.27"  # 3.27: staff_tasks — the tasks a computer still on 3.26 skipped;
+CATCHUP = "3.28"  # 3.28: users.writeoff_approve — «Может утверждать списания» a computer still on 3.27 dropped;
+                  # 3.27: staff_tasks — the tasks a computer still on 3.26 skipped;
                   # 3.26: shift_marks — the marks of the phones a computer still on 3.25 skipped;
                   # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash;
                   # 3.23: payments.doctor_id / visit_id / treated_on of «оплата лечения без услуг»;
@@ -247,7 +248,8 @@ CATCHUP_COLS = {"materials": ["photo_id",
                 # 3.16: the documents' number, date, term, counterparty and archive; the regulation of a plan of service
                 "equipment_docs": ["number", "doc_date", "valid_until", "counterparty", "archived", "updated_at"],
                 "equipment_plans": ["reg_id"],
-                "users": ["phone_pin_hash", "phone_pin_at"],  # 3.13: the PIN of the stock app on a phone
+                "users": ["phone_pin_hash", "phone_pin_at",  # 3.13: the PIN of the stock app on a phone
+                          "writeoff_approve"],  # 3.28: «Может утверждать списания» of one employee
                 "stock_requests": ["accepted_by", "accepted_name", "accepted_at"],  # 3.13: «Принята»
                 "payments": ["doctor_id", "visit_id", "treated_on"],  # 3.23: the payment taken before the doctor entered the services
                 "day_reports": ["sender"], "period_reports": ["sender"]}  # 3.24: the computer the report went from

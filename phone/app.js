@@ -11,7 +11,12 @@
    of their position (S.user.perms); a position the phone has no screens for yet gets «скоро появится» (viewSoon).
    3.27: «Задачи» — tasks set by an employee with the right «Задачи сотрудникам: ставить» (rows of staff_tasks): the bell and
    the first task on the nurse's home (the design «Д»), the tab «Задачи» grouped by the due with a big «Сделано» for everyone
-   (also a position with no screens yet: everyone pulls, its own rows only), «Поставить задачу» with the right. */
+   (also a position with no screens yet: everyone pulls, its own rows only), «Поставить задачу» with the right.
+   3.28: the stock manager's home (the design «Д», variant 1 «Плитки и решения»): the shift, the first task, «Ждут вашего
+   решения» — the first write-off in full with «Согласовать» / «Отклонить» (only with the right to approve: the position's, or
+   the tick «Может утверждать списания» the director sets per employee), six tiles and «Все разделы»; the work screen
+   «Заявки медсестёр» — a card per cabinet, «Выдать всё · N позиций», or «Выдать K из N» when the stock is short (when every
+   position is there but some not whole: «Выдать, что есть»). */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -49,6 +54,18 @@ const ICON = {
   // 3.27: «Задачи»
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   tasks: '<path d="M4 6.5l1.7 1.7L9 5M4 12.5l1.7 1.7L9 11M4 18.5l1.7 1.7L9 17M12.5 7h7.5M12.5 13h7.5M12.5 19h7.5"/>',
+  // 3.28: the stock manager
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>',
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.01"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+  hour: '<path d="M7 4h10M7 20h10"/><path d="M8 4v2.6a4 4 0 0 0 1.5 3.1L12 12l2.5-2.3A4 4 0 0 0 16 6.6V4M8 20v-2.6a4 4 0 0 1 1.5-3.1L12 12l2.5 2.3a4 4 0 0 1 1.5 3.1V20"/>',
+  inbox: '<path d="M4 13.5l2.2-7.3a1 1 0 0 1 1-.7h9.6a1 1 0 0 1 1 .7l2.2 7.3V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>',
+  down: '<path d="M12 4v10M8 10l4 4 4-4"/><path d="M4 15v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  up: '<path d="M12 14V4M8 8l4-4 4 4"/><path d="M4 15v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  low: '<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21.5 10.5v3M6.5 10.5v3"/>',
+  door: '<path d="M6 20V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15M4 20h16"/><path d="M14.5 12.5v.01"/>',
+  clip: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 13l2 2 4-4"/>',
+  swap: '<path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -333,7 +350,8 @@ function page(title, body, opt = {}) {
   const tab = opt.tab;
   const t = (h, n, label, cls = "", x = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}${x}</a>`;
   const nt = myTasks().length, tk = t("#/tasks", "tasks", "Задачи", "", nt ? `<span class="badge">${nt}</span>` : "");  // 3.27
-  const nu = nurse();  // 3.26: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom
+  // 3.26: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom. 3.28: the manager too
+  const nu = nurse() || manager();
   app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
   document.body.classList.toggle("nu", nu);  // the sheets (outside #app) get the nurse's big buttons too
   // 3.27: «Задачи» in place of «Профиль» (the profile is on the avatar); a position with no screens yet has no tab bar
@@ -811,8 +829,32 @@ async function markShift(what, c) {
   const op = opId(), at = stamp();
   const r = await doOp({ op, kind: "shift", what, location_id: c || "", at }, what === "in" ? "Я на месте" : "Ухожу").catch((e) => { toast(e.message, true); return null; });
   if (r && !r.queued) (S.marks = S.marks || []).push({ id: "SM-" + op, login: myLogin(), kind: what, at: r.at || at, date: (r.at || at).slice(0, 10), location_id: c || "" });
-  if (location.hash === "" || location.hash === "#/") viewNurse();
+  if (location.hash === "" || location.hash === "#/") route();  // the home of the nurse or of the manager
 }
+/* the strip of the shift under the name (the nurse's and the manager's home): before «Я на месте», at work with «Ухожу», gone */
+function shiftHtml(sh, lines = [], plan = "") {
+  return sh.state === "in"
+    ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b></div><button class="out" id="leave">Ухожу</button>
+        ${lines.length ? `<p class="docs">${lines.map((x) => `<span>${x}</span>`).join("")}</p>` : ""}</div>`
+    : sh.state === "left"
+      ? `<div class="shift off"><span class="dot"></span><div class="t"><b>Ушли в&nbsp;${sh.hm}</b><small>Хорошего вечера!</small></div><button class="out" id="again">Я снова на&nbsp;месте</button></div>`
+      : `<button class="came" id="came">${ico("check")}Я на месте</button>${plan ? `<p class="today">${plan}</p>` : ""}`;
+}
+/* 3.27 (the card «Д»): the most urgent task with a big «Сделано», «Ещё N задачи» to the tab */
+function taskCardHtml(mt) {
+  const t0 = mt[0];
+  return t0 ? `<div class="tkc"><div class="tkc-from">${ico("tasks")}<span>${esc(fromLabel(t0))} · <span class="tkd d-${t0.st}">${nbsp(dueShort(t0))}</span></span></div>
+      <b class="tkc-t">${esc(t0.title)}</b><div class="tkc-acts"><button class="tkc-done" id="tdone">${ico("check")}Сделано</button>
+      ${mt.length > 1 ? `<a class="tkc-more" href="#/tasks">Ещё ${mt.length - 1}&nbsp;${plural(mt.length - 1, "задача", "задачи", "задач")}${ico("chevr")}</a>` : ""}</div></div>` : "";
+}
+function bindTop(mt, c) {
+  const came = $("#came") || $("#again");
+  if (came) came.onclick = () => (c === undefined ? (came.disabled = true, markShift("in", "")) : withCab((cc) => { came.disabled = true; markShift("in", cc); }));
+  if ($("#leave")) $("#leave").onclick = () => { if (confirm("Отметить уход с работы?")) { $("#leave").disabled = true; markShift("out", c || ""); } };
+  if (mt[0]) $("#tdone").onclick = () => taskDone(mt[0], $("#tdone"));
+}
+const tile = (h, sq, icon, label, n) => `<a class="tl" href="${h}" data-tile="${h}"><span class="sq ${sq}">${ico(icon)}</span><b>${label}</b>${n ? `<span class="badge">${n}</span>` : ""}</a>`;
+const updated = () => `<p class="small muted mt16">${S.last ? "Обновлено " + new Date(S.last).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "Ещё не обновлялось"}</p>`;
 
 /* the doctors of the cabinet's chair on a day, from the setting «doc_hours» (null: no cabinet or no chair — no doctor line) */
 const chairNorm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[\s.,;:«»"'()\-–—№]+/g, " ").trim();
@@ -855,34 +897,21 @@ function matPic(m) {
 function viewNurse() {
   const u = S.user || {}, c = cab(), sh = shiftNow();
   const ready = D.reqs.filter((r) => mine(r) && ["accepted", "partial"].includes(r.status)).length;
-  const tile = (h, sq, icon, label, n) => `<a class="tl" href="${h}" data-tile="${h}"><span class="sq ${sq}">${ico(icon)}</span><b>${label}</b>${n ? `<span class="badge">${n}</span>` : ""}</a>`;
-  const docs = doctorNow(c), plan = dayPlan(c), mt = myTasks(), t0 = mt[0];
-  // 3.27 (the card «Д»): the most urgent task with a big «Сделано», «Ещё N задачи» to the tab
-  const card = t0 ? `<div class="tkc"><div class="tkc-from">${ico("tasks")}<span>${esc(fromLabel(t0))} · <span class="tkd d-${t0.st}">${nbsp(dueShort(t0))}</span></span></div>
-      <b class="tkc-t">${esc(t0.title)}</b><div class="tkc-acts"><button class="tkc-done" id="tdone">${ico("check")}Сделано</button>
-      ${mt.length > 1 ? `<a class="tkc-more" href="#/tasks">Ещё ${mt.length - 1}&nbsp;${plural(mt.length - 1, "задача", "задачи", "задач")}${ico("chevr")}</a>` : ""}</div></div>` : "";
-  const shift = sh.state === "in"
-    ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b></div><button class="out" id="leave">Ухожу</button>
-        ${docs.length ? `<p class="docs">${docs.map((x) => `<span>${x}</span>`).join("")}</p>` : ""}</div>`
-    : sh.state === "left"
-      ? `<div class="shift off"><span class="dot"></span><div class="t"><b>Ушли в&nbsp;${sh.hm}</b><small>Хорошего вечера!</small></div><button class="out" id="again">Я снова на&nbsp;месте</button></div>`
-      : `<button class="came" id="came">${ico("check")}Я на месте</button>${plan ? `<p class="today">${plan}</p>` : ""}`;
+  const mt = myTasks();
   page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
       <button class="who2" id="cab"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${c === null ? "Выберите кабинет" : esc(placeName(c))}${cabinets().length ? ico("chevr") : ""}</small></button>
-      <span id="net" class="net" hidden></span><a class="nbell" href="#/tasks" aria-label="Задачи">${ico("bell")}${mt.length ? `<span class="badge">${mt.length}</span>` : ""}</a></div><div id="down"></div>
-    ${shift}${card}
+      <span id="net" class="net" hidden></span>${bellHtml(mt)}</div><div id="down"></div>
+    ${shiftHtml(sh, doctorNow(c), dayPlan(c))}${taskCardHtml(mt)}
     <div class="tgrid">
       ${tile("#/use", "info", "drop", "Записать расход")}${tile("#/n/request", "", "cart", "Заказать материалы")}
       ${tile("#/get", "ok", "truck", "Получить со склада", ready)}${tile("#/n/writeoff", "warn", "broken", "Испорчено или просрочено")}
       ${tile("#/n/return", "mut", "undo", "Вернуть на склад")}${tile("#/n/cabinet", "mut", "box", "Материалы кабинета")}
     </div>
-    <p class="small muted mt16">${S.last ? "Обновлено " + new Date(S.last).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "Ещё не обновлялось"}</p>`, { tab: "#/", bare: true });
+    ${updated()}`, { tab: "#/", bare: true });
   if (cabinets().length) $("#cab").onclick = () => chooseCab();
-  const came = $("#came") || $("#again");
-  if (came) came.onclick = () => withCab((cc) => { came.disabled = true; markShift("in", cc); });
-  if ($("#leave")) $("#leave").onclick = () => { if (confirm("Отметить уход с работы?")) { $("#leave").disabled = true; markShift("out", c); } };
-  if (t0) $("#tdone").onclick = () => taskDone(t0, $("#tdone"));
+  bindTop(mt, c);
 }
+const bellHtml = (mt) => `<a class="nbell" href="#/tasks" aria-label="Задачи">${ico("bell")}${mt.length ? `<span class="badge">${mt.length}</span>` : ""}</a>`;
 
 /* the tiles that are the usual forms, with the nurse's cabinet put in */
 function nurseGo(what) {
@@ -897,16 +926,20 @@ function nurseGo(what) {
 /* «Получить со склада»: my requests the stock is ready to give, the ones waiting for it, and taking it myself */
 function viewGet() {
   const my = D.reqs.filter((r) => mine(r)), ready = my.filter((r) => ["accepted", "partial"].includes(r.status)), wait = my.filter((r) => r.status === "new");
-  const card = (r) => {
-    let rl = [];
-    try { rl = JSON.parse(r.lines || "[]"); } catch { /* broken JSON */ }
+  // 3.28: what the manager gave today («Выдать всё» of «Заявки медсестёр») — already in the cabinet
+  const gave = my.filter((r) => ["done", "partial"].includes(r.status) && String(r.updated_at || "").slice(0, 10) === today());
+  const card = (r, issued) => {
+    let rl = [], iss = {};
+    try { rl = JSON.parse(r.lines || "[]"); iss = JSON.parse(r.issued || "{}") || {}; } catch { /* broken JSON */ }
+    if (issued) rl = rl.filter((l) => Number(iss[l.material_id]) > 0).map((l) => ({ ...l, qty: iss[l.material_id] }));
     const what = rl.slice(0, 4).map((l) => { const m = D.mats.get(l.material_id) || { name: "?", unit: "" }; return `${mname(m)} — ${qn(l.qty, m.unit)}`; }).join("<br>");
     return `<div class="ev"><b>Заявка № ${esc(r.number || "—")}</b> ${chip(RQ_ST, r.status)}<small>${when(r.created_at)}${r.need_date ? " · нужно к " + fmtDate(r.need_date) : ""}</small>
       <div class="small mt6">${what}${rl.length > 4 ? `<br>и ещё ${rl.length - 4}` : ""}</div>${r.answer ? `<small>Ответ склада: ${esc(r.answer)}</small>` : ""}</div>`;
   };
-  page("Получить со склада", `${ready.length ? `<div class="note ok">Склад принял заявку — подойдите за материалами.</div><div class="list">${ready.map(card).join("")}</div>`
+  page("Получить со склада", `${ready.length ? `<div class="note ok">Склад принял заявку — подойдите за материалами.</div><div class="list">${ready.map((r) => card(r)).join("")}</div>`
       : empty("Готовых к выдаче заявок нет", "Когда склад примет вашу заявку, она появится здесь.")}
-    ${wait.length ? `<div class="sec">Ждут ответа склада</div><div class="list">${wait.map(card).join("")}</div>` : ""}
+    ${wait.length ? `<div class="sec">Ждут ответа склада</div><div class="list">${wait.map((r) => card(r)).join("")}</div>` : ""}
+    ${gave.length ? `<div class="sec">Выдано сегодня — уже в кабинете</div><div class="list">${gave.map((r) => card(r, true)).join("")}</div>` : ""}
     <div class="acts one mt16"><a class="btn soft" href="#/n/request">${ico("cart")}Заказать материалы</a>
       ${can("transfer") ? `<a class="btn ghost" href="#/n/take">${ico("truck")}Взять со склада в кабинет самой</a>` : ""}</div>`, { back: true });
 }
@@ -986,6 +1019,214 @@ function useQty(m, c) {
       if (r) { S.useN = null; S.uterm = ""; location.replace("#/"); }
     } catch (e) { err.hidden = false; err.textContent = e.message; show(); }
   };
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.28: the stock manager */
+/* Who runs the stock: the right to change it (stock_edit) or to decide on it (stock_approve), and none of the clinic's own work —
+   not the director nor the staff's keeper («staff»), not the reception («schedule_edit»), not a doctor («medcard_edit»): they keep
+   their home until their own version (3.29 the управляющий and the director, 3.30 the doctor). The built-in «Менеджер склада»
+   and «Кладовщик» and a position of the clinic built like them. */
+const manager = () => {
+  const p = (S.user && S.user.perms) || [];
+  return (p.includes("stock_edit") || p.includes("stock_approve")) && !nurse() && !["staff", "schedule_edit", "medcard_edit"].some((x) => p.includes(x));
+};
+const parse = (s, d) => { try { return JSON.parse(s || "") ?? d; } catch { return d; } };
+/** «Ольга К.»: the first name and the surname's letter of «Фамилия Имя Отчество» (one word stays), never broken */
+const shortName = (n) => { const w = String(n || "").trim().split(/\s+/).filter(Boolean); return nb(w.length > 1 ? `${w[1]} ${w[0][0]}.` : w[0] || ""); };
+/** «сегодня в 09:40», «вчера в 18:05», «02.12 в 10:00» */
+function whenShort(s) {
+  if (!s) return "";
+  const d = String(s).slice(0, 10), hm = String(s).slice(11, 16), n = days(d);
+  return `${n === 0 ? "сегодня" : n === -1 ? "вчера" : fmtDate(d).slice(0, 5)}${hm ? "&nbsp;в&nbsp;" + hm : ""}`;
+}
+const cabName = (id) => nb(placeName(id));
+/* the write-offs waiting for a decision — for the manager every one of the clinic (the cloud gives them all to the stock's people) */
+const waitAps = () => D.aps.filter((a) => a.status === "pending" && (can("approve") || can("handle_requests") || mine(a)))
+  .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+const openRq = () => D.reqs.filter((r) => ["new", "accepted", "partial"].includes(r.status));
+
+/* one write-off in full: what, where, who, when, why; «Согласовать» (green) and «Отклонить» (white, red words) with the right */
+function decCard(a, foot = "") {
+  const f = parse(a.payload, {}), ls = Array.isArray(f.lines) ? f.lines : [];
+  const l0 = ls[0], m0 = l0 && D.mats.get(l0.material_id);
+  const what = m0 ? `${mname(m0)} — ${qn(l0.qty, m0.unit)}${ls.length > 1 ? ` и&nbsp;ещё&nbsp;${ls.length - 1}` : ""}` : esc(a.summary || "—");
+  const why = a.kind === "writeoff" ? [f.reason, f.comment].filter(Boolean).map((x) => esc(x)).join(": ") : "Расход в лечении";
+  const own = mine(a) && !can("approve");
+  return `<div class="dec"><div class="dwho"><span class="sq warn">${ico("broken")}</span><div class="t"><b>${a.kind === "writeoff" ? "Списание" : "Расход"} · ${cabName(a.location_id)}</b>
+      <small>${shortName(a.created_name || a.created_by)} · ${whenShort(a.created_at)}</small></div></div>
+    <b class="dwhat">${what}</b>${why ? `<span class="dwhy">${why}</span>` : ""}
+    ${can("approve") ? `<div class="yn"><button class="yes" data-ok="${esc(a.id)}">${ico("check")}Согласовать</button><button class="no" data-no="${esc(a.id)}">${ico("x")}Отклонить</button></div>`
+      : own ? `<div class="yn one"><button class="no n" data-cancel="${esc(a.id)}">${ico("x")}Отменить</button></div>` : ""}${foot}</div>`;
+}
+/* the reason of a refusal — the nurse sees it */
+function rejectSheet(title, hint, onSend) {
+  sheet(`<h3>${esc(title)}</h3><p class="small muted">${esc(hint)}</p>
+    <textarea class="inp" id="why" rows="3" maxlength="300" placeholder="Например: остаток в кабинете есть"></textarea>
+    <button class="btn mt10" id="rsend">${ico("x")}Отклонить</button><button class="btn ghost mt8" data-close>Отмена</button>`, (el, close) => {
+    const t = $("#why", el);
+    t.focus();
+    $("#rsend", el).onclick = async () => {
+      const answer = t.value.replace(/\s+/g, " ").trim();
+      if (!answer) { toast("Напишите причину", true); return t.focus(); }
+      $("#rsend", el).disabled = true;
+      close(); await onSend(answer);
+    };
+  });
+}
+function bindDecisions(box = app) {
+  const act = (sel, fn) => $$(sel, box).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { toast(e.message, true); b.disabled = false; } }));
+  act("[data-ok]", (b) => doOp({ kind: "decide", id: b.dataset.ok, action: "approve" }, "Согласование"));
+  act("[data-cancel]", (b) => doOp({ kind: "approval_cancel", id: b.dataset.cancel }, "Отмена списания"));
+  $$("[data-no]", box).forEach((b) => (b.onclick = () => rejectSheet("Почему отклоняете?", "Медсестра увидит причину в своих списаниях.",
+    (answer) => doOp({ kind: "decide", id: b.dataset.no, action: "reject", answer }, "Отказ").catch((e) => toast(e.message, true)))));
+}
+
+/* the home: who, the shift, the first task, «Ждут вашего решения», six tiles, «Все разделы» */
+function viewManager() {
+  const u = S.user || {}, mt = myTasks(), aps = waitAps(), rq = openRq();
+  const ap = can("approve") ? aps : [], n = ap.length + rq.length;
+  const more = (k, a, b, c) => (k ? `${k}&nbsp;${plural(k, a, b, c)}` : "");
+  let dec;
+  if (ap.length) {
+    const rest = [more(ap.length - 1, "списание", "списания", "списаний"), more(rq.length, "заявка", "заявки", "заявок")].filter(Boolean);
+    dec = decCard(ap[0], rest.length ? `<div class="dfoot"><a class="tkc-more" href="${ap.length > 1 ? "#/aps" : "#/mreq"}">Ещё ${rest.join(" и ")}${ico("chevr")}</a></div>` : "");
+  } else if (rq.length) {
+    const cabs = [...new Set(rq.map((r) => r.location_id || ""))].map(cabName);
+    dec = `<a class="mrow" href="#/mreq"><span class="sq">${ico("inbox")}</span><span class="t"><b>${more(rq.length, "заявка", "заявки", "заявок")} медсестёр</b>
+      <small>${cabs.slice(0, 3).join(", ")}${cabs.length > 3 ? ` и&nbsp;ещё&nbsp;${cabs.length - 3}` : ""}</small></span>${ico("chevr")}</a>`;
+  } else dec = `<div class="mrow calm"><span class="sq ok">${ico("check")}</span><span class="t"><b>Всё решено</b><small>${can("approve") ? "Новых списаний и заявок нет" : "Новых заявок нет"}</small></span></div>`;
+  const all = allSections();
+  page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
+      <div class="who2"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${esc(u.role_title || "Склад")}</small></div>
+      <span id="net" class="net" hidden></span>${bellHtml(mt)}</div><div id="down"></div>
+    ${shiftHtml(shiftNow())}${taskCardHtml(mt)}
+    <div class="mlbl">Ждут вашего решения${n ? `<span class="badge">${n}</span>` : ""}</div>${dec}
+    <div class="tgrid">
+      ${tile("#/mreq", "", "inbox", "Заявки медсестёр", rq.length)}${tile("#/do/receive?new=1", "ok", "down", "Принять поставку")}
+      ${tile("#/do/transfer?new=1", "info", "up", "Выдать в&nbsp;кабинет")}${tile("#/aps", "warn", "broken", "Списания на проверке", aps.length)}
+      ${tile("#/stock?f=low", "", "low", "Заканчивается", low().length)}${tile("#/exp", "warn", "hour", "Сроки годности", expiring().length)}
+    </div>
+    <a class="mrow" href="#/all"><span class="sq mut">${ico("grid")}</span><span class="t"><b>Все разделы</b><small>${all.slice(0, 2).map((x) => x[1]).join(", ")} и&nbsp;ещё&nbsp;${all.length - 2}</small></span>${ico("chevr")}</a>
+    ${updated()}`, { tab: "#/", bare: true });
+  bindTop(mt);
+  bindDecisions();
+}
+
+/* «Заявки медсестёр»: a card per cabinet — who, when, «Срочно»; what with its picture, how much is asked and how much the main stock
+   has; one button gives everything there is (a transfer from the main stock to the cabinet against the cabinet's requests: the
+   cloud counts it into each request and closes the ones given in full). Short of something — a warning and «Выдать K из N». */
+function viewMreq() {
+  if (!can("handle_requests")) return go("#/reqs");
+  const tab = S.mreqTab || "wait", open = openRq(), td = today();
+  const gave = D.reqs.filter((r) => ["done", "partial"].includes(r.status) && String(r.updated_at || "").slice(0, 10) === td);
+  const PR = { critical: 2, urgent: 1 };
+  const group = (list) => {
+    const g = new Map();
+    for (const r of list) { const k = r.location_id || ""; if (!g.has(k)) g.set(k, []); g.get(k).push(r); }
+    return [...g].map(([loc, rs]) => ({ loc, rs: rs.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) }))
+      .sort((a, b) => Math.max(...b.rs.map((r) => PR[r.priority] || 0)) - Math.max(...a.rs.map((r) => PR[r.priority] || 0))
+        || String(a.rs[0].created_at).localeCompare(String(b.rs[0].created_at)));
+  };
+  const head = (loc, rs, chip) => {
+    const who = [...new Set(rs.map((r) => shortName(r.created_name || r.created_by)))];
+    return `<div class="rh"><span class="sq info">${ico("door")}</span><div class="t"><b>${cabName(loc)}</b>
+      <small>${who.slice(0, 2).join(", ")}${who.length > 2 ? " и&nbsp;др." : ""} · ${whenShort(rs[0].created_at).replace(/^сегодня&nbsp;/, "")}${rs.length > 1 ? ` · ${rs.length}&nbsp;${plural(rs.length, "заявка", "заявки", "заявок")}` : ""}</small></div>${chip}</div>`;
+  };
+  const item = (m, sub, q, cls = "") => `<div class="it${cls}"><span class="th">${matPic(m)}</span><div class="t"><b>${mname(m)}</b>${sub}</div><span class="q">${q}</span></div>`;
+  let body = "";
+  if (tab === "wait") {
+    for (const { loc, rs } of group(open)) {
+      const need = new Map();
+      for (const r of rs) {
+        const iss = parse(r.issued, {}) || {};
+        for (const l of parse(r.lines, [])) {
+          const left = q3(Math.max(0, Number(l.qty) - Number(iss[l.material_id] || 0)));
+          if (left > 0) need.set(l.material_id, q3((need.get(l.material_id) || 0) + left));
+        }
+      }
+      const ls = [...need].map(([mid, q]) => ({ m: D.mats.get(mid) || { id: mid, name: "?", unit: "" }, q, have: Math.max(0, at(mid, "")) }))
+        .map((x) => ({ ...x, give: q3(Math.min(x.q, x.have)) }));
+      const urgent = rs.some((r) => PR[r.priority]) ? `<span class="chip acc">${rs.some((r) => r.priority === "critical") ? "Критично" : "Срочно"}</span>` : "";
+      const items = ls.map((x) => item(x.m, x.have >= x.q ? `<small>на складе ${qn(x.have, x.m.unit)}</small>` : x.have > 0 ? `<small class="low">на складе только ${qn(x.have, x.m.unit)}</small>`
+        : `<small class="low">на складе нет</small>`, qn(x.q, x.m.unit), x.have > 0 ? "" : " none")).join("");
+      const k = ls.filter((x) => x.give > 0).length, short = ls.filter((x) => x.give < x.q), ids = esc(rs.map((r) => r.id).join(","));
+      const names = short.slice(0, 2).map((x) => `«${mname(x.m)}»`).join(", ") + (short.length > 2 ? ` и&nbsp;ещё&nbsp;${short.length - 2}` : "");
+      let act;
+      if (!loc) act = `<div class="warnline">${ico("info")}<span>Заявка на основной склад — материалы уже здесь. Примите её, и медсестра подойдёт за ними.</span></div>
+        ${rs.some((r) => r.status === "new") ? `<button class="give" data-acc="${ids}">${ico("check")}Принять заявку</button>` : ""}`;
+      else if (!ls.length) act = "";
+      else if (!short.length) act = `<button class="give" data-give="${esc(loc)}" data-ids="${ids}">${ico("check")}Выдать всё · ${ls.length}&nbsp;${plural(ls.length, "позиция", "позиции", "позиций")}</button>`;
+      else if (k) act = `<div class="warnline">${ico("alert")}<span>Не хватает: ${names} — выдадим, что есть, остальное останется в&nbsp;заявке</span></div>
+        <button class="give" data-give="${esc(loc)}" data-ids="${ids}">${ico("check")}${k < ls.length ? `Выдать ${k} из ${ls.length}` : "Выдать, что есть"}</button>`;
+      else act = `<div class="warnline">${ico("alert")}<span>На складе нет ничего из заявки — она подождёт поставку</span></div>`;
+      body += `<div class="rq">${head(loc, rs, urgent)}<div class="its">${items || `<p class="small muted">Всё по заявке уже выдано</p>`}</div>${act}
+        <button class="lnkbtn" data-rej="${ids}">Отклонить ${rs.length > 1 ? "заявки" : "заявку"}</button></div>`;
+    }
+    if (!open.length) body = `<div class="tk-none"><span class="sq ok">${ico("check")}</span><b>Все заявки выданы</b><span>Новая заявка медсестры появится здесь.</span></div>`;
+  } else {
+    for (const { loc, rs } of group(gave)) {
+      const got = new Map();
+      for (const r of rs) for (const [mid, q] of Object.entries(parse(r.issued, {}) || {})) got.set(mid, q3((got.get(mid) || 0) + Number(q || 0)));
+      const part = rs.some((r) => r.status === "partial");
+      body += `<div class="rq">${head(loc, rs, `<span class="chip ${part ? "warn" : "ok"}">${part ? "Частично" : "Выдано"}</span>`)}
+        <div class="its">${[...got].filter(([, q]) => q > 0).map(([mid, q]) => { const m = D.mats.get(mid) || { id: mid, name: "?", unit: "" }; return item(m, "", qn(q, m.unit)); }).join("")}</div></div>`;
+    }
+    if (!gave.length) body = `<div class="tk-none"><span class="sq mut">${ico("inbox")}</span><b>Сегодня ещё ничего не выдано</b><span>Выданное по заявкам появится здесь.</span></div>`;
+  }
+  page("Заявки медсестёр", `<div class="seg2"><button data-t="wait" class="${tab === "wait" ? "on" : ""}">Ждут выдачи&nbsp;·&nbsp;${open.length}</button>
+      <button data-t="done" class="${tab === "done" ? "on" : ""}">Выданы сегодня&nbsp;·&nbsp;${gave.length}</button></div>${body}
+    <div class="mnote">${ico("info")}<span>Медсестра увидит выданное у себя в «Получить со склада».</span></div>`, { back: true });
+  $$("[data-t]").forEach((b) => (b.onclick = () => { S.mreqTab = b.dataset.t; viewMreq(); }));
+  $$("[data-give]").forEach((b) => (b.onclick = async () => {
+    const loc = b.dataset.give, ids = b.dataset.ids.split(","), rs = open.filter((r) => ids.includes(r.id)), need = new Map();
+    for (const r of rs) {
+      const iss = parse(r.issued, {}) || {};
+      for (const l of parse(r.lines, [])) need.set(l.material_id, q3((need.get(l.material_id) || 0) + Math.max(0, Number(l.qty) - Number(iss[l.material_id] || 0))));
+    }
+    const lines = [...need].map(([mid, q]) => ({ material_id: mid, qty: String(q3(Math.min(q, Math.max(0, at(mid, ""))))) })).filter((l) => Number(l.qty) > 0);
+    if (!lines.length) return;
+    b.disabled = true;
+    try {
+      const r = await doOp({ kind: "transfer", from_id: "", to_id: loc, lines, request_ids: ids,
+        comment: `По ${rs.length > 1 ? "заявкам" : "заявке"} № ${rs.map((x) => x.number).filter(Boolean).join(", ")}` }, `Выдать: ${placeName(loc)}`);
+      if (!r) b.disabled = false;
+    } catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
+  $$("[data-acc]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    for (const id of b.dataset.acc.split(",")) {
+      const r = open.find((x) => x.id === id);
+      if (r && r.status === "new") await doOp({ kind: "request_accept", id }, "Заявка").catch((e) => toast(e.message, true));
+    }
+  }));
+  $$("[data-rej]").forEach((b) => (b.onclick = () => rejectSheet("Почему отклоняете заявку?", "Медсестра увидит причину в своих заявках.", async (answer) => {
+    for (const id of b.dataset.rej.split(",")) await doOp({ kind: "request_reject", id, answer }, "Заявка").catch((e) => toast(e.message, true));
+  })));
+}
+
+/* «Все разделы»: what the home has no tile for; what the phone does not do yet is said, not hidden */
+function allSections() {
+  const l = [["#/stock", "Остатки", "box", "mut", "Все материалы и сколько их"], ["#/do/transfer?new=1", "Перемещение", "swap", "info", "Между складом и кабинетами"]];
+  if (can("use")) l.push(["#/do/writeoff?new=1", "Списать", "broken", "warn", "Брак, истёк срок, повреждено"], ["#/do/use?new=1", "Расход", "drop", "info", "Израсходовано в лечении"]);
+  l.push(["#/reqs", "Все заявки", "inbox", "", "Новые, выданные, отклонённые"], ["#/log", "Журнал операций", "clip", "mut", "Приход, выдача, расход, списание"]);
+  if (can("equipment")) l.push(["#/eq", "Оборудование", "tool", "mut", "Карточки, ТО и ремонт"]);
+  l.push(["#/me", "Профиль", "me", "mut", "ПИН-код, обновление, Wi-Fi клиники"]);
+  return l;
+}
+function viewAll() {
+  page("Все разделы", `<div class="list">${allSections().map(([h, t, i, sq, s]) => `<a class="row tall" href="${h}"><span class="sq ${sq}">${ico(i)}</span>
+      <span class="t"><b>${t}</b><small>${s}</small></span>${ico("chevr")}</a>`).join("")}</div>
+    <div class="mnote">${ico("info")}<span>Закупки и поставщики, инвентаризация и документы — пока в программе на компьютере.</span></div>`, { back: true });
+}
+/* «Журнал операций»: the last moves of the stock; a transfer is one line (where from → where to), not two */
+function viewLog() {
+  const list = D.moves.filter((x) => !(x.kind === "transfer" && Number(x.qty) > 0)).slice(0, 100);
+  page("Журнал операций", list.length ? `<div class="list">${list.map((x) => {
+    const m = D.mats.get(x.material_id) || { name: "?", unit: "" }, doc = D.docs.get(x.doc_id) || {};
+    const where = x.kind === "transfer" && doc.to_location_id !== undefined ? `${esc(placeName(x.location_id))} → ${esc(placeName(doc.to_location_id))}` : esc(placeName(x.location_id));
+    return `<div class="row"><span class="t"><b>${MOVE[x.kind] || esc(x.kind)} · ${mname(m)}</b><small>${fmtDate((x.at || "").slice(0, 10))} ${esc((x.at || "").slice(11, 16))} · ${where} · ${esc(x.user_name || "")}</small></span>
+      <span class="n ${x.qty > 0 ? "c-ok" : "c-ink2"}">${x.kind === "transfer" ? "" : x.qty > 0 ? "+" : ""}${qty(x.kind === "transfer" ? -x.qty : x.qty)}&nbsp;<small>${esc(m.unit || "")}</small></span></div>`;
+  }).join("")}</div>` : empty("Операций ещё не было"), { back: true });
 }
 
 /* 3.25: a position the phone has no screens for yet (no rights of the stock or of the equipment): no error — who they are,
@@ -1423,6 +1664,7 @@ const RQ_ST = { new: ["Новая", "acc"], accepted: ["Принята", "acc"],
 const chip = (map, s) => `<span class="chip ${(map[s] || ["", ""])[1]}">${(map[s] || [s])[0]}</span>`;
 const when = (s) => (s ? `${fmtDate(s.slice(0, 10))} ${s.slice(11, 16)}` : "");
 function viewAps() {
+  if (manager()) return viewMgrAps();
   const pend = pendingAps(), rest = D.aps.filter((a) => a.status !== "pending" && (can("approve") || mine(a))).slice(0, 15);
   const card = (a) => `<div class="ev"><b>${esc(a.summary || "—")}</b> ${chip(AP_ST, a.status)}
     <small>${a.kind === "writeoff" ? "Списание" : "Расход"} · ${esc(placeName(a.location_id))} · ${esc(a.created_name || a.created_by)} · ${when(a.created_at)}${can("money") && a.total ? " · " + money(a.total) : ""}</small>
@@ -1435,6 +1677,19 @@ function viewAps() {
   act("[data-ok]", (b) => doOp({ kind: "decide", id: b.dataset.ok, action: "approve" }, "Согласование"));
   act("[data-no]", async (b) => { const answer = prompt("Причина отказа — сотрудник увидит её"); if (!answer) { b.disabled = false; return; } await doOp({ kind: "decide", id: b.dataset.no, action: "reject", answer }, "Отказ"); });
   act("[data-cancel]", (b) => doOp({ kind: "approval_cancel", id: b.dataset.cancel }, "Отмена списания"));
+}
+/* 3.28: «Списания на проверке» of the manager — every write-off waiting, each as on the home; without the right to approve they
+   are seen, and who decides is said */
+function viewMgrAps() {
+  const pend = waitAps(), rest = D.aps.filter((a) => a.status !== "pending").slice(0, 15);
+  page("Списания на проверке", `${can("approve") ? "" : `<div class="mnote">${ico("info")}<span>Списания утверждает директор или сотрудник, которому директор
+      разрешил это: в программе «Сотрудники» → сотрудник → «Может утверждать списания».</span></div>`}
+    ${pend.length ? `<div class="decs">${pend.map((a) => decCard(a)).join("")}</div>`
+      : `<div class="tk-none"><span class="sq ok">${ico("check")}</span><b>Ничего не ждёт проверки</b><span>Списание медсестры появится здесь.</span></div>`}
+    ${rest.length ? `<div class="sec">Недавние</div><div class="list">${rest.map((a) => `<div class="ev"><b>${esc(a.summary || "—")}</b> ${chip(AP_ST, a.status)}
+      <small>${a.kind === "writeoff" ? "Списание" : "Расход"} · ${esc(placeName(a.location_id))} · ${esc(a.created_name || a.created_by)} · ${when(a.created_at)}</small>
+      ${a.answer ? `<small>Ответ: ${esc(a.answer)}</small>` : ""}</div>`).join("")}</div>` : ""}`, { back: true });
+  bindDecisions();
 }
 function viewReqs() {
   const open = openReqs(), rest = D.reqs.filter((r) => !open.includes(r) && (can("handle_requests") || mine(r))).slice(0, 15);
@@ -1677,7 +1932,10 @@ function route() {
   if (!desk()) return p[0] === "tasks" ? (p[1] === "add" ? viewTaskAdd() : viewTasks()) : viewSoon();  // 3.25: no screens yet; 3.27: its tasks
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
-    case undefined: return nurse() ? viewNurse() : viewHome();
+    case undefined: return nurse() ? viewNurse() : manager() ? viewManager() : viewHome();
+    case "mreq": return viewMreq();                 // 3.28: the manager's «Заявки медсестёр»
+    case "all": return viewAll();
+    case "log": return viewLog();
     case "use": return viewUse(qs);                 // 3.26: the nurse's «Записать расход»
     case "get": return viewGet();
     case "n": return nurseGo(p[1]);

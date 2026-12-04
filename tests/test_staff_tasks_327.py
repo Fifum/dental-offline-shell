@@ -93,7 +93,7 @@ check("one's own tasks for everyone; setting, cancelling and the people with the
       mp["tasks"] == mp["task_done"] == auth.ANY_USER and mp["task_add"] == mp["task_cancel"] == mp["task_people"] == "tasks_assign")
 check("the journal keeps setting, doing and cancelling", {"task_add", "task_done", "task_cancel"} <= set(auth.AUDITED))
 check("staff_tasks is replicated", "staff_tasks" in replica.BY_NAME)
-check("CATCHUP 3.27: a computer still on 3.26 skipped the tasks", replica.CATCHUP == "3.27", replica.CATCHUP)
+check("CATCHUP 3.27 or later: a computer still on 3.26 skipped the tasks", tuple(map(int, replica.CATCHUP.split("."))) >= (3, 27), replica.CATCHUP)
 check("the cloud of the stock carries staff_tasks (laptop side)", "staff_tasks" in stock_cloud.TABLES)
 d0 = dbm.DB(Path(tempfile.mkdtemp()) / "c.db")
 Api(d0, W())
@@ -103,7 +103,7 @@ with d0.tx() as c:
     c.execute("INSERT OR REPLACE INTO sync_state(k, v) VALUES('scloud_seq', '77')")
 replica.install(d0)
 check("the catch-up of 3.27 asks the cloud of the stock for everything again",
-      d0.one("SELECT v FROM sync_state WHERE k='catchup'")["v"] == "3.27" and not d0.one("SELECT v FROM sync_state WHERE k='scloud_seq'"))
+      d0.one("SELECT v FROM sync_state WHERE k='catchup'")["v"] == replica.CATCHUP and not d0.one("SELECT v FROM sync_state WHERE k='scloud_seq'"))
 cols = {r[1] for r in d0.conn.execute("PRAGMA table_info(staff_tasks)")}
 check("the row: who, to whom, what, by when, the status — nothing of a patient",
       cols == {"id", "created_by", "created_name", "created_pos", "assignee", "assignee_name", "title", "details", "due", "status",

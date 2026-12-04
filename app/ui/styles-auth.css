@@ -70,6 +70,11 @@
 .perm-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;margin:6px 0}
 .perm-grid label,.auth-form .perm-grid label{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:13px;font-weight:400;color:var(--ink)}
 .auth-form label.switch-row{flex-direction:row;align-items:center;gap:10px;font-size:13px;color:var(--ink)}
+.auth-form label.switch-row[hidden]{display:none}
+/* 3.28: «Может утверждать списания» of one employee, with a line of what it means */
+.auth-form label.se-wo{align-items:flex-start}
+.auth-form label.se-wo .sw{margin-top:1px}
+.auth-form label.se-wo small{font-size:12px;line-height:1.35;margin-top:2px}
 .perm-grid input{accent-color:var(--accent)}
 .net-box{background:var(--beige2);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:13px}
 .net-box code{font-family:Consolas,monospace;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:1px 6px}

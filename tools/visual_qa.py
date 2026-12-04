@@ -66,6 +66,9 @@ PH = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "
 # 3.26: the nurse's phone (the home of big tiles «Д», the shift, «Записать расход»), at 390×844 and the narrowest 320 px
 PHN = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
 NURSE_SIZES = [(390, 844), (320, 640)]
+# 3.28: the stock manager's phone («Плитки и решения»: the write-off waiting, the tiles, «Заявки медсестёр»), 390×844 and 320 px
+PHM = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+MGR = {"login": "vqa_manager", "name": "Коваленко-Остроградская Ольга Святославовна"}
 CAB = {"id": "LOC-vqa-cab1", "name": "Кабинет терапии № 1", "chair": "Кресло 1"}
 CAB2 = {"id": "LOC-vqa-cab2", "name": "Кабинет хирургии", "chair": "Кресло 2"}
 # 3.25: a phone connected by the clinic code (no one's own) for «Вход по паролю», and an employee whose position has nothing
@@ -173,6 +176,38 @@ def prep_db():
     c.execute("INSERT INTO users(login, name, role, position, status, created_at, pass_hash, perms) VALUES(?,?,'assistant','Техник','active',"
               "datetime('now'),?,?)", (SOON["login"], SOON["name"], auth.hash_password(SOON["pass"]),
                                      json.dumps({"perms": ["schedule_view", "lab"], "known": auth.PERM_KEYS})))
+    # 3.28: the stock manager — a phone of her own; two write-offs of the nurse waiting (the first in full on the home, «Ещё 1
+    # списание»), the nurse's requests from both cabinets (the second asks more than the main stock has: «Выдать 1 из 2»), and
+    # one issued today («Выданы сегодня»)
+    c.execute("INSERT INTO users(login, name, role, position, status, created_at, pass_hash, perms) VALUES(?,?,'stock_manager',"
+              "'Менеджер склада','active',datetime('now'),?,NULL)", (MGR["login"], MGR["name"], auth.hash_password(secrets.token_hex(8))))
+    c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
+              "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
+              (PHM["id"], "Телефон", MGR["login"], auth.hash_password(PHM["pin"]), hashlib.sha256(PHM["token"].encode()).hexdigest()))
+    main = {r[0]: r[1] for r in c.execute("SELECT material_id, SUM(qty) FROM stock_moves WHERE COALESCE(location_id,'')='' GROUP BY material_id")}
+    have = [m for m in [mat[0], *mats] if (main.get(m) or 0) >= 4]
+    if len(have) >= 4:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        ago = lambda n: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - n * 60))  # noqa: E731
+        for aid, lines, reason, comment, at in (
+                ("AP-vqa-1", [{"material_id": have[1], "qty": 2}], "Брак", "Упаковка вскрыта при доставке, стерильность нарушена", ago(50)),
+                ("AP-vqa-2", [{"material_id": have[2], "qty": 1}, {"material_id": have[3], "qty": 1}], "Истёк срок годности", "", ago(20))):
+            form = {"kind": "writeoff", "date": now[:10], "time": now[11:16], "location_id": CAB["id"], "patient_id": "", "patient_name": "",
+                    "service_id": "", "service_title": "", "reason": reason, "comment": comment, "lines": lines}
+            c.execute("INSERT OR REPLACE INTO stock_approvals(id, kind, status, payload, total, location_id, patient_id, summary, created_by, "
+                      "created_name, created_at, sent_at, updated_at) VALUES(?,?,?,?,0,?,'','',?,?,?,?,?)",
+                      (aid, "writeoff", "pending", json.dumps(form, ensure_ascii=False), CAB["id"], "vqa_nurse", NAMES["nurse"], at, at, at))
+        short = max(have, key=lambda m: -(main.get(m) or 0))  # the one with the least on the main stock: asked twice as much
+        for rid, num, loc, pr, lines, status, issued, at in (
+                ("RQ-vqa-1", "1", CAB["id"], "urgent", [{"material_id": have[0], "qty": 2}, {"material_id": have[1], "qty": 1}], "new", {}, ago(35)),
+                ("RQ-vqa-2", "2", CAB["id"], "normal", [{"material_id": have[2], "qty": 1}], "new", {}, ago(15)),
+                ("RQ-vqa-3", "3", CAB2["id"], "normal", [{"material_id": have[3], "qty": 1},
+                                                           {"material_id": short, "qty": round((main.get(short) or 0) * 2 + 1)}], "new", {}, ago(25)),
+                ("RQ-vqa-4", "4", CAB2["id"], "normal", [{"material_id": have[1], "qty": 1}], "done", {have[1]: 1}, ago(120))):
+            c.execute("INSERT OR REPLACE INTO stock_requests(id, number, location_id, need_date, priority, comment, lines, issued, status, "
+                      "created_by, created_name, created_at, sent_at, updated_at) VALUES(?,?,?,'',?,'',?,?,?,?,?,?,?,?)",
+                      (rid, num, loc, pr, json.dumps(lines), json.dumps(issued), status, "vqa_nurse", NAMES["nurse"], at, at,
+                       now if status == "done" else at))
     # 3.27 «Задачи», set by the director: three for the nurse (late, today by a time, tomorrow — the card «Д», the tab, the bell),
     # one for the administrator and one for «Техник» (the screen «скоро появится»); one done and one cancelled (the pills of
     # «Поставленные мной»); the longest title must wrap whole on the card of 320 px
@@ -416,6 +451,9 @@ async def screen_list(t, ids):
         if "settings" in views:
             out.append(("assistant/settings-ai", "async () => { closeModal(); show('settings'); settingsGo('ai', {flash: false}); }", None))
     out.append(("tasks", "async () => { closeModal(); await openTasks(); }", None))  # 3.27: the bell's window «Задачи»
+    if await p.evaluate("() => can('staff')"):  # 3.28: the employee's card with «Может утверждать списания» (the stock manager)
+        out.append(("staff/employee-card", """async () => { closeModal(); show('staff'); const r = await authApi.staff_list();
+          editStaff((r.staff || r).find(x => x.login === 'vqa_manager')); }""", None))
     if ARGS.only:
         out = [x for x in out if ARGS.only in x[0]]
     return out
@@ -680,12 +718,12 @@ async def phone_track(browser, ids):
 
 # 3.26: the nurse presses with a thumb in gloves — every button of her screens is at least 60 px high (the tiles, the red
 # «Я на месте», «Записать N шт.», the stepper, the ready numbers, the forms' buttons); the back arrow, the avatar, the name
-# of the cabinet in the header and the tabs are the exceptions of the design
+# of the cabinet in the header and the tabs (3.28: the manager's «Ждут выдачи» / «Выданы сегодня» too) are the exceptions of the design
 TARGETS = """() => {
   const out = [];
   const shown = e => e.checkVisibility({opacityProperty: true, visibilityProperty: true});
   for (const e of document.querySelectorAll('#app button, #app a.btn, #app a.tl, #app .row, .sheet button, .sheet .row')) {
-    if (!shown(e) || e.closest('.tabs,.nhd,.top') || e.matches('.back,.av,.chip,[data-del],.sc-close')) continue;
+    if (!shown(e) || e.closest('.tabs,.nhd,.top,.seg2') || e.matches('.back,.av,.chip,[data-del],.sc-close')) continue;
     const r = e.getBoundingClientRect();
     if (r.width < 1 || r.height >= 59.5) continue;
     const sel = e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map(c => '.' + c).join('');
@@ -773,6 +811,62 @@ async def nurse_track(browser, ids):
             await ctx.close()
 
 
+async def manager_track(browser, ids):
+    """3.28: the stock manager's phone (/s/): the home «Плитки и решения» (the write-off to decide, the tiles), «Заявки
+    медсестёр» (both tabs; one cabinet short of stock), «Списания на проверке», «Все разделы», «Журнал»; 390×844 and 320×640,
+    light and dark. Nothing is decided or issued: the seeds stay for every pass."""
+    for size in NURSE_SIZES:
+        for theme in THEMES:
+            if ARGS.only and "manager" not in ARGS.only and ARGS.only not in "phone/":
+                return
+            ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, is_mobile=True,
+                                            has_touch=True, color_scheme=theme, reduced_motion="reduce", locale="ru-RU")
+            await ctx.add_init_script(FETCHES)
+            page = await ctx.new_page()
+            t = Track("phone-manager", ctx, page)
+            await page.goto(URL + "s/")
+            await page.evaluate("""([d, l, name]) => localStorage.setItem('dd.device', JSON.stringify({id: d.id, token: d.token, login: l,
+                name, role_title: 'Менеджер склада'}))""", [PHM, MGR["login"], MGR["name"]])
+            await page.goto(URL + "s/#/pin")
+            await page.reload()
+            await t.settle(400)
+            for ch in PHM["pin"]:
+                await page.get_by_role("button", name=ch, exact=True).first.click()
+                await page.wait_for_timeout(60)
+            await page.wait_for_timeout(1500)
+            await t.settle(400)
+
+            async def look(name):
+                await page.evaluate("() => window.scrollTo(0, 0)")
+                await page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
+                found = await t.check(name, size, theme)
+                for i in await page.evaluate(TARGETS):  # the same thumbs as the nurse's: the big buttons of the design
+                    i.update(track=t.name, screen=name, size=f"{size[0]}×{size[1]}", theme=theme)
+                    i["allowed"] = allowed(i)
+                    ISSUES.append(i)
+                    found.append(i)
+                await t.capture(name, size, theme, full=True)
+                if found:
+                    await t.crops(found, size, theme)
+
+            for name, h in (("phone/manager-home", "#/"), ("phone/manager-requests", "#/mreq"), ("phone/manager-approvals", "#/aps"),
+                            ("phone/manager-all", "#/all"), ("phone/manager-log", "#/log")):
+                await page.evaluate("(h) => { location.hash = h; }", h)
+                await t.settle(400)
+                if name == "phone/manager-home" and not await page.locator(".dec").count():
+                    ISSUES.append({"kind": "error", "sev": "bug", "sel": ".dec", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                                   "info": "no write-off to decide on the manager's home", "track": t.name, "screen": name,
+                                   "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+                await look(name)
+                if name == "phone/manager-requests":
+                    await page.locator('[data-t="done"]').click()
+                    await t.settle(300)
+                    await look("phone/manager-requests-done")
+                    await page.locator('[data-t="wait"]').click()
+                    await t.settle(200)
+            await ctx.close()
+
+
 # --------------------------------------------------------------- the report
 def report(elapsed):
     groups = {}
@@ -849,7 +943,7 @@ async def main():
         # list of phones has none of the phones written into the data here (PH, PHN, PH_FREE), so the sync disconnected them
         # in the middle of the phone tracks (the nurse's last pass ended on «Склад через Wi-Fi клиники»)
         res = await asyncio.gather(*[auth_track(browser, s) for s in DESK], print_track(browser, ids), phone_track(browser, ids),
-                                   nurse_track(browser, ids), return_exceptions=True)
+                                   nurse_track(browser, ids), manager_track(browser, ids), return_exceptions=True)
         jobs = [desk_track(browser, f"director {w}", (w, h), "director", ids, login_director) for w, h in DESK]
         jobs += [desk_track(browser, f"nurse-PIN {w}", (w, h), "nurse", ids, login_pin) for w, h in DESK]
         jobs += [desk_track(browser, f"admin-password {w}", (w, h), "admin", ids, login_password) for w, h in DESK]

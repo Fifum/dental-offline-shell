@@ -159,6 +159,16 @@ def roles(db=None) -> dict:
 NURSE_STOCK = ["stock_view", "stock_ops"]
 
 
+def _tick(v):
+    """3.28 users.writeoff_approve: None — as the position, True / False — the director's own choice for this employee."""
+    if v is None or v == "":
+        return None
+    try:
+        return bool(int(v))
+    except (TypeError, ValueError):
+        return None
+
+
 def _anyone_is(db, role) -> bool:
     try:
         return bool(db.one("SELECT 1 AS x FROM users WHERE role=? LIMIT 1", (role,)))
@@ -673,7 +683,8 @@ class Auth:
         db.script(SCHEMA)
         have = {r[1] for r in db.conn.execute("PRAGMA table_info(users)")}
         for col in ("pin_hash TEXT", "pin_fails INTEGER DEFAULT 0",  # quick sign-in on a shared computer
-                    "phone_pin_hash TEXT", "phone_pin_at TEXT"):  # 3.13: the personal PIN of the stock app on a phone
+                    "phone_pin_hash TEXT", "phone_pin_at TEXT",  # 3.13: the personal PIN of the stock app on a phone
+                    "writeoff_approve INTEGER"):  # 3.28: «Может утверждать списания» of this employee (NULL: as the position)
             if col.split()[0] not in have:
                 db.conn.execute(f"ALTER TABLE users ADD COLUMN {col}")
         # 3.7.2: before, «Проверка подключения» wrote the API login and password into the journal — wipe them
@@ -690,6 +701,17 @@ class Auth:
     def effective_perms(user: dict) -> list[str]:
         if user.get("role") == "director":
             return list(PERM_KEYS)
+        perms = Auth._position_perms(user)
+        # 3.28: the client's rule — a write-off of a nurse is approved by a manager with the tick or by the управляющий; the
+        # director takes the tick away from one manager (or gives it to one storekeeper) without touching the position
+        tick = _tick(user.get("writeoff_approve"))
+        if tick is not None and tick != ("stock_approve" in perms):
+            perms = [p for p in PERM_KEYS if (p in perms or (tick and p == "stock_approve")) and (tick or p != "stock_approve")]
+        return perms
+
+    @staticmethod
+    def _position_perms(user: dict) -> list[str]:
+        """The rights of the position or of the employee's own list, before the tick of the write-offs."""
         role = roles().get(user.get("role") or "") or {"perms": []}
         if user.get("perms"):
             try:
@@ -708,7 +730,9 @@ class Auth:
                 "status": u["status"], "doctor_id": u.get("doctor_id"), "custom_perms": bool(u.get("perms")),
                 "has_pin": bool(u.get("pin_hash")),
                 "has_phone_pin": bool(u.get("phone_pin_hash")), "phone_pin_at": u.get("phone_pin_at") or "",
-                "perms": self.effective_perms(u), "created_at": u.get("created_at"), "last_login": u.get("last_login")}
+                "perms": self.effective_perms(u), "created_at": u.get("created_at"), "last_login": u.get("last_login"),
+                # 3.28: «Может утверждать списания» — the director's own choice (None: as the position or the employee's list)
+                "writeoff_approve": _tick(u.get("writeoff_approve"))}
 
     def log(self, user, action, detail="", ip=""):
         uid = user["id"] if user else None
@@ -1022,20 +1046,27 @@ class Auth:
         perms = f.get("perms")
         perms_json = (json.dumps({"perms": [p for p in perms if p in PERM_KEYS], "known": PERM_KEYS})
                       if isinstance(perms, list) and role != "director" else None)
+        # 3.28: «Может утверждать списания» — kept only where it differs from the position (or the employee's own list)
+        tick = _tick(f["writeoff_approve"]) if "writeoff_approve" in f else _tick(u.get("writeoff_approve"))
+        if role == "director" or (tick is not None and tick == ("stock_approve" in self._position_perms({"role": role, "perms": perms_json}))):
+            tick = None
         if status == "active":
             had = set(self.effective_perms(u)) if u["status"] == "active" else set()
-            self._only_grant_own(actor, set(self.effective_perms({"role": role, "perms": perms_json})) - had)
+            self._only_grant_own(actor, set(self.effective_perms({"role": role, "perms": perms_json, "writeoff_approve": tick})) - had)
         approved = u["status"] == "pending" and status == "active"
         with self.db.tx() as c:
-            c.execute("UPDATE users SET name=?, position=?, role=?, perms=?, status=?, doctor_id=?, "
+            c.execute("UPDATE users SET name=?, position=?, role=?, perms=?, status=?, doctor_id=?, writeoff_approve=?, "
                       "approved_at=COALESCE(?, approved_at), approved_by=COALESCE(?, approved_by) WHERE id=?",
                       (str(f.get("name") or u["name"]).strip(), str(f.get("position", u["position"]) or "").strip(), role,
-                       perms_json, status, f.get("doctor_id") or None,
+                       perms_json, status, f.get("doctor_id") or None, None if tick is None else int(tick),
                        _now() if approved else None, actor["id"] if approved else None, uid))
             if status != "active":
                 c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         what = "Заявка одобрена" if approved else "Блокировка" if status == "blocked" else "Изменены права сотрудника"
-        self.log(actor, what, f"{u['name']} → {all_roles[role]['title']}", "")
+        tick_was = "stock_approve" in self.effective_perms(u)
+        tick_now = "stock_approve" in self.effective_perms({"role": role, "perms": perms_json, "writeoff_approve": tick})
+        note = "" if tick_was == tick_now else " · может утверждать списания" if tick_now else " · не утверждает списания"
+        self.log(actor, what, f"{u['name']} → {all_roles[role]['title']}{note}", "")
         return self.public_user(self.db.one("SELECT * FROM users WHERE id=?", (uid,)))
 
     # ----------------------------------------------- 2.14: positions and their rights --

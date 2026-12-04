@@ -34,7 +34,8 @@ async function loadStaff() {
     `<table class="tbl"><thead><tr><th>Сотрудник</th><th>Логин</th><th>Должность</th><th>Права</th><th>Статус</th><th>Последний вход</th></tr></thead><tbody>${
       rest.map(u => `<tr data-edit="${u.id}"><td class="lnk"><b>${esc(u.name)}</b><small class="muted" style="display:block">${esc(u.position || "")}</small></td>
         <td>${esc(u.login)}</td><td><span class="role-pill ${u.role}">${esc(u.role_title || "—")}</span></td>
-        <td class="muted">${u.role === "director" ? "все" : u.custom_perms ? `своя настройка (${u.perms.length})` : "по должности"}</td>
+        <td class="muted">${u.role === "director" ? "все" : u.custom_perms ? `своя настройка (${u.perms.length})` : "по должности"}${
+          u.writeoff_approve === false ? "<br>без утверждения списаний" : u.writeoff_approve === true ? "<br>+ утверждает списания" : ""}</td>
         <td class="st-${u.status}">${statusLbl[u.status] || u.status}</td><td>${u.last_login ? fmtDT(u.last_login) : "—"}</td></tr>`).join("")}</tbody></table>
     <p class="muted" style="padding:10px 4px;font-size:12.5px">Новый сотрудник открывает программу на своём компьютере и нажимает «Подать заявку». Заявка появится здесь.</p>`;
   $$("[data-approve]", body).forEach(b => b.onclick = async () => {
@@ -59,6 +60,8 @@ function editStaff(u) {
       <div class="auth-row"><label>ФИО<input class="input" id="seName" value="${esc(u.name)}"></label><label>Должность в документах<input class="input" id="sePos" value="${esc(u.position || "")}" placeholder="например: врач-стоматолог-терапевт"></label></div>
       <div class="auth-row"><label>Должность и права${roleSelect("seRole", u.role)}</label>
         <label>Это врач в расписании<select class="input" id="seDoc"><option value="">— нет —</option>${(S.staffDoctors || []).map(d => `<option value="${esc(d.id)}" ${d.id === u.doctor_id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label></div>
+      <label class="switch-row se-wo" id="seWoRow" style="font-weight:400"><input type="checkbox" id="seWo"><span class="sw"></span><span>Может утверждать списания
+        <small class="muted" style="display:block">Списание медсестры утверждает директор или сотрудник с&nbsp;этой галочкой — в&nbsp;программе и&nbsp;в&nbsp;телефоне</small></span></label>
       <label class="switch-row" style="font-weight:400"><input type="checkbox" id="seCustom" ${u.custom_perms ? "checked" : ""}><span class="sw"></span>Права только этому сотруднику (не как у должности)</label>
       <div id="sePerms">${permGroupsHtml(u.perms)}</div>
       <div class="auth-row"><label>Статус<select class="input" id="seStatus"><option value="active" ${u.status === "active" ? "selected" : ""}>Работает</option><option value="blocked" ${u.status === "blocked" ? "selected" : ""}>Заблокирован (не может войти)</option></select></label>
@@ -68,15 +71,24 @@ function editStaff(u) {
       <div class="auth-err" id="seErr"></div>
     </div>
     <div class="m-f"><button class="btn ghost" data-close>Отмена</button><button class="btn" id="seOk">Сохранить</button></div>`, {wide: true});
+  // 3.28: «Может утверждать списания» — the director's choice for this one employee over the position (null: as the position);
+  // with the employee's own list of rights the list's «согласование списаний» is the same thing, so the switch hides
+  let wo = u.writeoff_approve ?? null;
+  const woBox = () => $("#sePerms input[value=stock_approve]", box);
+  const STOCK = ["stock_view", "stock_ops", "stock_edit", "stock_approve"];
   const sync = () => {
     const custom = $("#seCustom").checked, director = $("#seRole").value === "director";
     $$("#sePerms input").forEach(i => { i.disabled = !custom || director; });
-    if (!custom || director) {
-      const keys = rolePerms($("#seRole").value);
-      $$("#sePerms input").forEach(i => i.checked = keys.includes(i.value));
-    }
+    const keys = rolePerms($("#seRole").value);
+    if (!custom || director) $$("#sePerms input").forEach(i => i.checked = keys.includes(i.value) || (i.value === "stock_approve" && wo === true));
+    if (!custom && !director && wo === false && woBox()) woBox().checked = false;
+    const stock = !director && !custom && keys.some(k => STOCK.includes(k));
+    $("#seWoRow", box).hidden = !stock;
+    $("#seWo", box).checked = wo ?? keys.includes("stock_approve");
   };
-  $("#seRole", box).onchange = sync; $("#seCustom", box).onchange = sync; sync();
+  $("#seWo", box).onchange = () => { wo = $("#seWo", box).checked; sync(); };
+  $("#seCustom", box).onchange = () => { const had = $("#seWo", box).checked; sync(); if ($("#seCustom").checked && woBox()) woBox().checked = had; };
+  $("#seRole", box).onchange = sync; sync();
   const pr = $("#sePhoneReset", box);
   if (pr) pr.onclick = async () => {
     if (!(await ask(`Сбросить ПИН и отключить телефоны: ${u.name}?`, {danger: true, ok: "Сбросить", text: "Старый ПИН перестанет работать, телефоны сотрудника отключатся от склада. Свой телефон он подключит заново: «Мой профиль» → «Подключить мой телефон»."}))) return;
@@ -87,7 +99,8 @@ function editStaff(u) {
     const custom = $("#seCustom").checked && $("#seRole").value !== "director";
     try {
       await authApi.staff_save({id: u.id, name: $("#seName").value, position: $("#sePos").value, role: $("#seRole").value,
-        status: $("#seStatus").value, doctor_id: $("#seDoc").value, perms: custom ? $$("#sePerms input:checked").map(i => i.value) : null});
+        status: $("#seStatus").value, doctor_id: $("#seDoc").value, perms: custom ? $$("#sePerms input:checked").map(i => i.value) : null,
+        writeoff_approve: custom || $("#seWoRow", box).hidden ? null : $("#seWo", box).checked});
       if ($("#sePass").value) await authApi.staff_reset_password(u.id, $("#sePass").value);
       closeModal(); toast("Сохранено"); loadStaff();
       if (u.id === ME.id) { const st = await authApi.state(); if (st.user) startApp(st.user); }
