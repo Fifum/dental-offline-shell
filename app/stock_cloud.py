@@ -48,6 +48,10 @@ Photos of materials from the phones come into the photos of the card (material_d
 timesheet (timesheet.apply_phone_marks). The computer that talks to Dentist Plus (dp_main «main» or «solo») puts the doctors'
 hours of today and tomorrow by chair into the replicated setting of the stock `doc_hours` — the chair, the doctor, the hours,
 nothing of the patients — so the phone shows «Сейчас врач» of the nurse's cabinet (stock_locations.chair).
+
+3.27: «Задачи». The rows of `staff_tasks` travel here too: the phone of every employee pulls the tasks given to them or set by
+them (with the right «Задачи сотрудникам: ставить» — every task of the clinic), marks its own done (`task_done`) and, with that
+right, sets one (`task_add`); the computers get those rows back by the ordinary pull.
 """
 from __future__ import annotations
 
@@ -72,7 +76,8 @@ DEFAULT_URL = "https://jdqlcvmcfqtvzuymxhgg.supabase.co/functions/v1/stock"
 PHONE_URL = config.PHONE_URL
 TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
           "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs",
-          "shift_marks")  # 3.26: «Я на месте» / «Ухожу» of the phones
+          "shift_marks",  # 3.26: «Я на месте» / «Ухожу» of the phones
+          "staff_tasks")  # 3.27: «Задачи» — a phone sees its own and the ones its person set (every one with tasks_assign)
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")  # what the phone's `can` reads
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 STAFF_V = 3            # 3.25: the list of the staff — everyone active, every right, the password's hash

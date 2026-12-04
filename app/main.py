@@ -111,6 +111,8 @@ class Api:
         from motivation import Motivation
         from finreport import PeriodReports
         self._ts = Timesheet(db)
+        from staff_tasks import StaffTasks  # 3.27: «Задачи» — the bell at the top and the phone
+        self._tasks = StaffTasks(db)
         self._mot = Motivation(db, self._dir)
         self._acc.bonus_fn = self._mot.bonuses
         self._prep = PeriodReports(db, self)
@@ -1141,6 +1143,37 @@ class Api:
         me = self._ts.me(self._me())
         only = {me["person"]} if me.get("person") else set()
         return {**self._ts.month(month, only), "all": False, "can_edit": False, "linked": bool(only)}
+
+    # 3.27: «Задачи» — mine (everyone with a login), the ones I set and the quick form (with tasks_assign)
+    def _task_me(self):
+        perms, u = self._my_perms()
+        if u is None or not u.get("login"):
+            raise ValueError("Задачи — у сотрудников с учётной записью: войдите под своим логином")
+        return u, "tasks_assign" in perms
+
+    def tasks(self):
+        u, can_assign = self._task_me()
+        out = {"mine": self._tasks.mine(u["login"]), "can_assign": can_assign, "login": u["login"].lower()}
+        if can_assign:
+            out["set"] = self._tasks.set_by(u["login"])
+            out["people"] = self._tasks.people()
+        return out
+
+    def task_people(self):
+        return self._tasks.people()
+
+    def task_add(self, f):
+        u, _ = self._task_me()
+        f = f if isinstance(f, dict) else {}
+        return self._once(f.get("request_id"), "task_add", lambda: self._tasks.add(u, f))
+
+    def task_done(self, tid):
+        u, _ = self._task_me()
+        return self._tasks.done(u, tid)
+
+    def task_cancel(self, tid):
+        u, _ = self._task_me()
+        return self._tasks.cancel(u, tid)
 
     def time_mark_save(self, f):
         return self._ts.save(f if isinstance(f, dict) else {}, self._who())
@@ -2605,6 +2638,12 @@ class Api:
             self._prep.tick()  # 3.4: the week (Mondays) and month (the 1st) report, only when a channel is set up
         except Exception:  # noqa: BLE001
             log.exception("status 2.14")
+        try:  # 3.27: «Задачи» — the open tasks of this employee (the bell at the top)
+            u = _acting_user()
+            if u is not None and u.get("login"):
+                st["tasks_mine"] = self._tasks.open_count(u["login"])
+        except Exception:  # noqa: BLE001
+            log.exception("status tasks")
         try:  # 3.3: records not transferred to Dentist Plus (the counter) and the reminder at the end of the day
             import dp_transfer
             perms, u = self._my_perms()

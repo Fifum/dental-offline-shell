@@ -67,6 +67,8 @@ PERMS = [
     ("cash_transfer", "Касса: передача денег из кассы по акту (директору, инкассатору, сотруднику)"),
     ("cash_receive", "Касса: получение переданных денег — подтверждение под своей учётной записью"),
     ("cash_control", "Касса: контроль передач денег — все передачи, отчёт по получателям, журнал"),
+    # 3.27: «Задачи» — set a task for an employee (everyone with a login gets tasks and marks their own done)
+    ("tasks_assign", "Задачи сотрудникам: ставить"),
 ]
 PERM_KEYS = [k for k, _ in PERMS]
 PERM_KEYS_2_13 = PERM_KEYS[:PERM_KEYS.index("expenses_day")]   # what a permission list saved before 2.14 knew about
@@ -75,7 +77,7 @@ PERM_GROUPS = [
     ("Расписание и пациенты", ["schedule_view", "schedule_edit", "patients_view", "patients_edit", "transfer"]),
     ("Медкарта и документы", ["medcard_view", "medcard_edit", "docs", "lab", "sterilization"]),
     ("Деньги", ["billing", "payments", "cash_report", "fiscal", "expenses_day", "cash_transfer", "cash_receive", "cash_control"]),
-    ("Управление", ["reports", "accounting", "marketing", "shifts_edit", "export"]),
+    ("Управление", ["reports", "accounting", "marketing", "shifts_edit", "export", "tasks_assign"]),
     ("Склад", ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "equipment_approve"]),
     ("Настройки", ["refs", "settings", "staff"]),
 ]
@@ -415,6 +417,8 @@ METHOD_PERMS = {
     "motivation_month": "accounting", "period_report": "accounting", "period_report_send": "accounting",
     # 3.4: the timesheet — everyone marks own arrival and sees own days; the whole clinic is checked in Api
     "time_me": ANY_USER, "time_clock": ANY_USER, "timesheet": ANY_USER,
+    # 3.27: «Задачи» — one's own for everyone; setting and cancelling with the right
+    "tasks": ANY_USER, "task_done": ANY_USER, "task_add": "tasks_assign", "task_cancel": "tasks_assign", "task_people": "tasks_assign",
     "time_mark_save": ("shifts_edit", "staff"), "timesheet_settings_save": ("shifts_edit", "staff"),
     # marketing
     "mk_summary": "marketing", "mk_sources": ("marketing", "patients_view", "patients_edit"), "save_mk_sources": "marketing",
@@ -553,6 +557,7 @@ AUDITED = {
     "motivation_save": "Правила мотивации администраторов", "period_report_send": "Отчёт за неделю / месяц владельцу",
     "time_clock": "Отметка прихода / ухода", "time_mark_save": "Исправление табеля",
     "timesheet_settings_save": "Настройки табеля",
+    "task_add": "Задача сотруднику", "task_done": "Задача сделана", "task_cancel": "Задача отменена",
     "set_patient_marketing": "Источник пациента", "save_shift": "Смена в графике", "fill_shifts": "Заполнение графика",
     "clear_shifts": "Очистка графика",
     "dictate": "Диктовка в медкарту", "speech_download": "Скачивание модели речи", "ai_settings_save": "Настройки ИИ",

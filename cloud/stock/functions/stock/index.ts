@@ -22,6 +22,10 @@
 // Shift:   3.26 /p/op kind «shift» {what: in|out, location_id} — a row of shift_marks; the laptops put it into their
 //          timesheet (app/timesheet.py apply_phone_marks). The doctors' hours by chair come from a laptop as stock_settings
 //          «doc_hours» (no patients).
+// Tasks:   3.27 «Задачи» — staff_tasks rows (app/staff_tasks.py). Every employee pulls (/p/pull no longer refuses a position
+//          without the stock: it gets its own personal rows only): the tasks given to them or set by them, every task with
+//          «tasks_assign». /p/op kind «task_done» {id} (the assignee only) · «task_add» {assignee, title, details, due} (with
+//          tasks_assign; the id is «ST-<op>») · /p/people (with tasks_assign) — whom a task can be given. No patients.
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
 //          a laptop takes it: /v1/photos (the list, claimed for this laptop) · /v1/photo {id} · /v1/photo_done {ids}.
 import postgres from "npm:postgres@3.4.5";
@@ -30,8 +34,10 @@ const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3,
 
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
-  "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks"];
+  "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks",
+  "staff_tasks"];
 const SHIFT_T = "shift_marks";  // 3.26: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
+const TASK_T = "staff_tasks";  // 3.27: «Задачи» — each phone sees the tasks of its person (all of them with «tasks_assign»)
 const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "stock_requests", "stock_approvals", "material_docs"]);
 const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"]);
@@ -659,8 +665,7 @@ function me(ctx: Ctx) {
 }
 
 async function ppull(ctx: Ctx, f: any) {
-  const m = me(ctx);
-  if (!m.can.stock && !m.can.equipment) throw new E("У вашей должности нет доступа к складу", 403);
+  const m = me(ctx);  // 3.27: everyone pulls — without the rights of the stock only their own marks and tasks
   const lim = 1000;
   const r = await pullRows(ctx.tenant.id, Number(f.since) || 0, lim);
   const all = ctx.perms.has("stock_edit") || ctx.perms.has("stock_approve");
@@ -668,6 +673,10 @@ async function ppull(ctx: Ctx, f: any) {
   for (const x of r.rows) {
     if (x.t === SHIFT_T) {  // 3.26: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
       if (!x.row || String(x.row.login || "").toLowerCase() === String(ctx.user.login).toLowerCase()) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
+      continue;
+    }
+    if (x.t === TASK_T) {  // 3.27: given to them or set by them; every task with the right to set them
+      if (!x.row || taskSeen(ctx, x.row)) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
       continue;
     }
     const ok = (m.can.stock && STOCK_T.has(x.t)) || (m.can.equipment && EQUIP_T.has(x.t));
@@ -679,6 +688,11 @@ async function ppull(ctx: Ctx, f: any) {
   }
   const last = r.rows.length ? r.rows[r.rows.length - 1].seq : Number(f.since) || 0;
   return { rows, next: last, seq: r.seq, more: r.rows.length >= lim, user: m };
+}
+
+function taskSeen(ctx: Ctx, row: any) {
+  const me = String(ctx.user.login).toLowerCase();
+  return ctx.perms.has("tasks_assign") || String(row.assignee || "").toLowerCase() === me || String(row.created_by || "").toLowerCase() === me;
 }
 
 // --------------------------------------------------------------------------------------------------- stock operations --
@@ -1209,11 +1223,57 @@ async function opShift(ctx: Ctx, f: any) {
   return { id, kind, at, message: (kind === "in" ? "Отмечено: вы на месте с " : "Отмечено: ушли в ") + at.slice(11, 16) };
 }
 
+// 3.27 «Сделано»: only the one the task was given to; a task done already is answered as done (a repeat), a cancelled one is not
+async function opTaskDone(ctx: Ctx, f: any) {
+  const t = await one(ctx, TASK_T, clean(f.id, 100));
+  if (!t) throw new E("Задача не найдена", 404);
+  const login = String(ctx.user.login).toLowerCase();
+  if (String(t.data.assignee || "").toLowerCase() !== login) throw new E("Отметить задачу сделанной может только тот, кому её поставили", 403);
+  if (t.data.status === "cancelled") throw new E("Эту задачу отменили — отмечать её не нужно");
+  if (t.data.status === "done") return { id: t.data.id, message: "Задача уже отмечена сделанной" };
+  const at = localNow(ctx);
+  await write(ctx, [{ t: TASK_T, k: t.k, expect: t.ver, row: { ...t.data, status: "done", done_at: at, done_by: login, updated_at: at } }]);
+  return { id: t.data.id, done_at: at, message: "Отмечено: сделано" };
+}
+
+// 3.27 «Поставить задачу» from a phone: an active employee of the clinic, what (1–200), details (up to 1000), the due
+function taskDue(v: unknown): string {
+  const s = clean(v, 40).replace("T", " ");
+  if (!s) return "";
+  const m = s.match(/^(\S+)(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?)?$/);
+  if (!m) throw new E("Срок: укажите дату, например 31.12.2026, и при желании время");
+  const d = day(m[1], "Срок");
+  if (m[2] === undefined) return d;
+  if (+m[2] > 23 || +m[3] > 59) throw new E("Срок: такого времени нет");
+  return `${d} ${m[2].padStart(2, "0")}:${m[3]}`;
+}
+async function opTaskAdd(ctx: Ctx, f: any) {
+  need(ctx, "tasks_assign");
+  const title = clean(f.title, 2000).replace(/\s+/g, " ").slice(0, 200);
+  if (!title) throw new E("Напишите, что сделать");
+  const login = clean(f.assignee, 60).toLowerCase();
+  const [to] = login ? await sql`select login, name from dd.staff where tenant_id = ${ctx.tenant.id} and login = ${login} and active` : [];
+  if (!to) throw new E("Выберите сотрудника, которому ставите задачу");
+  const id = "ST-" + clean(f.op, 80), at = localNow(ctx);
+  await write(ctx, [{ t: TASK_T, k: ks([id]), row: { id, created_by: String(ctx.user.login).toLowerCase(), created_name: who(ctx),
+    created_pos: ctx.user.role_title || "", assignee: to.login, assignee_name: to.name || to.login, title,
+    details: clean(f.details, 1000), due: taskDue(f.due), status: "open", done_at: null, done_by: null, created_at: at, updated_at: at } }]);
+  return { id, message: `Задача поставлена: ${to.name || to.login}` };
+}
+
+// 3.27: whom a task can be given (the form «Поставить задачу» of a phone)
+async function people(ctx: Ctx) {
+  need(ctx, "tasks_assign");
+  return { people: (await sql`select login, name, role_title from dd.staff where tenant_id = ${ctx.tenant.id} and active order by name`)
+    .map((r: any) => ({ login: r.login, name: r.name, role_title: r.role_title })) };
+}
+
 const OPS: Record<string, (ctx: Ctx, f: any) => Promise<any>> = {
   receive: opReceive, use: opUse, decide: opDecide, approval_cancel: opApprovalCancel, request: opRequest,
   request_accept: opRequestStatus, request_reject: opRequestStatus, request_cancel: opRequestStatus, transfer: opTransfer,
   equipment_set: opEquipmentSet, equipment_inventory: opEquipmentInventory, equipment_event: opEquipmentEvent, barcode: opBarcode,
   equipment_photo: opEquipmentPhoto, material_photo: opMaterialPhoto, shift: opShift,
+  task_done: opTaskDone, task_add: opTaskAdd,  // 3.27: «Задачи»
 };
 
 // {op: the phone's own id of the operation (a repeat after a lost answer is done once), kind, id: the row it is about, …}
@@ -1288,6 +1348,7 @@ Deno.serve(async (req: Request) => {
       case "/p/me": return json(req, { user: me(await phone(req)) });
       case "/p/pull": return json(req, await ppull(await phone(req), f));
       case "/p/op": return json(req, await op(await phone(req), f));
+      case "/p/people": return json(req, await people(await phone(req)));
       case "/p/logout": {
         const s = req.headers.get("x-dd-session") || "";
         if (s) await sql`delete from dd.sessions where token_hash = ${await sha(s)}`;

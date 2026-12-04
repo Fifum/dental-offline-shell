@@ -13,7 +13,9 @@ under /s/api/p/... — the routes of the cloud of the stock (/p/login, /p/pull, 
   to the rights of the stock), by the PIN or by the login and password of the program (users.pass_hash of this computer; on a
   bound phone only as its person); a wrong password counts with the wrong PINs, per phone and per person;
 - an operation runs through the program's own methods (Api) as the phone's employee — the same rules as at the computer, the
-  same journal; a repeat after a lost answer is done once (`phone_local_ops`, by the phone's id of the operation). The rows it
+  same journal; 3.27: «Задачи» — every employee pulls their own tasks (a position without the stock gets only its own
+  rows), marks them done (`task_done`) and, with «tasks_assign», sets one (`task_add`, the list of /p/people); a repeat after
+  a lost answer is done once (`phone_local_ops`, by the phone's id of the operation). The rows it
   makes go to the cloud and to the other computers by the ordinary sync. The queues of the cloud app and of this one are
   separate (separate origins): what one queued goes only to its own address, so nothing is done twice.
 """
@@ -52,6 +54,7 @@ STOCK_T = {"materials", "suppliers", "stock_locations", "stock_docs", "stock_mov
            "stock_requests", "stock_approvals", "material_docs"}
 EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"}
 SHIFT_T = "shift_marks"  # 3.26: «Я на месте» / «Ухожу» — each phone sees its own person's
+TASK_T = "staff_tasks"   # 3.27: «Задачи» — given to the person or set by them; every task with «tasks_assign»
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
@@ -253,6 +256,10 @@ class PhoneLan:
             return {"user": me(u, perms, self._clinic())}
         if name == "pull":
             return self.pull(u, perms, body)
+        if name == "people":  # 3.27: whom a task can be given
+            if "tasks_assign" not in perms:
+                raise PhoneError("У вашей должности нет на это права", 403)
+            return {"people": self.api._tasks.people()}
         if name == "op":
             return self.op(u, perms, d, body, ip)
         raise PhoneError("Не найдено", 404)
@@ -308,9 +315,7 @@ class PhoneLan:
         return {"session": tok, "hours": SESSION_H, "user": me(u, perms, self._clinic())}
 
     def pull(self, u, perms, body):
-        m = me(u, perms, self._clinic())
-        if not m["can"]["stock"] and not m["can"]["equipment"]:
-            raise PhoneError("У вашей должности нет доступа к складу", 403)
+        m = me(u, perms, self._clinic())  # 3.27: everyone pulls — without the stock only their own marks and tasks
         from stock_cloud import TABLES
         replica.stamp(self.db, config.node_id())
         try:
@@ -327,6 +332,13 @@ class PhoneLan:
             if t == SHIFT_T:  # 3.26: one's own marks of arrival only
                 row = json.loads(r["base"]) if r["base"] else None
                 if row is None or str(row.get("login") or "").lower() == str(u["login"]).lower():
+                    out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
+                continue
+            if t == TASK_T:  # 3.27: given to them or set by them; every task with the right to set them
+                row = json.loads(r["base"]) if r["base"] else None
+                mine = str(u["login"]).lower()
+                if row is None or "tasks_assign" in perms or mine in (str(row.get("assignee") or "").lower(),
+                                                                     str(row.get("created_by") or "").lower()):
                     out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
                 continue
             if not ((m["can"]["stock"] and t in STOCK_T) or (m["can"]["equipment"] and t in EQUIP_T)):
@@ -372,7 +384,7 @@ class PhoneLan:
     def _run(self, u, perms, kind, f, oid, ip):
         from auth import AUDITED, METHOD_PERMS, Auth, AuthError, request_scope, set_current_user
         need, method, fn = OPS[kind]
-        if not perms & set(need):
+        if need and not perms & set(need):  # (None: anyone signed in — «Сделано» of one's own task)
             raise PhoneError("У вашей должности нет на это права", 403)
         want = METHOD_PERMS.get(method)
         if want is not None and want != "*":
@@ -409,6 +421,21 @@ class PhoneLan:
         except ValueError as e:
             raise PhoneError(str(e)) from None
         return {"kind": kind, "at": at, "message": ("Отмечено: вы на месте с " if kind == "in" else "Отмечено: ушли в ") + at[11:16]}
+
+    def _task_done(self, f, oid, u):
+        """3.27 «Сделано»: the program's own rule — only the one the task was given to."""
+        try:
+            t = self.api.task_done(str(f.get("id") or "")[:100])
+        except ValueError as e:
+            raise PhoneError(str(e), 404 if "не найдена" in str(e) else 400) from None
+        return {"id": t["id"], "done_at": t["done_at"], "message": "Отмечено: сделано"}
+
+    def _task_add(self, f, oid, u):
+        try:
+            t = self.api.task_add({**{k: f.get(k) for k in ("assignee", "title", "details", "due")}, "id": "ST-" + oid})
+        except ValueError as e:
+            raise PhoneError(str(e)) from None
+        return {"id": t["id"], "message": f"Задача поставлена: {t['assignee_name']}"}
 
     def _receive(self, f, oid, u):
         did = self.api.stock_receive({k: f.get(k) for k in ("lines", "date", "location_id", "supplier_id", "number", "comment",
@@ -546,4 +573,6 @@ OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_
     "equipment_photo": ((EQ,), "equipment_photo_add", PhoneLan._equipment_photo),
     "material_photo": ((SE, SO), "material_doc_add", PhoneLan._material_photo),
     "shift": (("stock_view", SE, SO, SA, EQ), None, PhoneLan._shift),  # 3.26: anyone who signs in on a phone
+    "task_done": (None, "task_done", PhoneLan._task_done),           # 3.27: anyone — their own task (checked in StaffTasks)
+    "task_add": (("tasks_assign",), "task_add", PhoneLan._task_add),
 }
