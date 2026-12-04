@@ -1045,6 +1045,7 @@ function fromLabel(t) {
   const w = String(t.created_name || "").split(/\s+/).filter(Boolean);
   return w.length > 1 ? `Задача от: ${w[0]} ${w[1][0]}.` : w.length ? "Задача от: " + w[0] : "Задача";
 }
+const fio = (n) => { const w = String(n || "").split(/\s+/).filter(Boolean); return w.length > 1 ? `${w[0]} ${w.slice(1, 3).map((x) => x[0] + ".").join("\u00a0")}` : w[0] || ""; };  // «Фамилия И.&nbsp;О.»
 const canAssign = () => ((S.user && S.user.perms) || []).includes("tasks_assign");
 const ORDER = { late: 0, today: 1, tomorrow: 2, later: 3, none: 4 };
 /* my open tasks, the most urgent first; one marked «Сделано» while offline (in the queue) is not shown again */
@@ -1084,7 +1085,7 @@ function viewTasks() {
     const pill = (t) => (t.status === "done" ? '<span class="chip ok">сделано</span>' : t.status === "cancelled" ? '<span class="chip">отменена</span>'
       : dueState(t.due) === "late" ? '<span class="chip bad">просрочено</span>' : '<span class="chip acc">в&nbsp;работе</span>');
     if (mine.length) body += `<div class="sec">Поставленные мной · ${mine.length}</div><div class="list">${mine.map((t) => `<div class="ev tk-set"><b>${esc(t.title)}</b>
-        <small>${esc(t.assignee_name || t.assignee)} · ${nbsp(dueLabel(t.due))}</small>${pill(t)}</div>`).join("")}</div>`;
+        <small>${esc(fio(t.assignee_name) || t.assignee)} · ${nbsp(dueLabel(t.due))}</small>${pill(t)}</div>`).join("")}</div>`;
   }
   page("Задачи", body, { tab: "#/tasks", back: !desk() });
   $$("[data-done]").forEach((b) => (b.onclick = () => { const t = mt.find((x) => x.id === b.dataset.done); if (t) taskDone(t, b); }));

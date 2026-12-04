@@ -96,7 +96,7 @@ def sync(src, node_src, dst, node_dst, only=None):
 # ======================================================================== the replica and the cloud's tables
 check("shift_marks is replicated, its own record of what was applied is not",
       "shift_marks" in replica.BY_NAME and "shift_marks_done" not in replica.BY_NAME)
-check("CATCHUP 3.26: a computer still on 3.25 skipped the marks", replica.CATCHUP == "3.26", replica.CATCHUP)
+check("CATCHUP 3.26 or later: a computer still on 3.25 skipped the marks", tuple(map(int, replica.CATCHUP.split("."))) >= (3, 26), replica.CATCHUP)
 check("the cloud of the stock carries shift_marks (laptop side)", "shift_marks" in stock_cloud.TABLES)
 d0 = dbm.DB(Path(tempfile.mkdtemp()) / "c.db")
 Api(d0, W())
@@ -106,7 +106,7 @@ with d0.tx() as c:
     c.execute("INSERT OR REPLACE INTO sync_state(k, v) VALUES('scloud_seq', '77')")
 replica.install(d0)
 check("the catch-up of 3.26 asks the cloud of the stock for everything again",
-      d0.one("SELECT v FROM sync_state WHERE k='catchup'")["v"] == "3.26" and not d0.one("SELECT v FROM sync_state WHERE k='scloud_seq'"))
+      d0.one("SELECT v FROM sync_state WHERE k='catchup'")["v"] == replica.CATCHUP and not d0.one("SELECT v FROM sync_state WHERE k='scloud_seq'"))
 check("a row of shift_marks made here is a change to send", (row(d0, "x", "in", DAY + " 08:00:00", "SM-c1"), replica.stamp(d0, "nC"),
       d0.one("SELECT 1 AS x FROM sync_rows WHERE tbl='shift_marks'"))[2] is not None)
 

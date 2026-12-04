@@ -7,7 +7,7 @@
 - The cloud (cloud/stock/functions/stock/index.ts with dd.set_staff of schema.sql), followed line by line by the fake below
   and walked for real with DD_STOCK_CLOUD_LIVE=1 (a demo clinic made and dropped): a doctor and a nurse sign in by the PIN and
   by the login and password; me().perms are the computer's; ppull still gives the rows of the stock only to the rights of
-  the stock (a position without them gets 403 and the phone shows «скоро появится»); a dismissed employee cannot sign in and
+  the stock (a position without them gets none of the stock — 3.27: only its own marks and tasks — and «скоро появится»); a dismissed employee cannot sign in and
   their bound phone is disconnected; wrong passwords lock like wrong PINs (per phone and per person, shared counters); an
   older laptop's list (v 2) no longer changes a person a 3.25 laptop sent; no hash is in any answer to a phone.
 - The clinic's Wi-Fi (phone_lan.py, for real): the same rules against this computer's own staff.
@@ -259,9 +259,7 @@ class Fake:
             return {"user": me(u)}
         if path == "/p/pull":
             m = me(u)
-            if not m["can"]["stock"] and not m["can"]["equipment"]:
-                raise E("У вашей должности нет доступа к складу", 403)
-            rows = []
+            rows = []  # 3.27: no 403 without the stock — the person's own marks and tasks only (none in this model)
             for (t, k), r in sorted(self.tenants[s["t"]]["rows"].items(), key=lambda kv: kv[1]["seq"]):
                 if (m["can"]["stock"] and t in STOCK_T) or (m["can"]["equipment"] and t in EQUIP_T):
                     rows.append({"t": t, "k": k, "row": r["row"], "seq": r["seq"]})
@@ -391,7 +389,7 @@ rn = ph("/p/pull", {"since": 0}, session=ln["session"])
 check("ppull: the nurse gets the stock", rn.get("rows") and {x["t"] for x in rn["rows"]} <= STOCK_T | EQUIP_T, rn.get("error"))
 check("ppull: never a table of patients or users", not {x["t"] for x in rn.get("rows", [])} - set(stock_cloud.TABLES))
 rt = ph("/p/pull", {"since": 0}, session=lpt["session"])
-check("ppull: a position without rights of the stock — 403, no rows", rt.get("code") == 403 and "rows" not in rt, rt)
+check("ppull: a position without rights of the stock — no rows of the stock (3.27: no 403)", rt.get("rows") == [], rt)
 mt = ph("/p/me", {}, session=lpt["session"])
 check("…its /p/me works: who they are for «скоро появится»", mt["user"]["login"] == "tech" and not mt["user"]["can"]["stock"]
       and not mt["user"]["can"]["equipment"], mt)
@@ -403,7 +401,7 @@ ca.sync(True)
 md = ph("/p/me", {}, session=ld["session"])
 check("a position changed at the computer: the phone's rights are the computer's after the sync",
       md["user"]["perms"] == sorted(auth.Auth.effective_perms(user(A, "doc"))) == ["medcard_edit", "medcard_view", "patients_view", "schedule_view"], md)
-check("…she stays signed in, and ppull now refuses the stock", ph("/p/pull", {"since": 0}, session=ld["session"]).get("code") == 403)
+check("…she stays signed in, and ppull now gives no stock", ph("/p/pull", {"since": 0}, session=ld["session"]).get("rows") == [])
 a.role_reset(director, "doctor")
 ca.sync(True)
 check("the position back as in the program: the stock again", ph("/p/pull", {"since": 0}, session=ld["session"]).get("rows"))
@@ -533,7 +531,7 @@ def lan_case():
     check("Wi-Fi: a technician without rights of the stock signs in", c == 200 and r["user"]["perms"] == ["lab", "schedule_view"], (c, r))
     s_tech = r.get("session")
     c, r = P("pull", {"since": 0}, sess=s_tech)
-    check("Wi-Fi: …and gets no stock (403)", c == 403 and "rows" not in r, (c, r))
+    check("Wi-Fi: …and gets no stock (3.27: only their own marks and tasks)", c == 200 and not {x["t"] for x in r["rows"]} - {"shift_marks", "staff_tasks"}, (c, str(r)[:200]))
     c, r = P("me", {}, sess=s_tech)
     check("Wi-Fi: …but /p/me", c == 200 and r["user"]["login"] == "tech" and not r["user"]["can"]["stock"], (c, r))
     c, r = P("pull", {"since": 0}, sess=s_nur)
@@ -563,7 +561,7 @@ def lan_case():
     c, r = P("me", {}, sess=s_nur)
     check("Wi-Fi: a position changed — the rights at once", c == 200 and r["user"]["perms"] == ["schedule_view", "sterilization"], (c, r))
     c, r = P("pull", {"since": 0}, sess=s_nur)
-    check("Wi-Fi: …the stock no more", c == 403, c)
+    check("Wi-Fi: …the stock no more (3.27: only her own marks and tasks)", c == 200 and not {x["t"] for x in r["rows"]} - {"shift_marks", "staff_tasks"}, (c, str(r)[:200]))
     la.role_reset(director, "nurse")
     # a password changed at the computer ends the sessions it opened
     la.change_password(user(d, "nurse"), PASS["nurse"], "Nurse-new-2026")
@@ -619,8 +617,8 @@ mtxt = fn(ts, "me")
 check("index.ts: me() gives every right and keeps `can` on the rights of the stock", "perms: [...p]" in mtxt
       and 'stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve"].some' in mtxt and "pass" not in mtxt and "hash" not in mtxt)
 pp = fn(ts, "ppull")
-check("index.ts: ppull unchanged — 403 without the stock, the tables by the stock's rights",
-      "if (!m.can.stock && !m.can.equipment) throw" in pp and "(m.can.stock && STOCK_T.has(x.t)) || (m.can.equipment && EQUIP_T.has(x.t))" in pp
+check("index.ts: ppull — the tables by the stock's rights (3.27: no 403 without them, only one's own marks and tasks)",
+      "throw" not in pp and "(m.can.stock && STOCK_T.has(x.t)) || (m.can.equipment && EQUIP_T.has(x.t))" in pp
       and "created_by !== ctx.user.login" in pp and "EQ_MONEY" in pp)
 check("index.ts: what goes to a phone has no hash",
       "pin_hash" not in fn(ts, "staffList").split("select")[1].split("from")[0] and "pass_hash" not in mtxt)
@@ -631,10 +629,11 @@ check("schema.sql: the migration of 3.25", "alter table dd.staff add column if n
 check("the phone: «Войти по паролю», the form, the route", "function viewPassword" in js and 'href="#/pw"' in js
       and 'p[0] === "pw" && !S.session' in js and 'autocomplete="current-password"' in js and "password: pw.value" in js)
 check("the phone: «скоро появится» instead of an error, with the profile and sign-out", "function viewSoon" in js
-      and "Ваше рабочее место в телефоне скоро появится" in js and "if (!desk()) return viewSoon();" in js
+      and "Ваше рабочее место в телефоне скоро появится" in js and ': viewSoon();  // 3.25: no screens yet' in js
       and 'id="out"' in fn(js, "viewSoon") and "who own" in fn(js, "viewSoon"))
-check("the phone: without the stock it asks only who it is, and forgets the stock's rows", "if (!desk()) await whoAmI();" in js
-      and 'call("/p/me"' in fn(js, "whoAmI") and 'idbClear("rows")' in fn(js, "whoAmI"))
+check("the phone: who it is follows the rights, and without the stock it forgets the stock's rows (3.27: scopeTo)",
+      'call("/p/me"' in fn(js, "whoAmI") and "scopeTo(S.user)" in fn(js, "whoAmI")
+      and "filter((x) => !PERSONAL.has(x.t))" in fn(js, "scopeTo"))
 check("the phone: the styles of the new screens", ".pwbtn" in css and ".soon-ico" in css)
 
 # Настройки → «Телефоны»: one's own QR and the clinic's QR, the same HTML as Склад → Телефон
