@@ -177,7 +177,7 @@ async function loadTimesheet() {
   const me = await api.time_me().catch(() => null);
   $("#shBody").innerHTML = `<div class="tab-tools rep-tools"><div class="month-nav"><button class="icon-btn" id="tsPrev" title="Предыдущий месяц">‹</button><b>${monthName(r.month)}</b><button class="icon-btn" id="tsNext" title="Следующий месяц">›</button></div>
       <button class="pill-btn" id="tsToday">Текущий месяц</button><span class="grow"></span>
-      ${me && me.can ? `<span class="muted">${me.state === "out" ? "Вы ещё не отметились" : me.state === "in" ? `Вы пришли в ${esc(me.came)}` : `Вы пришли в ${esc(me.came)}, ушли в ${esc(me.left)}`}</span><button class="btn ${me.state === "in" ? "ghost" : ""}" id="tsClock">${me.state === "in" ? "Я ушёл" : "Я пришёл"}</button>` : ""}
+      ${me && me.can ? `<span class="muted">${me.state === "out" ? "Вы ещё не отметились" : me.state === "in" ? `Вы пришли в ${esc(me.came)}${breakNote(me)}` : `Вы пришли в ${esc(me.came)}, ушли в ${esc(me.left)}`}</span>${canBreak(me) ? `<button class="btn ghost" id="tsBreak">${me.break_since ? "Закончить перерыв" : "Перерыв"}</button>` : ""}<button class="btn ${me.state === "in" ? "ghost" : ""}" id="tsClock">${me.state === "in" ? "Я ушёл" : "Я пришёл"}</button>` : ""}
       ${r.can_edit ? `<button class="icon-btn" id="tsSet" title="Допуск опоздания и обычный перерыв"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg></button>` : ""}<button class="icon-btn" id="tsPrint" title="Печать табеля">${PRINT_ICON}</button></div>
     <div class="pbody sh-wrap">${r.rows.length ? `<table class="sh-tbl ts-tbl" id="tsTbl"><thead><tr><th class="sh-p">Сотрудник</th>${head}<th class="sh-t">Факт / график</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<div class="empty"><b>${r.all ? "За месяц нет ни графика, ни отметок" : r.linked === false ? "Вы вошли не под своей учётной записью" : "У вас пока нет отметок за этот месяц"}</b><span>Сотрудник отмечает приход и уход кнопкой «Я пришёл» / «Я ушёл» — здесь или в меню своего имени вверху справа. График составляется во вкладке «График».</span></div>`}</div>
@@ -189,6 +189,8 @@ async function loadTimesheet() {
   $("#tsPrint").onclick = () => { $("#printArea").innerHTML = `<h2>Табель: ${esc(monthName(r.month).toLowerCase())}</h2>${($("#tsTbl") || {}).outerHTML || ""}`; window.print(); };
   const ck = $("#tsClock");
   if (ck) ck.onclick = async () => { try { await api.time_clock(me.state === "in" ? "out" : "in"); toast(me.state === "in" ? "Уход отмечен" : "Приход отмечен"); loadTimesheet(); refreshClock(); } catch (e) { toast(errText(e), true); } };
+  const tb = $("#tsBreak");
+  if (tb) tb.onclick = () => clockBreak(me);
   const ts = $("#tsSet");
   if (ts) ts.onclick = () => tsSettings(r.settings);
   if (r.can_edit) $$("#shBody td.ts-c.ed").forEach(td => td.onclick = () => editMark(td.dataset.k, td.dataset.d));
@@ -272,12 +274,31 @@ function editShiftList(key) {
 }
 
 /* ------------------------------------------------------------ «Я пришёл» / «Я ушёл» in the user menu */
+/* «Перерыв» / «Закончить перерыв» at the computer — for whoever has no phone (the administrator at the desk): the same marks as the
+   phone's «Моя смена», so the timesheet takes the break off the hours and the phone shows a break begun here. Only during the day
+   (after «Я пришёл», before «Я ушёл»); «Я ушёл» on a break ends it. */
+const canBreak = me => !!(me && me.can && me.can_break && me.state === "in");
+const breakNote = me => me.break_since ? ` · перерыв с ${esc(me.break_since)}` : me.break_min ? ` · перерыв ${me.break_min} мин` : "";
+async function clockBreak(me) {
+  const end = !!(me && me.break_since);
+  try {
+    const r = await api.time_clock(end ? "back" : "break");
+    toast(end ? `Перерыв закончен${r && r.break_min ? ` · за день ${r.break_min} мин` : ""}` : "Перерыв начат");
+    $("#ucMenu").hidden = true;
+    await refreshClock();
+    if (S.view === "shifts" && S.shTab === "fact") loadTimesheet();
+  } catch (err) { toast(errText(err), true); }
+}
 let CLOCK = null;
 async function refreshClock() {
-  const b = $("#ucClock");
+  const b = $("#ucClock"), br = $("#ucBreak");
   if (!b) return;
   try { CLOCK = await api.time_me(); } catch (e) { CLOCK = null; }
   b.hidden = !(CLOCK && CLOCK.can);
+  if (br) {
+    br.hidden = !canBreak(CLOCK);
+    if (!br.hidden) br.textContent = CLOCK.break_since ? `Закончить перерыв (с ${CLOCK.break_since})` : "Перерыв";
+  }
   if (!CLOCK || !CLOCK.can) return;
   b.textContent = CLOCK.state === "in" ? `Я ушёл (пришёл в ${CLOCK.came})` : CLOCK.state === "left" ? `Я снова пришёл (ушёл в ${CLOCK.left})` : "Я пришёл";
 }
@@ -292,6 +313,12 @@ async function refreshClock() {
     try { await api.time_clock(out ? "out" : "in"); toast(out ? "Уход отмечен" : "Приход отмечен"); $("#ucMenu").hidden = true; await refreshClock();
       if (S.view === "shifts" && S.shTab === "fact") loadTimesheet(); }
     catch (err) { toast(errText(err), true); }
+  };
+  const br = $("#ucBreak");
+  if (br) br.onclick = async e => {
+    e.stopPropagation();
+    if (!CLOCK) await refreshClock();
+    if (canBreak(CLOCK)) clockBreak(CLOCK);
   };
   const ub = $("#ucBtn");
   if (ub) ub.addEventListener("click", () => { if (ME) refreshClock(); });

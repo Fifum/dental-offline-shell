@@ -510,6 +510,11 @@ VIEWS = ["schedule", "patients", "cash", "marketing", "lab", "director", "report
          "journal", "settings", "guide"]
 
 
+# screens that are an open menu themselves: checked in both themes as it stands, never probed (a click on its trigger would close it;
+# the trigger is probed on the other screens)
+OPEN_MENU = ("menu/user-break",)
+
+
 async def screen_list(t, ids):
     """What this person may open: the views of the menu, the tabs of the three sections of the stock, the cards."""
     p = t.page
@@ -568,6 +573,17 @@ async def screen_list(t, ids):
         if await p.evaluate("() => canAny('shifts_edit', 'staff')"):
             out.append(("shifts/list", "async () => { closeModal(); S.shTab = 'list'; show('shifts'); await loadShiftLists(); }", None))
             out.append(("shifts/list-edit", "async () => { closeModal(); S.shTab = 'list'; show('shifts'); await loadShiftLists(); editShiftList('nurse'); }", None))
+    # «Перерыв» at the computer: the signed-in employee comes and begins a break (in the demo copy), then the menu of the user
+    # («Закончить перерыв (с …)») and the bar of «Табель» (the break in the line, «Закончить перерыв» next to «Я ушёл»)
+    if await p.evaluate("async () => { const m = await api.time_me().catch(() => null); return !!(m && m.can_break); }"):
+        brk = """const me = await api.time_me().catch(() => null);
+          if (me && me.state !== 'in') await api.time_clock('in').catch(() => null);
+          if (!((await api.time_me().catch(() => ({}))).break_since)) await api.time_clock('break').catch(() => null);
+          await refreshClock();"""
+        out.append(("menu/user-break", f"""async () => {{ closeModal(); {brk}
+          if (document.getElementById('ucMenu').hidden) document.getElementById('ucBtn').click(); await new Promise(r => setTimeout(r, 300)); }}""", None))
+        if "shifts" in views:
+            out.append(("shifts/fact-break", f"async () => {{ closeModal(); {brk} S.shTab = 'fact'; show('shifts'); await loadTimesheet(); }}", None))
     if ARGS.only:
         out = [x for x in out if ARGS.only in x[0]]
     return out
@@ -605,10 +621,12 @@ async def run_screen(t, name, opener, extra, size, ids):
             if found:
                 await t.crops(found, size, theme)
                 await p.evaluate("() => document.querySelectorAll('*').forEach(e => { if (e.scrollTop && !e.matches('.ask-notes')) {} })")
-            if theme == "light" and name != "update-dialog":
+            if theme == "light" and name not in ("update-dialog", *OPEN_MENU):
                 await t.menus(sub, size, theme)
     if name == "update-dialog":
         await p.keyboard.press("Escape")
+    if name in OPEN_MENU:  # closed again, or it would cover the next screen
+        await p.evaluate("() => { const m = document.getElementById('ucMenu'); if (m) m.hidden = true; }")
     TIMES[f"{t.name}:{name}:{size[0]}"] = round(time.time() - t0, 1)
 
 

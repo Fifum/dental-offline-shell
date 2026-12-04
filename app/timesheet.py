@@ -31,6 +31,10 @@ a row too (applied here already), so the phone shows the same day and the other 
 * «Задачи на смену»: a daily checklist per position the director keeps in the program (`staff_settings` «shift_list:<role>»,
   [{id, title}]). Today's and later rows of `shift_days` carry the list of the person's position, a past day keeps the one it
   had. The ticks are rows of `shift_checks` (login, date, item), made by the phone (`check_item`).
+
+«Перерыв» / «Закончить перерыв» on the computer too (the menu of the user and the tab «Табель»), for whoever has no phone — the
+administrator at the desk: the same rows of `shift_marks` (break / back) as the phone's, so the phone and every computer count the
+same break, and the phone shows a break begun at the computer (and the other way round).
 """
 from __future__ import annotations
 
@@ -144,15 +148,18 @@ class Timesheet:
         return self.db.one("SELECT * FROM time_marks WHERE id=?", (f"{skey}|{day}",))
 
     def clock(self, u, kind, now=None, source="pc") -> dict:
-        """«Я пришёл» / «Я ушёл» of the signed-in employee. Coming back after leaving reopens the day."""
+        """«Я пришёл» / «Я ушёл» of the signed-in employee. Coming back after leaving reopens the day.
+        «Перерыв» / «Закончить перерыв» (break / back): a row of shift_marks like the phone's, summed into the day's break."""
         skey = user_person(u)
         if not skey:
             raise ValueError("Отметить приход можно только под своей учётной записью")
-        if kind not in ("in", "out"):
+        if kind not in KINDS:
             raise ValueError("Неизвестная отметка")
         now = now or datetime.now()
         day, hm = now.date().isoformat(), now.strftime("%H:%M")
         cur = self.mark(skey, day)
+        if kind in ("break", "back"):
+            return self._pause(u, kind, now, cur)
         with self.db.tx() as c:
             if kind == "in":
                 if not cur:
@@ -174,6 +181,40 @@ class Timesheet:
                              created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                           (rid, str(u["login"]).lower(), kind, at, day, "", "pc", _now(), "ok", _now(), _now()))
                 c.execute("INSERT OR IGNORE INTO shift_marks_done(id, result, at) VALUES(?, 'ok', ?)", (rid, _now()))
+        if source == "pc":
+            sync_breaks(self.db, now.date())  # «Я ушёл» on a break ends it: the break of the day is counted here at once
+        return self.me(u, now)
+
+    def _day_marks(self, login, day) -> list:
+        """[(kind, at)] of one person's marks of a day in time order — the phone's, the Wi-Fi's and this computer's."""
+        try:
+            return [(r["kind"], r["at"]) for r in self.db.q("SELECT kind, at FROM shift_marks WHERE lower(login)=? AND date=? "
+                                                            "ORDER BY at, id", (login, day))]
+        except sqlite3.OperationalError:
+            return []
+
+    def _pause(self, u, kind, now, cur) -> dict:
+        """«Перерыв» / «Закончить перерыв» at the computer: the rules of the phone, a row of shift_marks, the break into the day."""
+        login = str(u.get("login") or "").lower()
+        if not login:
+            raise ValueError("Перерыв отмечается только под своей учётной записью")
+        if not cur or not cur["came"]:
+            raise ValueError("Сначала отметьте приход")
+        if cur["left"]:
+            raise ValueError("Вы уже отметили уход")
+        day = now.date().isoformat()
+        going = open_break(self._day_marks(login, day))
+        if kind == "break" and going:
+            raise ValueError(f"Перерыв уже идёт (с {going.strftime('%H:%M')})")
+        if kind == "back" and not going:
+            raise ValueError("Перерыв не начат")
+        at, rid = now.strftime("%Y-%m-%d %H:%M:%S"), f"SMC-{secrets.token_hex(6)}"
+        with self.db.tx() as c:
+            c.execute("""INSERT OR IGNORE INTO shift_marks(id, login, kind, at, date, location_id, source, applied_at, result,
+                         created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                      (rid, login, kind, at, day, "", "pc", _now(), "ok", _now(), _now()))
+            c.execute("INSERT OR IGNORE INTO shift_marks_done(id, result, at) VALUES(?, 'ok', ?)", (rid, _now()))
+        sync_breaks(self.db, now.date())
         return self.me(u, now)
 
     def me(self, u, now=None) -> dict:
@@ -186,8 +227,11 @@ class Timesheet:
         key = local(self.db, skey)
         sh = self.db.one('SELECT start, "end" FROM work_shifts WHERE person=? AND date=?', (skey, day))  # 3.6.1: by login
         state = "out" if not m or not m["came"] else ("in" if not m["left"] else "left")
+        login = str(u.get("login") or "").lower()
+        going = open_break(self._day_marks(login, day)) if login and state == "in" else None
         return {"person": key, "can": True, "day": day, "came": (m or {}).get("came"), "left": (m or {}).get("left"),
-                "state": state, "shift": sh}
+                "state": state, "shift": sh, "can_break": bool(login),  # the break is a row of shift_marks under the login
+                "break_since": going.strftime("%H:%M") if going else None, "break_min": int((m or {}).get("break_min") or 0)}
 
     def save(self, f, who="") -> dict | None:
         """A correction by the director / the schedule maker. Empty arrival and leaving remove the mark."""
@@ -456,6 +500,19 @@ def day_break(marks) -> int:
             total += max(0, int((t - start).total_seconds()))
             start = None
     return total // 60
+
+
+def open_break(marks):
+    """When the break still going on in one day's marks [(kind, at)] in time order began (the first «Перерыв» of it, as
+    day_break counts), or None."""
+    start = None
+    for kind, at in marks:
+        try:
+            t = datetime.strptime(str(at or "")[:19], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        start = (start or t) if kind == "break" else None
+    return start
 
 
 def sync_breaks(db, today=None, days=62) -> int:
