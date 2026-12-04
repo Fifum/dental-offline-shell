@@ -5,3 +5,8 @@
 *.png binary
 *.ico binary
 *.ttf binary
+# a PDF or a JPEG is never diffed as text (Git for Windows' own «*.pdf diff=astextplain» without pdftotext gave the raw
+# compressed bytes, and a release check matched letters in them)
+*.pdf binary
+*.jpg binary
+*.jpeg binary
