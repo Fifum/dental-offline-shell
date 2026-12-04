@@ -167,10 +167,15 @@ try:
 
     # ------------------------------------------------------------ a change in Dentist Plus reaches B through A
     VISITS.append(_visit(150, T.isoformat(), 18))
+    # the copy's version is A's last_ok, a stamp to the second: a sync of A within the same second as the one B already
+    # has would look «unchanged» to B (it was 3.29's only flaky failure; at the clinic syncs are minutes apart)
+    stamp1 = A.run("r = db.meta_get('last_ok')")
+    wait("a new second for A's next stamp", lambda: A.run("from normalize import utcnow\nr = utcnow()") != stamp1)
     A.run(SYNC)
     calls = len(DP["calls"])
-    B.run(SYNC)
-    check("new Dentist Plus visit came to B via A", B.one("SELECT id FROM visits WHERE id='150'") is not None)
+    rb2 = B.run(SYNC)
+    check("new Dentist Plus visit came to B via A", B.one("SELECT id FROM visits WHERE id='150'") is not None,
+          (stamp1, A.run("r = db.meta_get('last_ok')"), rb2))
     check("…still without B calling the API", len(DP["calls"]) == calls, DP["calls"][calls:])
 
     # ------------------------------------------------------------ A's error is shown on B as A's
