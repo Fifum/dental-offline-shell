@@ -446,8 +446,9 @@ METHOD_PERMS = {
     # 3.18.2: the tab connects by itself (a new clinic of the cloud only for the director, checked in Api)
     "stock_cloud_connect": ("settings", "stock_view", "stock_edit", "stock_ops", "stock_approve", "equipment"),
     "stock_cloud_sync": ("settings", "stock_edit", "stock_approve"),
-    # 3.18.3: «Подключить мой телефон» — the employee signed in, for themselves (checked in Api)
-    "stock_cloud_pair": ("settings", "stock_view", "stock_edit", "stock_ops", "stock_approve", "equipment"),
+    # 3.18.3: «Подключить мой телефон» — the employee signed in, for themselves (checked in Api); 3.25: every employee —
+    # the phone is the workplace of every position, not only of the stock
+    "stock_cloud_pair": ANY_USER,
     # 3.0: the clinic network (accepting a computer and merging laptops are checked for the director in Api)
     "dp_main_status": ANY_USER, "dp_main_claim": "settings",
     "dp_main_failover": "settings", "dp_main_resume": "settings", "dp_main_release": "settings",  # 3.21.1

@@ -3,7 +3,7 @@
    the plan for the month, and the analytics tabs of «Отчёты»: patients, load, conversion. Uses the period
    picker, bars and charts of reports.js. */
 
-const pctT = v => v == null ? "—" : `${(+v).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %`;
+const pctT = v => v == null ? "—" : `${(+v).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %`;  // the number and «%» on one line
 const rub = n => Math.round(+n || 0).toLocaleString("ru-RU") + " ₽";
 /* «Ахмедова Мадина Руслановна» → «Ахмедова М. Р.» for narrow tables */
 const shortFio = n => { const w = String(n || "").trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w.slice(1, 3).map(x => x[0] + ".").join(" ")}` : (n || ""); };

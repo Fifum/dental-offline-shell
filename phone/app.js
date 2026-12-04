@@ -6,7 +6,9 @@
    the phone is bound to them (S.device.login) and later opens by that PIN alone, with their name shown.
    3.19: the same files work on the clinic's Wi-Fi without the internet, straight from the computer of the clinic (LOCAL, at
    /s/ of its address; its API is app/phone_lan.py): the app through the internet hands the phone over there by a link
-   (#/link/<the device>), on http without the camera scanner, on https (the clinic's certificate) with it; photos of materials. */
+   (#/link/<the device>), on http without the camera scanner, on https (the clinic's certificate) with it; photos of materials.
+   3.25: every active employee signs in — by the PIN or by the login and password of the program (#/pw) — with every right
+   of their position (S.user.perms); a position the phone has no screens for yet gets «скоро появится» (viewSoon). */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -34,6 +36,7 @@ const ICON = {
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   cam: '<path d="M4 8h3.5l1.8-2.5h5.4L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.6"/>',
   pic: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5l2 2 3.5-4"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -48,6 +51,8 @@ const opId = () => (crypto.randomUUID ? crypto.randomUUID()
   : Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""))
   .replace(/[^A-Za-z0-9]/g, "").slice(0, 40);
 const can = (k) => !!(S.user && S.user.can && S.user.can[k]);
+// 3.25: the phone has something for this position (today: the stock or the equipment); everyone else gets «скоро появится»
+const desk = () => can("stock") || can("equipment");
 
 function toast(msg, bad) {
   $$(".toast").forEach((t) => t.remove());
@@ -124,7 +129,8 @@ async function sync(loud) {
   S.syncing = true; badge();
   try {
     await flush();
-    for (let more = true, n = 0; more && n < 60; n++) {
+    if (!desk()) await whoAmI();  // 3.25: nothing of the stock for this position: only who they are now (rights may come)
+    for (let more = desk(), n = 0; more && n < 60; n++) {
       const r = await call("/p/pull", { since: S.since }, "session");
       if (r.rows.length) {
         const put = [], del = [];
@@ -142,8 +148,17 @@ async function sync(loud) {
     index(); render();
     if (loud) toast("Данные обновлены");
   } catch (e) {
+    // 3.25: the rights of the stock were taken away at the computer — the person stays signed in, the screen follows the rights
+    if (e.status === 403 && await whoAmI().then(() => true, () => false)) { index(); render(); return; }
     if (!signedOut(e) && loud) toast(e.message, true);
   } finally { S.syncing = false; badge(); }
+}
+async function whoAmI() {
+  const r = await call("/p/me", {}, "session");
+  S.user = r.user; LS.set("user", S.user);
+  if (!desk() && S.rows.size) {  // what the stock gave before the rights were taken away does not stay on the phone
+    S.rows = new Map(); S.since = 0; LS.set("since", 0); await idbClear("rows").catch(() => {}); index();
+  }
 }
 
 const busy = new Set();  // ops on their way right now: a sync started meanwhile must not send them a second time
@@ -412,7 +427,7 @@ async function takeLink(code) {
 }
 
 /* ------------------------------------------------------------------------------------------------ sign-in */
-const PIN_WHERE = "в программе на компьютере: «Мой профиль» → «Телефон: склад и сканер» → «ПИН для общего QR клиники»";
+const PIN_WHERE = "в программе на компьютере: «Мой профиль» → «Мой телефон» → «ПИН для общего QR клиники»";
 const MY_QR = "на компьютере клиники войдите в программу под своим именем и нажмите «Подключить мой телефон»";
 function viewCode(err) {
   gate(`${brand()}<h1>Подключите свой телефон</h1>
@@ -498,19 +513,16 @@ function viewPin(openList, draft = "") {
       : `<span class="av none">?</span><span class="t"><b>Выберите себя</b><small>${n ? `${n} ${plural(n, "сотрудник", "сотрудника", "сотрудников")} с ПИН-кодом` : "Пока ни у кого нет ПИН-кода"}</small></span><span class="chg">›</span>`}</button>`}
     <div class="dots" id="dots">${"<i></i>".repeat(6)}</div><div id="err" class="note bad" hidden></div>
     ${padHtml()}
-    ${own ? `<p class="small muted mt18 center">Забыли ПИН? ${MY_QR} ещё раз — и придумайте новый${LOCAL ? " (для этого нужен интернет)" : ""}.</p>
+    <a class="btn ghost pwbtn" href="#/pw">Войти по паролю</a>
+    ${own ? `<p class="small muted mt18 center">Забыли ПИН? Войдите по паролю программы или ${MY_QR} ещё раз — и придумайте новый${LOCAL ? " (для этого нужен интернет)" : ""}.</p>
       <p class="small muted center">Не ваш телефон? <a href="#" id="other">${LOCAL ? "Забыть его здесь" : "Отключить его"}</a></p>`
-    : `<p class="small muted mt18 center">Нет ПИН-кода? Проще всего: ${MY_QR} — и наведите камеру на свой QR-код.</p>
+    : `<p class="small muted mt18 center">Нет ПИН-кода? Войдите по паролю программы. Свой ПИН — проще всего: ${MY_QR} — и наведите камеру на свой QR-код.</p>
       <p class="small muted center">Не та клиника? <a href="#" id="other">${LOCAL ? "Забыть телефон здесь" : "Подключить другую"}</a></p>`}`);
   const dots = () => $$("#dots i").forEach((d, i) => d.classList.toggle("on", i < pin.length));
   dots();
   const send = async (who) => {
     try {
-      const r = await call("/p/login", { login: who.login, pin }, "device");
-      if (LS.get("owner") !== who.login) { S.rows = new Map(); S.since = 0; LS.set("since", 0); await idbClear("rows"); index(); }
-      S.session = r.session; S.user = r.user; S.pick = null;
-      LS.set("session", S.session); LS.set("user", S.user); LS.set("owner", who.login);
-      go(S.after || "#/"); S.after = null; sync();
+      await signedIn(await call("/p/login", { login: who.login, pin }, "device"));
     } catch (e) {
       if (signedOut(e)) return;
       pin = ""; dots(); const d = $("#dots"); d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake");
@@ -544,9 +556,9 @@ function viewPin(openList, draft = "") {
 function pickWho(draft) {
   const list = () => S.staff.length ? `<div class="list">${S.staff.map((u, i) => `<button class="row" data-u="${i}">
       <span class="av">${esc(initials(u.name || u.login))}</span><span class="t"><b>${esc(u.name || u.login)}</b><small>${esc(u.role_title || "")}</small></span>›</button>`).join("")}</div>`
-    : `<div class="list"><div class="empty"><b>Нет сотрудников с ПИН-кодом</b>Проще всего: ${MY_QR} и наведите камеру на свой QR-код.
-       Или создайте ПИН ${PIN_WHERE} — список обновится сам.</div></div>
-       <button class="btn ghost mt16" id="again">Обновить список</button>`;
+    : `<div class="list"><div class="empty"><b>Нет сотрудников с ПИН-кодом</b>Войдите по паролю программы. Или: ${MY_QR} и наведите
+       камеру на свой QR-код, или создайте ПИН ${PIN_WHERE} — список обновится сам.</div></div>
+       <a class="btn mt16" href="#/pw" data-close>Войти по паролю</a><button class="btn ghost mt8" id="again">Обновить список</button>`;
   sheet(`<h3>Кто вы?</h3>${S.staff.length > 8 ? `<input class="inp" id="q" placeholder="Поиск по имени" autocomplete="off">` : ""}<div id="ppl" class="mt8">${list()}</div>
     <button class="btn ghost mt16" data-close>Закрыть</button>`, (box, close) => {
     const bind = () => {
@@ -567,6 +579,51 @@ function pickWho(draft) {
       $$("[data-u]", box).forEach((b) => { const u = S.staff[+b.dataset.u]; b.hidden = !!t && !`${u.name} ${u.role_title}`.toLowerCase().includes(t); });
     };
   });
+}
+
+/** A session from /p/login (by the PIN or by the password): another person's data leave the phone, then the home. */
+async function signedIn(r) {
+  const login = r.user.login;
+  if (LS.get("owner") !== login) { S.rows = new Map(); S.since = 0; LS.set("since", 0); await idbClear("rows").catch(() => {}); index(); }
+  S.session = r.session; S.user = r.user; S.pick = null;
+  LS.set("session", S.session); LS.set("user", S.user); LS.set("owner", login);
+  go(desk() ? S.after || "#/" : "#/"); S.after = null; sync();
+}
+
+/* 3.25: the login and password of the program, as on the computer («Войти по паролю»). A bound phone signs in only as its
+   person: their card instead of the login. Wrong passwords count with the wrong PINs (5 — a pause of 15 minutes). */
+function viewPassword() {
+  const own = bound(), u = chosen();
+  gate(`${brand()}<h1>Вход по паролю</h1>
+    <p>Логин и пароль — те же, что в программе на компьютере.</p>
+    <form id="pwf" novalidate>
+    ${own ? `<div class="who own"><span class="av">${esc(initials(u.name || u.login))}</span><span class="t"><b>${esc(u.name || u.login)}</b>
+      <small>${esc(u.role_title || "Сотрудник")} · это ваш телефон</small></span></div>`
+    : `<label class="fld"><span>Логин</span><input id="lg" class="inp" name="username" autocomplete="username" autocapitalize="none"
+      autocorrect="off" spellcheck="false" maxlength="60" value="${esc((u && u.login) || "")}"></label>`}
+    <label class="fld"><span>Пароль</span><input id="pw" class="inp" name="password" type="password" autocomplete="current-password" maxlength="256"></label>
+    <div id="err" class="note bad" hidden></div>
+    <button class="btn mt8" id="go" type="submit">Войти</button></form>
+    <a class="btn ghost pwbtn" href="#/pin">Войти по ПИН-коду</a>
+    <p class="small muted mt18 center">Забыли пароль? Его меняет директор: в программе «Сотрудники» → сотрудник → «Новый пароль».</p>`);
+  const lg = $("#lg"), pw = $("#pw"), err = $("#err"), b = $("#go");
+  (own || (lg && lg.value) ? pw : lg).focus();
+  $("#pwf").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const login = own ? S.device.login : lg.value.trim().toLowerCase();
+    const fail = (m) => { err.hidden = false; err.textContent = m; };
+    if (!login) return fail("Введите логин"), lg.focus();
+    if (!pw.value) return fail("Введите пароль"), pw.focus();
+    b.disabled = true; b.textContent = "Вхожу…";
+    try { await signedIn(await call("/p/login", { login, password: pw.value }, "device")); }
+    catch (e) {
+      b.disabled = false; b.textContent = "Войти";
+      if (signedOut(e)) return;
+      pw.value = ""; pw.focus();
+      fail(!e.net ? e.message : LOCAL ? "Нет связи с компьютером клиники. Проверьте, что телефон в Wi-Fi клиники, а программа на компьютере открыта."
+        : lanTargets().length ? "Нет связи с облаком склада. В клинике без интернета откройте склад через Wi-Fi клиники — плашка вверху." : "Нет связи. Для входа нужен интернет.");
+    }
+  };
 }
 
 const padHtml = () => `<div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<button data-k="${k}">${k}</button>`).join("")}
@@ -664,6 +721,33 @@ function viewHome() {
     ${quick.length ? `<div class="sec">Быстро</div><div class="acts">${quick.join("")}</div>` : ""}
     <p class="small muted">${S.last ? "Обновлено " + new Date(S.last).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "Ещё не обновлялось"}</p>`, { tab: "#/" });
   $("#hero").onclick = () => go("#/scan");
+}
+
+/* 3.25: a position the phone has no screens for yet (no rights of the stock or of the equipment): no error — who they are,
+   that their workplace is coming, sign-out. «Проверить снова» asks the cloud again (the director may give a right). */
+function viewSoon() {
+  const u = S.user || {};
+  gate(`${brand()}<div class="soon"><span class="soon-ico">${ico("phone")}</span></div>
+    <h1>Ваше рабочее место в телефоне скоро появится</h1>
+    <p>Экраны для вашей должности ещё готовятся. Пока всё нужное — в программе на компьютере.</p>
+    <div class="who own full"><span class="av">${esc(initials(u.name || u.login))}</span><span class="t"><b>${esc(u.name || u.login || "")}</b>
+      <small>${esc([u.role_title || "Сотрудник", S.clinic].filter(Boolean).join(" · "))}</small></span></div>
+    <div class="acts one"><button class="btn soft" id="upd">Проверить снова</button><button class="btn ghost" id="out">Выйти</button></div>
+    <p class="small muted center">${bound() ? "Это ваш телефон: он открывается вашим ПИН-кодом." : "Выйти — чтобы вошёл другой сотрудник."}
+      ${LOCAL ? "" : `Не ваш телефон? <a href="#" id="leave">Отключить его</a>`}</p>`);
+  $("#upd").onclick = async () => {
+    const b = $("#upd"); b.disabled = true; b.textContent = "Проверяю…";
+    try { await whoAmI(); if (desk()) { toast("Доступ появился"); go("#/"); sync(); return; } toast("Пока без изменений"); }
+    catch (e) { if (!signedOut(e)) toast(e.net ? "Нет связи" : e.message, true); }
+    if (b.isConnected) { b.disabled = false; b.textContent = "Проверить снова"; }
+  };
+  $("#out").onclick = () => { call("/p/logout", {}, "session").catch(() => {}); S.session = null; LS.del("session"); go("#/pin"); };
+  const lv = $("#leave");
+  if (lv) lv.onclick = async (e) => {
+    e.preventDefault();
+    if (!confirm("Отключить этот телефон от клиники? Подключить снова можно своим QR-кодом с компьютера.")) return;
+    await call("/p/leave", {}, "device").catch(() => {}); await forget(); route();
+  };
 }
 
 /* ------------------------------------------------------------------------------------------------ scanner */
@@ -1186,11 +1270,13 @@ function route() {
     return LOCAL ? viewLocalCode() : viewCode();
   }
   if (p[0] === "who") return viewPin(true);
+  if (p[0] === "pw" && !S.session) return viewPassword();  // 3.25: the login and password of the program
   if (!S.session) {
     if (p[0] && p[0] !== "pin") S.after = location.hash;  // a label scanned before signing in opens after the PIN
     return viewPin();
   }
   if (p[0] === "pin") return viewPin();
+  if (!desk()) return viewSoon();  // 3.25: a position without screens in the phone yet
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
     case undefined: return viewHome();
@@ -1212,7 +1298,7 @@ function route() {
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

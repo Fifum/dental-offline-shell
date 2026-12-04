@@ -31,6 +31,14 @@ at the computer (the old way: the clinic's QR, «Кто вы?», that PIN). A PI
 of the reset), a dismissal or the rights taken away disconnect the bound phones in the cloud. The staff go up right after a
 change (the server wakes the worker), not only with the minute's sync.
 
+3.25: the phone is the workplace of every employee, not only of the stock. Everyone active goes to the cloud with every right
+of their position (auth.PERM_KEYS through Auth.effective_perms, positions the director changed included) and the hash of the
+password of the program (the same PBKDF2 as the PINs), so a phone signs in by the PIN or by the login and password of the
+computer; the cloud gives the rows of the stock only to the rights of the stock, as before. The list is `v` 3: «active» says
+who may sign in (a dismissal or a block closes the person and disconnects their phones); an older laptop's list (`v` 2, the
+stock's rights only) no longer changes a person a laptop 3.25 has sent. A password changed or reset at the computer and the
+rights of a position changed go up at once (the server wakes the worker).
+
 3.19: the phones on the clinic's Wi-Fi without the internet (phone_lan.py). With every sync this computer takes the list of the
 phones of the clinic (/v1/phones: the hashes of their tokens and of their own PINs) for its own copy, and says where it answers
 the phones on the Wi-Fi (the replicated setting of the stock `lan:<node>`: the cloud app shows «Склад через Wi-Fi клиники»).
@@ -59,8 +67,9 @@ DEFAULT_URL = "https://jdqlcvmcfqtvzuymxhgg.supabase.co/functions/v1/stock"
 PHONE_URL = config.PHONE_URL
 TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
           "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs")
-PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")
+PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")  # what the phone's `can` reads
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
+STAFF_V = 3            # 3.25: the list of the staff — everyone active, every right, the password's hash
 INTERVAL = 60          # seconds between syncs
 STATUS_EVERY = 600     # the clinic's status (phone code, devices) and the staff at least this often
 PUSH_LIMIT = 400
@@ -626,7 +635,7 @@ class StockCloud:
         login = str(login or "").lower()
         me = next((x for x in self._staff_list() if x["login"] == login), None)
         if not me:
-            raise StockCloudError("У вашей должности нет прав склада — телефону нечего показать")
+            raise StockCloudError("Учётная запись не активна — телефон не подключить. Обратитесь к директору.")
         h = self._http()
         self._send_staff(h, force=True)
         r = h.post("/v1/pair", {"login": login})
@@ -642,9 +651,10 @@ class StockCloud:
 
     # ------------------------------------------------------------- staff --
     def _staff_list(self, closed=False):
-        """Who may sign in on a phone. `closed`: also everyone else of the clinic, with an empty PIN — the cloud never
-        deletes anybody for missing from a list (a new laptop may not know everyone yet), so a PIN reset, a dismissal or a
-        right taken away is said explicitly."""
+        """Who may sign in on a phone: 3.25 — every active employee, with every right of their position (the cloud keeps the
+        rows of the stock for the rights of the stock) and the hashes of the phone PIN and of the password. `closed`: also
+        everyone else of the clinic (dismissed, blocked, waiting for approval) as «not active», with no hashes — the cloud
+        never deletes anybody for missing from a list (a new laptop may not know everyone yet), so a dismissal is said."""
         import auth
         try:
             users = self.db.q("SELECT * FROM users ORDER BY login")
@@ -653,15 +663,18 @@ class StockCloud:
             return []
         out = []
         for u in users:
-            perms = set(auth.Auth.effective_perms(u)) & set(PHONE_PERMS)
-            if u.get("status") != "active" or not perms & STOCK_RIGHTS:
-                if closed and u.get("login"):
-                    out.append({"login": u["login"].lower(), "name": "", "role": "", "role_title": "", "perms": [],
-                                "pin_hash": None, "pin_at": ""})
+            if not u.get("login"):
                 continue
-            out.append({"login": (u["login"] or "").lower(), "name": u.get("name") or u["login"], "role": u.get("role") or "",
+            if u.get("status") != "active":
+                if closed:
+                    out.append({"login": u["login"].lower(), "name": "", "role": "", "role_title": "", "perms": [], "active": False,
+                                "pin_hash": None, "pin_at": "", "pass_hash": None})
+                continue
+            perms = [p for p in auth.Auth.effective_perms(u) if p in auth.PERM_KEYS]
+            out.append({"login": u["login"].lower(), "name": u.get("name") or u["login"], "role": u.get("role") or "",
                         "role_title": titles.get(u.get("role") or "", u.get("position") or ""), "perms": sorted(perms),
-                        "pin_hash": u.get("phone_pin_hash") or None, "pin_at": u.get("phone_pin_at") or ""})
+                        "active": True, "pin_hash": u.get("phone_pin_hash") or None, "pin_at": u.get("phone_pin_at") or "",
+                        "pass_hash": u.get("pass_hash") or None})
         return out
 
     def _send_staff(self, h, force=False):
@@ -669,7 +682,7 @@ class StockCloud:
         sig = hashlib.sha256(json.dumps(staff, sort_keys=True).encode()).hexdigest()
         if not force and sig == self._meta("scloud_staff"):
             return False
-        h.post("/v1/staff", {"staff": staff, "v": 2})  # 3.18.3: the whole list (with or without a PIN made here)
+        h.post("/v1/staff", {"staff": staff, "v": STAFF_V})  # 3.25: everyone, every right, the password's hash
         self._meta_set("scloud_staff", sig)
         return True
 

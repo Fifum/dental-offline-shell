@@ -63,6 +63,10 @@ NAMES = {"director": "Белова Ирина Андреевна",
          "nurse": "Новосельцева-Константинопольская Анастасия Владимировна",
          "admin": "Христорождественский Александр Вячеславович"}
 PH = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+# 3.25: a phone connected by the clinic code (no one's own) for «Вход по паролю», and an employee whose position has nothing
+# on the phone yet (no right of the stock or the equipment): «Ваше рабочее место в телефоне скоро появится»
+PH_FREE = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32)}
+SOON = {"login": "vqa_soon", "name": "Преображенская-Голенищева Евфросиния Константиновна", "pass": "Vqa-" + secrets.token_hex(8)}
 LONG_EQ = "Ультразвуковой пьезоэлектрический скалер для снятия зубных отложений Woodpecker UDS-L LED с подсветкой"
 LONG_MAT = "Композитный светоотверждаемый пломбировочный материал Estelite Sigma Quick, оттенок A3.5, шприц 3,8 г"
 NOTES = sorted((ROOT / "docs").glob("Что нового в версии *.txt"), key=lambda p: [int(x) for x in re.findall(r"\d+", p.stem)])[-1].read_text(encoding="utf-8-sig")
@@ -132,6 +136,11 @@ def prep_db():
     c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
               "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
               (PH["id"], "Телефон", "director", auth.hash_password(PH["pin"]), hashlib.sha256(PH["token"].encode()).hexdigest()))
+    c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
+              "VALUES(?,?,'','',?,0,datetime('now'),datetime('now'))", (PH_FREE["id"], "Телефон клиники", hashlib.sha256(PH_FREE["token"].encode()).hexdigest()))
+    c.execute("INSERT INTO users(login, name, role, position, status, created_at, pass_hash, perms) VALUES(?,?,'assistant','Техник','active',"
+              "datetime('now'),?,?)", (SOON["login"], SOON["name"], auth.hash_password(SOON["pass"]),
+                                     json.dumps({"perms": ["schedule_view", "lab"], "known": auth.PERM_KEYS})))
     c.commit()
     c.close()
     return {"eq": eq[0], "inv": eq[1], "mat": mat[0], "matnum": mat[1]}
@@ -517,7 +526,7 @@ async def phone_track(browser, ids):
         t = Track("phone", ctx, page)
         await page.goto(URL + "s/")
         await t.settle(300)
-        if not ARGS.only or "phone/connect" in "phone/" + ARGS.only:
+        if not ARGS.only or ARGS.only in "phone/connect":
             found = await t.check("phone/connect", PHONE, theme)
             await t.capture("phone/connect", PHONE, theme)
             if found:
@@ -532,6 +541,16 @@ async def phone_track(browser, ids):
             await t.capture(name, PHONE, theme)
             if found:
                 await t.crops(found, PHONE, theme)
+        if not ARGS.only or ARGS.only in "phone/password":
+            # 3.25 «Войти по паролю» on one's own phone: the person's card instead of the login
+            await page.get_by_role("link", name="Войти по паролю").click()
+            await t.settle(350)
+            found = await t.check("phone/password", PHONE, theme)
+            await t.capture("phone/password", PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+            await page.evaluate("() => { location.hash = '#/pin'; }")
+            await t.settle(350)
         for ch in PH["pin"]:
             await page.get_by_role("button", name=ch, exact=True).first.click()
             await page.wait_for_timeout(60)
@@ -550,6 +569,27 @@ async def phone_track(browser, ids):
             await page.evaluate("() => window.scrollTo(0, 0)")
             found = await t.check(name, PHONE, theme)
             await t.capture(name, PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+        if not ARGS.only or ARGS.only in "phone/password-login" or ARGS.only in "phone/soon":
+            # 3.25: a phone connected by the clinic code — «Вход по паролю» with the login, then an employee whose position
+            # has nothing on the phone yet signs in by the login and the password of the program
+            await page.evaluate("""(d) => { localStorage.removeItem('dd.session'); localStorage.removeItem('dd.user');
+                localStorage.setItem('dd.device', JSON.stringify({id: d.id, token: d.token})); }""", PH_FREE)
+            await page.goto(URL + "s/#/pw")
+            await page.reload()
+            await t.settle(400)
+            found = await t.check("phone/password-login", PHONE, theme)
+            await t.capture("phone/password-login", PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+            await page.fill("#lg", SOON["login"])
+            await page.fill("#pw", SOON["pass"])
+            await page.click("#go")
+            await page.wait_for_selector(".soon", timeout=15000)
+            await t.settle(400)
+            found = await t.check("phone/soon", PHONE, theme)
+            await t.capture("phone/soon", PHONE, theme)
             if found:
                 await t.crops(found, PHONE, theme)
         await ctx.close()

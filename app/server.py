@@ -206,8 +206,8 @@ class ClinicServer:
         user = a.user_for(token)
         if not user:
             raise AuthError("Войдите в программу заново")
-        if name == "change_password":
-            return a.change_password(user, *(list(args) + ["", ""])[:2])
+        if name == "change_password":  # 3.25: the phone signs in by the password of the program too
+            return self._stock_kick(a.change_password(user, *(list(args) + ["", ""])[:2]))
         if name == "set_pin":
             return a.set_pin(user, *(list(args) + ["", ""])[:2])
         if name == "clear_pin":
@@ -223,24 +223,25 @@ class ClinicServer:
         if name == "staff_reject":
             return a.staff_reject(user, args[0])
         if name == "staff_reset_password":
-            return a.staff_reset_password(user, args[0], args[1] if len(args) > 1 else "")
+            return self._stock_kick(a.staff_reset_password(user, args[0], args[1] if len(args) > 1 else ""))
         if name == "staff_phone_pin_reset":
             return self._stock_kick(a.staff_phone_pin_reset(user, args[0] if args else 0))
         if name == "audit_list":
             return a.audit_list(*args[:3])
         if name == "roles_list":    # 2.14: positions and what each may see and do
             return a.roles_list()
-        if name == "role_save":
-            return a.role_save(user, args[0] if args else {})
+        if name == "role_save":  # 3.25: the phone has every right of the position — it hears of a change at once
+            return self._stock_kick(a.role_save(user, args[0] if args else {}))
         if name == "role_reset":
-            return a.role_reset(user, args[0] if args else "")
+            return self._stock_kick(a.role_reset(user, args[0] if args else ""))
         if name == "role_delete":
-            return a.role_delete(user, args[0] if args else "")
+            return self._stock_kick(a.role_delete(user, args[0] if args else ""))
         raise AuthError("Неизвестное действие", 404)
 
     def _stock_kick(self, result):
         """3.18.3: a PIN made or reset, a dismissal — the cloud of the stock hears of it now, not with the minute's sync (a
-        phone waiting for the person in «Кто вы?» sees them at once, a lost phone is disconnected at once)."""
+        phone waiting for the person in «Кто вы?» sees them at once, a lost phone is disconnected at once). 3.25: a password
+        changed or reset and the rights of a position too (the phone signs in by the password and has every right)."""
         w = getattr(self.api, "_stock_cloud_worker", None)
         if w is not None:
             try:

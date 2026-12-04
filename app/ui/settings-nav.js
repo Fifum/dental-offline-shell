@@ -14,6 +14,7 @@ const SET_SECS = [
   ["patients", "Снимки и планшет", "Визиограф, планшет для анкет и подписей"],
   ["ai", "Голос и ИИ", "Диктовка, голоса сотрудников, ИИ"],
   ["net", "Компьютеры и сеть", "Сеть клиники, облако, обновления"],
+  ["phone", "Телефоны", "Подключить телефон, QR-код клиники"],
   ["data", "Данные и защита", "Резервные копии, шифрование, перенос базы"],
   ["general", "Вид и помощь", "Тема, подсказки, руководство"],
 ];
@@ -25,6 +26,7 @@ const SET_ICON = {
   patients: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M10 18h4"/></svg>',
   ai: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
   net: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="11" height="8" rx="1.5"/><rect x="10" y="12" width="11" height="8" rx="1.5"/><path d="M6 12v3.5h4M18 12V8.5h-4"/></svg>',
+  phone: '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
   data: '<svg viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.2 3 7.6 7 9 4-1.4 7-4.8 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
   general: '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>',
 };

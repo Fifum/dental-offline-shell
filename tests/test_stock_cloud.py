@@ -194,15 +194,15 @@ check("a write-off on approval: no patient, the payload keeps empty keys",
 check("nothing of a patient anywhere in the cloud", pid not in json.dumps(list(FAKE.rows.values()), ensure_ascii=False)
       and "Иванов" not in json.dumps(list(FAKE.rows.values()), ensure_ascii=False))
 by = {s["login"]: s for s in FAKE.staff}
-check("3.18.3: everyone with a stock right is sent with the rights (the nurse with her PIN, «noph» without one — for his own QR);"
-      " without a stock right — closed",
-      [s["login"] for s in FAKE.staff if s["pin_hash"]] == ["nurse"] and by["nurse"]["pin_hash"].startswith("pbkdf2$")
+check("3.25: everyone active is sent with every right (the nurse with her PIN, «noph» without one — for his own QR),"
+      " the doctor too, though she has no right of the stock",
+      sorted(s["login"] for s in FAKE.staff if s["pin_hash"]) == ["doc", "nurse"] and by["nurse"]["pin_hash"].startswith("pbkdf2$")
       and by["noph"]["perms"] and by["noph"]["name"] and by["noph"]["pin_hash"] is None
-      and not by["doc"]["perms"] and not by["doc"]["name"] and by["doc"]["pin_hash"] is None, FAKE.staff)
+      and "schedule_view" in by["doc"]["perms"] and not set(by["doc"]["perms"]) & {"stock_view", "stock_ops"} and by["doc"]["active"] and by["doc"]["name"], FAKE.staff)
 check("the phone address is written once", A.one("SELECT v FROM stock_settings WHERE k='phone_url'")["v"] == stock_cloud.PHONE_URL)
 check("nothing left to send", ca.pending() == 0 and ca.sync()["pushed"] == 0, ca.pending())
 st = ca.status()
-check("status: the phone code and the devices", st["phone_code"] == "ABCD-EFGH" and st["laptops"] == 2 and st["phones"] == 1 and st["staff"] == 2, st)
+check("status: the phone code and the devices", st["phone_code"] == "ABCD-EFGH" and st["laptops"] == 2 and st["phones"] == 1 and st["staff"] == 3, st)
 ph = ca.phone()
 check("QR for phones", ph["url"] == stock_cloud.PHONE_URL + "/j#ABCD-EFGH" and ph["code"] == "ABCD-EFGH", ph)
 
@@ -265,7 +265,7 @@ check("the laptop's answer is in the cloud", FAKE.get("stock_requests", ["RQ-ph1
 with A.tx() as c:
     c.execute("UPDATE users SET phone_pin_hash=NULL WHERE login='nurse'")
 ca.sync()
-check("a PIN taken away is said to the cloud", [s["login"] for s in FAKE.staff if s["pin_hash"]] == [] and "nurse" in [s["login"] for s in FAKE.staff], FAKE.staff)
+check("a PIN taken away is said to the cloud", [s["login"] for s in FAKE.staff if s["pin_hash"]] == ["doc"] and "nurse" in [s["login"] for s in FAKE.staff], FAKE.staff)
 
 # ------------------------------------------------------------------------- leaving --
 check("leave", ca.leave() and not ca.configured() and ca.sync()["ok"] is False)

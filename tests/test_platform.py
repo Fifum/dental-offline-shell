@@ -358,7 +358,7 @@ with A:
     try:
         A.api.update_install()
         check("installer started", started and started[0][0] == st["ready"], started)
-        Path(st["ready"]).write_bytes(exe[:-1] + b"X")
+        Path(st["ready"]).write_bytes(exe[:-1] + bytes([exe[-1] ^ 0xFF]))  # always another byte (b"X" was the same 1 in 256)
         refuses("installer changed after download is not started", A.api.update_install, "изменился")
     finally:
         subprocess.Popen = real_popen

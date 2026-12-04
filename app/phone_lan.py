@@ -9,6 +9,9 @@ under /s/api/p/... — the routes of the cloud of the stock (/p/login, /p/pull, 
   without the internet (`phone_local_devices`, not replicated);
 - the PIN is checked against that copy (a bound phone) or against users.phone_pin_hash of this computer (the old way: the
   clinic's QR, «Кто вы?»); the rights always come from this computer's own staff, so a dismissal works at once;
+- 3.25: every active employee signs in, with every right of their position (`me().perms`; the rows of the stock still go only
+  to the rights of the stock), by the PIN or by the login and password of the program (users.pass_hash of this computer; on a
+  bound phone only as its person); a wrong password counts with the wrong PINs, per phone and per person;
 - an operation runs through the program's own methods (Api) as the phone's employee — the same rules as at the computer, the
   same journal; a repeat after a lost answer is done once (`phone_local_ops`, by the phone's id of the operation). The rows it
   makes go to the cloud and to the other computers by the ordinary sync. The queues of the cloud app and of this one are
@@ -40,7 +43,7 @@ CREATE TABLE IF NOT EXISTS phone_local_devices(id TEXT PRIMARY KEY, name TEXT, l
     revoked INTEGER DEFAULT 0, bound_at TEXT, updated_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_phone_local_devices_token ON phone_local_devices(token_hash);
 CREATE TABLE IF NOT EXISTS phone_local_sessions(token_hash TEXT PRIMARY KEY, device_id TEXT, login TEXT, expires_at REAL,
-    last_seen REAL);
+    last_seen REAL, via TEXT DEFAULT 'pin', cred TEXT);
 CREATE TABLE IF NOT EXISTS phone_local_ops(op TEXT PRIMARY KEY, login TEXT, kind TEXT, result TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS phone_local_fails(k TEXT PRIMARY KEY, n INTEGER DEFAULT 0, until REAL DEFAULT 0);
 """
@@ -51,6 +54,7 @@ EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations",
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
+LOCKED = "Слишком много неудачных попыток входа. Подождите {} мин."
 
 # where this computer answers the phones (set by the server when it starts)
 SERVER = {"port": 0, "https_port": 0}
@@ -66,9 +70,20 @@ def _sha(s: str) -> str:
     return hashlib.sha256(str(s or "").encode("utf-8")).hexdigest()
 
 
+def _cred(h: str) -> str:
+    """A fingerprint of a password's hash for a session opened by the password (never the hash itself)."""
+    return _sha("dd-pass|" + str(h or ""))[:24]
+
+
 def install(db):
     with db._lock:
         db.conn.executescript(SCHEMA)
+        # 3.25: how a session was opened — «pin» (the PIN made at the computer), «own» (a bound phone's PIN), «password»
+        # (`cred`: a fingerprint of the password's hash — a password changed at the computer ends those sessions)
+        have = {r[1] for r in db.conn.execute("PRAGMA table_info(phone_local_sessions)")}
+        for col in ("via TEXT DEFAULT 'pin'", "cred TEXT"):
+            if col.split()[0] not in have:
+                db.conn.execute(f"ALTER TABLE phone_local_sessions ADD COLUMN {col}")
         db.conn.commit()
 
 
@@ -111,7 +126,8 @@ def lan_info() -> dict:
 
 
 def me(user: dict, perms: set, clinic: str) -> dict:
-    """The same as me() of the cloud of the stock (cloud/stock/functions/stock/index.ts)."""
+    """The same as me() of the cloud of the stock (cloud/stock/functions/stock/index.ts): 3.25 — `perms` every right of the
+    position, `can` keyed on the rights of the stock as before."""
     p = perms
     return {"login": user["login"], "name": user["name"], "role_title": user["role_title"], "perms": sorted(p), "clinic": clinic,
             "local": True,
@@ -158,14 +174,12 @@ class PhoneLan:
         return d
 
     def _user(self, login):
+        """(the employee, every right of their position) — 3.25: everyone active; (None, set()) for nobody or not active."""
         import auth
-        from stock_cloud import PHONE_PERMS, STOCK_RIGHTS
         u = self.db.one("SELECT * FROM users WHERE lower(login)=?", (str(login or "").lower(),))
         if not u or u.get("status") != "active":
             return None, set()
-        perms = set(auth.Auth.effective_perms(u)) & set(PHONE_PERMS)
-        if not perms & STOCK_RIGHTS:
-            return u, set()
+        perms = set(auth.Auth.effective_perms(u)) & set(auth.PERM_KEYS)
         titles = {k: v["title"] for k, v in auth.roles(self.db).items()}
         u = {**u, "login": (u["login"] or "").lower(), "name": u.get("name") or u["login"],
              "role_title": titles.get(u.get("role") or "", u.get("position") or "")}
@@ -199,8 +213,11 @@ class PhoneLan:
         d = self.db.one("SELECT * FROM phone_local_devices WHERE id=?", (r["device_id"],)) if r else None
         u, perms = self._user(r["login"]) if r else (None, set())
         bound = bool(d and d["login"] == (r or {}).get("login") and d["pin_hash"])
-        if not r or not d or d["revoked"] or not u or not perms or not (bound or (u.get("phone_pin_hash") or "")):
-            raise PhoneError("Войдите по ПИН-коду заново", 401)
+        # the way the session was opened still works: the password (3.25), or a bound phone / the PIN made at the computer
+        way = bool(u and (u.get("pass_hash") and _cred(u["pass_hash"]) == r.get("cred") if r.get("via") == "password"
+                          else (bound or u.get("phone_pin_hash"))))
+        if not r or not d or d["revoked"] or not u or not way:
+            raise PhoneError("Войдите заново", 401)
         with self.db.tx() as c:
             c.execute("UPDATE phone_local_sessions SET last_seen=? WHERE token_hash=?", (time.time(), r["token_hash"]))
         return u, perms, d
@@ -245,7 +262,7 @@ class PhoneLan:
         if not (d["login"] and d["pin_hash"]):
             for r in self.db.q("SELECT login FROM users WHERE status='active' AND COALESCE(phone_pin_hash,'')<>'' ORDER BY name"):
                 u, perms = self._user(r["login"])
-                if u and perms:
+                if u:
                     out.append({"login": u["login"], "name": u["name"], "role_title": u["role_title"]})
         return {"clinic": self._clinic(), "staff": out, "bound": d["login"] if d["login"] and d["pin_hash"] else None,
                 "local": True}
@@ -253,30 +270,40 @@ class PhoneLan:
     def login(self, headers, body):
         import auth
         d = self._device(headers)
+        # 3.25: the login and password of the program instead of the PIN
+        by_pass = body.get("password") is not None
+        pw = str(body.get("password") or "")[:256]
+        if by_pass and not pw:
+            raise PhoneError("Введите пароль")
+        if by_pass and not d["login"] and not str(body.get("login") or "").strip():
+            raise PhoneError("Введите логин")
         w = self._wait("d:" + d["id"])
         if w:
-            raise PhoneError(f"Слишком много неверных ПИН-кодов. Подождите {w} мин.", 429)
+            raise PhoneError(LOCKED.format(w), 429)
         own = bool(d["login"] and d["pin_hash"])
-        login = d["login"] if own else str(body.get("login") or "").lower()[:60]
+        login = d["login"] if own else str(body.get("login") or "").strip().lower()[:60]
         u, perms = self._user(login)
         if u and (w := self._wait("u:" + u["login"])):
-            raise PhoneError(f"Слишком много неверных ПИН-кодов. Подождите {w} мин.", 429)
-        if u and not perms:
-            raise PhoneError("У вашей должности больше нет доступа к складу", 403)
-        pin = str(body.get("pin") or "")
-        stored = d["pin_hash"] if own else (u or {}).get("phone_pin_hash") or ""
-        ok = bool(u) and len(pin) == 6 and pin.isdigit() and bool(stored) and auth.check_password(pin, stored)
+            raise PhoneError(LOCKED.format(w), 429)
+        if by_pass:  # an unknown login costs the same PBKDF2 as a known one (auth._dummy_hash)
+            ok = auth.check_password(pw, (u or {}).get("pass_hash") or auth._dummy_hash()) and bool(u and u.get("pass_hash"))
+        else:
+            pin = str(body.get("pin") or "")
+            stored = d["pin_hash"] if own else (u or {}).get("phone_pin_hash") or ""
+            ok = bool(u) and len(pin) == 6 and pin.isdigit() and bool(stored) and auth.check_password(pin, stored)
         if not ok:
             self._fail("d:" + d["id"])
             if u:
                 self._fail("u:" + u["login"])
-            raise PhoneError("Неверный ПИН-код", 403)
+            raise PhoneError("Неверный логин или пароль" if by_pass else "Неверный ПИН-код", 403)
         self._ok("d:" + d["id"], "u:" + u["login"])
         tok = secrets.token_urlsafe(32)
+        via = "password" if by_pass else "own" if own else "pin"
         with self.db.tx() as c:
             c.execute("DELETE FROM phone_local_sessions WHERE expires_at<?", (time.time(),))
-            c.execute("INSERT INTO phone_local_sessions(token_hash, device_id, login, expires_at, last_seen) VALUES(?,?,?,?,?)",
-                      (_sha(tok), d["id"], u["login"], time.time() + SESSION_H * 3600, time.time()))
+            c.execute("INSERT INTO phone_local_sessions(token_hash, device_id, login, expires_at, last_seen, via, cred) "
+                      "VALUES(?,?,?,?,?,?,?)", (_sha(tok), d["id"], u["login"], time.time() + SESSION_H * 3600, time.time(), via,
+                                                _cred(u["pass_hash"]) if by_pass else None))
         return {"session": tok, "hours": SESSION_H, "user": me(u, perms, self._clinic())}
 
     def pull(self, u, perms, body):

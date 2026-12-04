@@ -492,8 +492,8 @@ async function openMyProfile() {
       <section class="prof-sec"><h4>Вход в программу</h4>
         <div class="prof-row"><span>Пароль</span><b></b><button class="btn ghost small" id="pfPass">Сменить пароль</button></div>
         <div class="prof-row"><span>ПИН-код на общем компьютере</span><b>${u.has_pin ? "включён" : "не задан"}</b><button class="btn ghost small" id="pfPin">${u.has_pin ? "Изменить" : "Включить"}</button></div></section>
-      <section class="prof-sec"><h4>Телефон: склад и сканер</h4>
-        ${stockUser ? spMyPhoneHtml("pfPairBox") : `<p class="hint">Приложение склада на телефоне — для тех, у кого есть права склада.</p>`}
+      <section class="prof-sec"><h4>Мой телефон</h4>
+        ${spMyPhoneHtml("pfPairBox")}
         ${stockUser ? `<p class="hint prof-wifi">Без интернета склад на телефоне работает через Wi-Fi клиники — ${canAny("settings", "stock_edit", "stock_approve")
           ? `<a href="#" id="pfWifi">Склад → Телефон → «Без интернета — через Wi-Fi клиники»</a>` : "Склад → Телефон → «Без интернета — через Wi-Fi клиники»"}.</p>` : ""}
         <details class="sp-more"><summary>ПИН для общего QR клиники</summary>
