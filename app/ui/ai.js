@@ -3,7 +3,7 @@
    the tooth chart and notes by voice, the patient's consent to a visit recording, the director's weekly summary,
    the clinic's own local model and its quality check. Every change is proposed and done only after «Да». */
 const AI_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3.5l1.6 4.4 4.4 1.6-4.4 1.6L12 15.5l-1.6-4.4L6 9.5l4.4-1.6z"/><path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>';
-const AI_DO = {save_visit: "save_visit", crm_task_save: "crm_task_save", add_note: "add_note"};  // what a proposal may call
+const AI_DO = {save_visit: "save_visit", crm_task_save: "crm_task_save", add_note: "add_note", task_add: "task_add"};  // what a proposal may call
 const AI = {open: false, msgs: [], busy: false, langs: null};
 
 async function aiLangs() { if (!AI.langs) AI.langs = await api.ai_langs(); return AI.langs; }
@@ -93,6 +93,8 @@ function aiGo(g) {
   if (g.patient) return openPatient(g.patient, S.view === "patient" ? S.prevView : S.view);
   if (g.visit) return openVisit(g.visit);
   if (g.day) { S.day = g.day; return show("schedule"); }
+  if (g.tasks) return typeof openTasks === "function" ? openTasks() : null;    // «как дать задание…» → the window «Задачи»
+  if ("guide" in g) return typeof openGuide === "function" ? openGuide(g.guide || undefined) : null;  // the chapter of the guide
   if (g.view === "marketing" && g.segment) { S.mkTab = "segments"; S.crmSegF = {...g.segment}; S.crmSegTitle = "Список из помощника"; S.crmSegId = null; return show("marketing"); }
   if (g.view) show(g.view);
 }

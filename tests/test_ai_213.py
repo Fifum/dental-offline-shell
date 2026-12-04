@@ -419,7 +419,8 @@ st, r = call("api", "assistant_ask", f"кто у меня {vday.strftime('%d.%m'
 check("doctor: «у меня» = own schedule", st == 200 and r["rows"] and all("·" not in x["sub"] or "Гусева" not in x["sub"] for x in r["rows"])
       and ", у вас" in r["text"], r)
 st, r = call("api", "assistant_ask", "что ты умеешь", {}, token=TAs)
-check("assistant role: help shows only allowed examples", st == 200 and all(e[1] in ("schedule", "stock") for e in A.EXAMPLES if e[0] in r["examples"]) and r["examples"], r)
+check("assistant role: help shows only allowed examples (and «как…», which needs no right)", st == 200
+      and all(e[1] in ("schedule", "stock", "howto") for e in A.EXAMPLES if e[0] in r["examples"]) and r["examples"], r)
 check("assistant role: no drafts", call("api", "ai_write", "recommendations", rid, token=TAs)[0] == 403)
 check("assistant role: no consent marks", call("api", "consent_give", pf, "verbal", token=TAs)[0] == 403)
 check("doctor marks consent", call("api", "consent_give", pf, "verbal", "", token=TDoc)[0] == 200)

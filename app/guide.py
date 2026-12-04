@@ -109,6 +109,57 @@ def page() -> dict:
     return res
 
 
+_sec_cache: dict = {}
+
+
+def _plain(s: str) -> str:
+    """A line of the Markdown as plain text: no pictures, links as their words, no «**», no anchors."""
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", s)
+    s = re.sub(r"\s*\{#[\w-]+\}", "", s)
+    return " ".join(s.replace("**", "").replace("`", "").split())
+
+
+def sections() -> list:
+    """The guide cut into pieces for the assistant's «как…» — a chapter's lead (the text before its first «###»)
+    and every «###» under it: {'chapter': its anchor, 'chapter_title', 'title' ('' for the lead), 'lines'} with the
+    paragraphs and points as plain text (no tables, no pictures). The clinic's name as in page()."""
+    d = guide_dir()
+    if d is None:
+        return []
+    src = d / MD_NAME
+    name = str(config.BRAND.get("name") or NEUTRAL)
+    key = (str(src), src.stat().st_mtime_ns, name)
+    if _sec_cache.get("key") == key:
+        return _sec_cache["list"]
+    text = src.read_text(encoding="utf-8")
+    if name != NEUTRAL:
+        text = text.replace(NEUTRAL, name)
+    out, chap, cur = [], None, None
+    for line in text.splitlines():
+        m = re.match(r"^##\s+(.+?)\s*\{#([\w-]+)\}\s*$", line)
+        if m or line.startswith("## "):
+            chap = {"id": m.group(2), "title": _plain(m.group(1))} if m and m.group(2) not in ("toc", "top") else None
+            cur = {"chapter": chap["id"], "chapter_title": chap["title"], "title": "", "lines": []} if chap else None
+            if cur:
+                out.append(cur)
+            continue
+        m = re.match(r"^###\s+(.+?)\s*$", line)
+        if m:
+            cur = {"chapter": chap["id"], "chapter_title": chap["title"], "title": _plain(m.group(1)), "lines": []} if chap else None
+            if cur:
+                out.append(cur)
+            continue
+        s = line.strip()
+        if cur is None or not s or s.startswith(("|", "![", "#", "<")):
+            continue
+        p = _plain(re.sub(r"^(?:[-*]|\d+\.)\s+", "", s))
+        if p:
+            cur["lines"].append(p)
+    _sec_cache.update(key=key, list=out)
+    return out
+
+
 def image(name: str) -> Path | None:
     """A screenshot of the guide by its file name (nothing else of the folder is given out)."""
     d = guide_dir()

@@ -9,18 +9,26 @@ action journal.
 How a question is understood: simple rules first (they work without the AI and without the internet); if the rules
 do not know the question and the AI is on, the model picks one of the tools below and its parameters (it sees the
 question only, never patient data). A general question («как объяснить пациенту, что такое пульпит») is answered
-by the model in plain words, marked «ответ ИИ — проверьте»."""
+by the model in plain words, marked «ответ ИИ — проверьте».
+
+«Как…» and «где…» about the program («как дать задание медсестре?») are answered from the guide (its chapter and the
+points of its section, a button that opens it), never with a proposed change. «Поставь задачу медсестре: …» sets a task
+for an employee (3.27 «Задачи», with «Задачи сотрудникам: ставить»). What the model fills in its fields is kept only when
+the question says it: a surname, a date, a time or a task's text that is not in the question is dropped — a small model
+used to invent a patient, a doctor and a day for a question that named none."""
 from __future__ import annotations
 
 import calendar
 import json
+import math
 import re
+import uuid
 from datetime import date, datetime, timedelta
 
 import ai
 from reports import status_kind
 
-WD_RE = [r"понедельник\w{0,2}", r"вторник\w{0,2}", r"сред[ауе]", r"четверг\w{0,2}", r"пятниц[ауе]", r"суббот[ауе]", r"воскресень[еяю]"]
+WD_RE = [r"понедельник\w{0,2}", r"вторник\w{0,2}", r"сред[ауеы]", r"четверг\w{0,2}", r"пятниц[ауеы]", r"суббот[ауеы]", r"воскресень[еяю]"]  # «до пятницы» too
 WD_SHORT = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 MONTH_RE = [r"январ[ьяе]", r"феврал[ьяе]", r"март[ае]?", r"апрел[ьяе]", r"ма[йяе]", r"июн[ьяе]", r"июл[ьяе]", r"август[ае]?",
             r"сентябр[ьяе]", r"октябр[ьяе]", r"ноябр[ьяе]", r"декабр[ьяе]"]
@@ -40,15 +48,21 @@ TOOLS = {
     "stock": (("stock_view", "stock_edit"), "что заканчивается на складе и у чего истекает срок"),
     "week": (("reports",), "сводка за прошлую неделю для директора"),
     "book": (("schedule_edit",), "записать пациента к врачу на день и время"),
-    "task": (("marketing",), "поставить задачу: перезвонить, напомнить пациенту"),
+    "task": (("marketing",), "задача CRM по пациенту: перезвонить, напомнить пациенту, пригласить"),
+    "staff_task": (("tasks_assign",), "поставить задачу сотруднику клиники (медсестре, администратору, врачу): что сделать и к какому сроку"),
     "note": (("patients_edit",), "записать примечание в карточку пациента"),
     "translate": (("docs", "marketing", "medcard_edit", "patients_edit", "schedule_edit"),
                   "перевести сообщение или текст для пациента на другой язык (нужен ИИ)"),
+    "howto": ((), "как сделать что-то в самой программе, где найти раздел или кнопку («как дать задание медсестре?», "
+                  "«где поменять ПИН-код?»)"),
 }
+ACTIONS = ("book", "task", "staff_task", "note")  # the tools that propose a change
 EXAMPLES = [("Кто у меня завтра?", "schedule"), ("Расписание Гусевой на четверг", "schedule"), ("Выручка за октябрь", "revenue"),
             ("Сколько заплатила Петрова в этом году?", "revenue"), ("Пациенты без гигиены больше 6 месяцев", "segment"),
             ("Кто должен клинике?", "debts"), ("Запиши Петрову на четверг к Гусевой в 15:00", "book"),
-            ("Напомни перезвонить Иванову через неделю", "task"), ("Что заканчивается на складе?", "stock"), ("Сводка за неделю", "week")]
+            ("Напомни перезвонить Иванову через неделю", "task"),
+            ("Поставь задачу медсестре: проверить стерилизатор завтра до 12:00", "staff_task"),
+            ("Что заканчивается на складе?", "stock"), ("Сводка за неделю", "week"), ("Как подключить телефон?", "howto")]
 
 ROUTE_TASK = (
     "Определи, что просит сотрудник клиники, и верни ТОЛЬКО JSON без пояснений: "
@@ -57,9 +71,98 @@ ROUTE_TASK = (
     "вопрос, на который можно ответить без данных клиники (что такое пульпит, как объяснить пациенту, чем отличается…). "
     "name — фамилия пациента как в вопросе, doctor — фамилия врача, date и date_to — даты ГГГГ-ММ-ДД (сегодня {today}, {wd}), "
     "time — ЧЧ:ММ, months — число месяцев (год = 12), service — услуга (например «гигиена»), text — текст задачи или примечания. "
-    "Пустые поля оставь пустыми. Примеры: «Кто у Орлова в среду?» → {\"tool\": \"schedule\", \"doctor\": \"Орлов\"}; "
+    "Пиши в поля только то, что есть в вопросе, ничего не придумывай; пустые поля оставь пустыми. Вопрос «как…» или «где…» "
+    "о работе в программе — howto, а не задача. Примеры: «Кто у Орлова в среду?» → {\"tool\": \"schedule\", \"doctor\": \"Орлов\"}; "
     "«Сколько принесла Иванова за год?» → {\"tool\": \"revenue\", \"name\": \"Иванова\"}; "
+    "«Как дать задание медсестре?» → {\"tool\": \"howto\"}; "
     "«Почему болит зуб после пломбы?» → {\"tool\": \"free\"}.")
+
+# «как…» about the program: the question's form, and the words that make it a dental question instead (answered as «free»)
+HOWTO_RE = re.compile(r"^(?:а\s+|и\s+|скажи\w*,?\s+|подскаж\w*,?\s+|расскаж\w*,?\s+|объясни\w*,?\s+)?"
+                      r"(?:как|где|куда|откуда|каким\s+образом|можно\s+ли|могу\s+ли|что\s+нужно,?\s+чтобы|что\s+делать,?\s+если)\b")
+MED_RE = re.compile(r"пульп|кари[её]с|зуб|имплант|болит|боль\b|лечени|пломб|анестез|коронк|десн|удалени|периодонт|гингив|протез|"
+                    r"брекет|отбел|кровоточ|опух|флюс|антибиот|обезбол|лунк|прикус|эмал|нерв")
+PROG_RE = re.compile(r"кнопк|раздел|вкладк|экран|програм|настро|окн[оае]|меню|печат|задач|задани|поруч|запис|отмет|телефон|"
+                     r"парол|пин\b|пин-|логин|войти|вход|выйти|сотрудн|касс|сч[её]т|оплат|склад|материал|отч[её]т|табел|смен|"
+                     r"график|руководств|обновл|dentist|crm|црм|qr|сертификат|бонус|скидк|прайс|шаблон|документ|медкарт|"
+                     r"формул|карточк|прав[аох]|должност|план\w* лечени|копи|фото|снимок|снимк")
+STAFF_TASK_RE = re.compile(r"задач|задани|поруч")
+# a position named in a task: «задачу медсестре» is an employee's task even when nobody of that position has a login yet
+ROLE_RE = re.compile(r"медсестр|администратор|ассистент|\bврач[уа]?\b|кладовщ|бухгалтер|менеджер|директор|управляющ|санитар|"
+                     r"техник|сотрудник|коллег")
+STAFF_DENIED = ("Ставить задачи сотрудникам может тот, у кого есть право «Задачи сотрудникам: ставить». Его даёт директор: "
+                "Сотрудники → Должности и права.")
+# the words of a «как…» question that say nothing about where in the program: left out of the search in the guide
+HOW_STOP = {"как", "где", "куда", "откуда", "можно", "мне", "нам", "могу", "сделать", "делать", "нужно", "надо", "чтобы",
+            "что", "это", "этот", "эту", "эти", "для", "или", "про", "программе", "программа", "программу", "программы",
+            "найти", "есть", "кто", "какой", "какая", "какие", "каким", "образом", "свой", "свою", "своё", "свое", "мой", "мою",
+            "моё", "мое", "подскажи", "подскажите", "скажи", "скажите", "расскажи", "расскажите", "объясни", "объясните",
+            "пожалуйста", "дать", "дай", "делается", "происходит", "посмотреть", "смотреть", "увидеть", "узнать", "работает",
+            "если", "его", "её", "ее", "они", "она", "оно", "тут", "там", "здесь", "теперь", "уже", "ещё", "еще", "все", "всё",
+            "был", "была", "было", "будет", "при", "без", "под", "над", "так", "чем", "сегодня", "завтра", "послезавтра",
+            "вчера", "после", "перед", "через", "очень", "только"}   # a day says nothing about the place in the program
+HOW_SYN = (("задани", "задача"), ("поручен", "задача"), ("поручи", "задача"), ("смартфон", "телефон"), ("мобильн", "телефон"),
+           ("персонал", "сотрудник"), ("ассистентк", "ассистент"), ("пинкод", "пин"), ("распечат", "печать"),
+           ("напечат", "печать"), ("поменя", "сменить"), ("измени", "сменить"),
+           ("вернут", "возврат"), ("верни", "возврат"))
+
+
+def _hkey(w):
+    """A word as the guide search compares it: «задачу», «задачи» and «задача» meet in «зада»; «медсестре» and
+    «медсестры» in «медсе»."""
+    w = _low(w)
+    for a, b in HOW_SYN:
+        if w.startswith(a):
+            w = b
+            break
+    return w[:5] if len(w) >= 6 else w[:4] if len(w) >= 4 else w
+
+
+def _hkeys_of(text):
+    """Every key a word of the guide can be met by — its first 3, 4 and 5 letters («код» meets «коду») — and how many
+    times."""
+    out: dict = {}
+    for w in re.findall(r"[a-zа-яё]+", _low(text)):
+        for k in ({w[:3], w[:4], w[:5]} if len(w) >= 3 else {w}):
+            out[k] = out.get(k, 0) + 1
+    return out
+
+
+# what the model may put into its fields, checked against the question
+_DATE_WORDS = re.compile(r"\d|сегодн|завтр|вчер|недел|месяц|\bгод|понедельн|вторн|сред[ауы]|четверг|пятниц|суббот|воскрес|"
+                         r"январ|феврал|март|апрел|\bма[йяе]\b|июн|июл|август|сентябр|октябр|ноябр|декабр|выходн|праздн")
+
+
+def _tokens(s):
+    return re.findall(r"[a-zа-яё]{3,}|\d+", _low(s))
+
+
+def _grounded(value, question, share=1.0):
+    """Is what the model gave said in the question? Every word (its first 4 letters, any case form) and every number
+    of `value` — at least `share` of them — must be there."""
+    words = _tokens(value)
+    if not words:
+        return True
+    have = {w if w.isdigit() else w[:4] for w in _tokens(question)}
+    have |= {str(int(w)) for w in have if w.isdigit()}
+    hit = sum(1 for w in words if (str(int(w)) if w.isdigit() else w[:4]) in have)
+    return hit / len(words) >= share
+
+
+def _ground(question, a):
+    """The model's fields without what the question does not say: an invented surname, date, time or task's text."""
+    a = dict(a or {})
+    for k, share in (("name", 1.0), ("doctor", 1.0), ("text", 0.75), ("service", 0.5)):
+        if a.get(k) and not _grounded(a[k], question, share):
+            a[k] = ""
+    q = _low(question)
+    if not _DATE_WORDS.search(q):
+        a["date"] = a["date_to"] = ""
+    if a.get("time") and not re.search(r"\d|час|утр|вечер|полдень|обед", q):
+        a["time"] = ""
+    if a.get("months") and not re.search(r"\d|месяц|полгод|\bгод|" + "|".join(NUM_WORDS), q):
+        a["months"] = 0
+    return a
 FREE_LIMIT = 900  # letters of a free answer of the assistant
 FREE_TASK = (
     "Ответь на вопрос сотрудника стоматологической клиники коротко: 2–5 предложений, до 700 знаков, простыми словами, "
@@ -316,7 +419,8 @@ class Assistant:
         return set(Auth.effective_perms(u))
 
     def _can(self, tool):
-        return bool(self._perms() & set(TOOLS[tool][0]))
+        need = TOOLS[tool][0]
+        return not need or bool(self._perms() & set(need))   # «как…» needs no right: it only points into the guide
 
     def _my_doctor(self):
         u = self._user()
@@ -392,10 +496,14 @@ class Assistant:
             return self._help() if intent else self._free(text)
         if intent["tool"] == "free":
             return self._free(text)
+        if intent["tool"] in ACTIONS and HOWTO_RE.search(_low(text)):
+            intent = {"tool": "howto"}   # «как поставить задачу?» asks where it is done: it orders no change
+        elif intent["tool"] == "task" and self._staff_route(text):
+            intent = {**intent, "tool": "staff_task"}   # the model took «задачу медсестре» for a patient's task
         tool = intent["tool"]
         if not self._can(tool):
-            return {"tool": tool, "text": "Для этого вопроса нужны права, которых у вашей учётной записи нет. Обратитесь к директору.",
-                    "denied": True}
+            return {"tool": tool, "text": STAFF_DENIED if tool == "staff_task" else
+                    "Для этого вопроса нужны права, которых у вашей учётной записи нет. Обратитесь к директору.", "denied": True}
         try:
             out = getattr(self, "t_" + tool)(text, intent, ctx)
         except ValueError as e:
@@ -411,10 +519,15 @@ class Assistant:
             return {"tool": "help"}
         if re.match(r"^(?:переведи|перевести|перевод)\b", t):
             return {"tool": "translate"}
-        if re.search(r"\b(запиш|запис\w+\s+(?:на|к)\b|назначь|поставь\s+на\s+при[её]м)", t) and not re.search(r"\bзаписи\b|кто записан|сколько записей", t):
+        if HOWTO_RE.search(t) and not (MED_RE.search(t) and not PROG_RE.search(t)) and not re.search(r"как\s+прошл\w*\s+недел|как\s+дела", t):
+            found = self._howto_find(text)
+            if found:
+                return {"tool": "howto", "found": found}
+        if (re.search(r"\b(запиш|запис\w+\s+(?:на|к)\b|назначь|поставь\s+на\s+при[её]м)", t)
+                and not re.search(r"\bзаписи\b|кто записан|сколько записей|задач|задани|поруч", t)):
             return {"tool": "book"}
-        if re.search(r"напомн|перезвон|^задач|поставь задачу|позвонить\s|набрать", t):
-            return {"tool": "task"}
+        if re.search(r"напомн|перезвон|^задач|постав\w*\s+задач|позвонить\s|набрать|поруч|задани|дай\w*\s+задач|назнач\w*\s+задач", t):
+            return {"tool": "staff_task" if self._staff_route(text) else "task"}
         if re.search(r"^(заметк|примечани|запомни)", t):
             return {"tool": "note"}
         if re.search(r"выручк|поступлен|заработ|оборот|сколько\s+(?:денег|заплатил|оплатил|принес)|заплатил|оплатил\w*\s+за", t):
@@ -449,7 +562,216 @@ class Assistant:
         tool = str(j.get("tool") or "")
         if tool not in TOOLS and tool != "free":
             raise ValueError("ИИ не понял вопрос")
-        return {"tool": tool, "ai": {k: j.get(k) for k in ("name", "doctor", "date", "date_to", "time", "months", "service", "text")}}
+        # only what the question says: a small model fills the fields of «как дать задание медсестре?» with a patient,
+        # a doctor and a day of its own
+        return {"tool": tool, "ai": _ground(text, {k: j.get(k) for k in ("name", "doctor", "date", "date_to", "time", "months",
+                                                                          "service", "text")})}
+
+    # ------------------------------------------------------------ «как…» --
+    def _howto_find(self, text):
+        """The place of the guide a «как…» question is about: {'topic': 'staff_tasks'} for a task to an employee (its own
+        answer with the button of the window «Задачи»), else the section of the guide whose title the question names
+        and that holds most of its words (rarer words weigh more), or None."""
+        t = _low(text)
+        if STAFF_TASK_RE.search(t) and not re.search(r"пациент|перезвон|позвон|crm|црм", t):
+            return {"topic": "staff_tasks"}
+        import guide  # noqa: PLC0415
+        secs = guide.sections()
+        q = []
+        for w in re.findall(r"[a-zа-яё]+", t):
+            if w in HOW_STOP or (len(w) < 3 and w not in ("qr", "dp")) or self._is_person(w):
+                continue
+            k = _hkey(w)
+            if k not in q:
+                q.append(k)
+        if not secs or not q:
+            return None
+        idx = [(s, _hkeys_of(s["title"]), _hkeys_of(s["chapter_title"]), _hkeys_of(" ".join(s["lines"]))) for s in secs]
+        df = {k: sum(1 for _, tk, ck, bk in idx if k in tk or k in ck or k in bk) for k in q}
+        known = [k for k in q if df[k]]     # a word the guide never uses («погода») is not about the program
+        if not known:
+            return None
+        full = len(known) == len(q)
+        idf = {k: math.log(1 + len(idx) / df[k]) for k in known}
+        need = 0.6 * sum(idf.values())
+        best, top = {True: None, False: None}, {True: 0.0, False: 0.0}
+        for s, tk, ck, bk in idx:
+            head = any(k in tk or k in ck for k in known)
+            cover = sum(idf[k] for k in known if k in tk or k in ck or k in bk)
+            score = sum(idf[k] * (3 * (k in tk) + 1.5 * (k in ck) + min(1.5, 0.5 * bk.get(k, 0))) for k in known)
+            # a title that names the question wins; else a section that holds every word of it («табель» has no title) —
+            # and only when the guide knows every word of the question
+            if (head or full) and cover >= (need if head else sum(idf.values()) - 1e-9) and score > top[head]:
+                best[head], top[head] = s, score
+        return best[True] or best[False]
+
+    def _is_person(self, w):
+        """A surname of this clinic (a doctor, an employee, a patient — in any case): the guide's examples use the same
+        surnames («Гусевой», «Петрову»), so they never decide the place of a «как…» question."""
+        if len(w) < 4:
+            return False
+        if self._doctor_hits(w):
+            return True
+        st = _stem(w)
+        if any(w in surname_forms((str(p["name"] or "").split() or [""])[0]).values() for p in self._staff_people()):
+            return True
+        rows = self.db.q("SELECT name FROM patients WHERE search LIKE ? LIMIT 40", (f"{st}%",)) if len(st) >= 3 else []
+        return any(w in surname_forms((str(r["name"] or "").split() or [""])[0]).values() for r in rows)
+
+    @staticmethod
+    def _clip(s, n=240):
+        s = str(s or "")
+        if len(s) <= n:
+            return s
+        cut = s.rfind(". ", 0, n)
+        return s[:cut + 1] if cut > n // 2 else s[:s.rfind(" ", 0, n)].rstrip(" ,;:—") + "…"
+
+    def t_howto(self, text, intent, ctx):
+        found = intent["found"] if "found" in intent else self._howto_find(text)
+        if found and found.get("topic") == "staff_tasks":
+            return self._howto_tasks()
+        if not found:
+            return {"text": "Этого я в руководстве не нашёл. Спросите другими словами или откройте руководство — в нём есть поиск по тексту.",
+                    "rows": [{"label": "Открыть руководство", "sub": "", "go": {"guide": ""}}]}
+        where = found["chapter_title"] + (f" → {found['title']}" if found["title"] else "")
+        return {"text": f"Об этом — в руководстве, «{where}»:", "lines": [self._clip(x) for x in found["lines"][:3]],
+                "rows": [{"label": "Открыть в руководстве", "sub": found["chapter_title"], "go": {"guide": found["chapter"]}}]}
+
+    def _howto_tasks(self):
+        perms = self._perms()
+        rows = [{"label": "Открыть «Задачи»", "sub": "колокольчик в верхней полосе", "go": {"tasks": 1}},
+                {"label": "Открыть в руководстве", "sub": "Задачи сотрудникам", "go": {"guide": "tasks"}}]
+        if "tasks_assign" not in perms:
+            return {"text": "Задачи сотрудникам ставят в окне «Задачи» — его открывает колокольчик в верхней полосе.",
+                    "lines": [STAFF_DENIED, "Задачи, которые поставили вам, тоже там: выполнили — нажмите «Сделано»."], "rows": rows}
+        lines = ["Справа, в «Поставить задачу»: что сделать, кому (например, медсестре), срок — и «Поставить». Срок можно не указывать.",
+                 "Задача придёт сотруднику в колокольчик на компьютере и в телефон. Когда он нажмёт «Сделано», у вас в «Поставленные мной» "
+                 "будет «сделано».",
+                 "Не пишите в задаче данные пациентов — она уходит в телефон сотрудника.",
+                 "Можно и через меня: «Поставь задачу медсестре: проверить стерилизатор завтра до 12:00»."]
+        if "marketing" in perms:
+            lines.append("Задача по пациенту — перезвонить, пригласить — ставится в CRM → «Задачи».")
+        return {"text": "Задачу сотруднику ставят в окне «Задачи» — его открывает колокольчик в верхней полосе.", "lines": lines, "rows": rows}
+
+    # ------------------------------------------------- a task to an employee --
+    def _staff_people(self):
+        """Whom a task can be given (StaffTasks.people), without the one who asks."""
+        tasks = getattr(self.api, "_tasks", None)
+        if tasks is None:
+            return []
+        try:
+            ppl = tasks.people()
+        except Exception:  # noqa: BLE001 — a base without the accounts (no table users yet): nobody to give a task
+            return []
+        me = str((self._user() or {}).get("login") or "").lower()
+        return [p for p in ppl if p["login"] != me]
+
+    def _employee(self, text, people=None):
+        """Employees the text names: by the surname in any case («Смирновой») and by the position («медсестре»); both
+        together narrow it down. → ([people], named by position, named by surname, [the words that named them])"""
+        people = self._staff_people() if people is None else people
+        names, roles, used = {}, {}, []
+        for w in re.findall(r"[A-Za-zА-Яа-яЁё]+", str(text or "")):
+            lw = _low(w)
+            if len(lw) < 3:
+                continue
+            st = _stem(lw)
+            for p in people:
+                sur = _low((str(p["name"] or "").split() or [""])[0])
+                if sur and (lw in surname_forms(sur).values() or (len(st) >= 4 and sur.startswith(st) and len(st) >= len(sur) - 2)):
+                    names[p["login"]] = p
+                    used.append(w)
+                role = _stem((str(p.get("role_title") or "").split() or [""])[0])
+                if len(role) >= 4 and len(st) >= 4 and st.startswith(role):
+                    roles[p["login"]] = p
+                    used.append(w)
+        both = {k: v for k, v in names.items() if k in roles}
+        return list((both or names or roles).values()), bool(roles), bool(names), used
+
+    def _staff_route(self, text):
+        """Is it a task for an employee, not a patient's task of the CRM? A position named («медсестре», «сотруднику») or,
+        for one who may set them, an employee's surname next to «задача / задание / поручи» — and nothing of a patient's
+        task (a call, an invitation, a visit): «задание Смирновой: сдать журнал» is the nurse's even when a patient is
+        a Смирнова too."""
+        t = _low(text)
+        if (re.search(r"перезвон|позвон|набрать|пациент|пригла|на\s+при[её]м|визит|консультац|гигиен|напиши|сообщ|смс", t)
+                or not re.search(r"задач|задани|поруч|напомн", t)):
+            return False
+        if ROLE_RE.search(t):
+            return True
+        if "tasks_assign" not in self._perms():
+            return False    # «задача Смирновой: …» from the CRM's side is a patient's task
+        cands, by_role, by_name, _ = self._employee(text)
+        return bool(cands) and (by_role or (by_name and bool(STAFF_TASK_RE.search(t))))
+
+    @staticmethod
+    def _staff_title(text, used):
+        """What to do, out of «Поставь задачу медсестре Смирновой: проверить стерилизатор завтра до 12:00»."""
+        t = str(text or "")
+        parts = re.split(r"(?<!\d):(?!\d)", t, maxsplit=1)   # «…медсестре: проверить…»; «12:00» is no colon of the kind
+        if len(parts) == 2 and parts[1].strip():
+            t = parts[1]
+        t = re.sub(r"^\s*(?:пожалуйста[,\s]+)?(?:(?:постав\w*|дай|дать|назнач\w*|поруч\w*|созда\w*|добав\w*|напомн\w*|отправ\w*)\s+)?"
+                   r"(?:(?:задач\w*|задани\w*|поручени\w*)\s+)?", "", t, flags=re.I)
+        for w in sorted(set(used), key=len, reverse=True):
+            t = re.sub(r"(?<![\w-])" + re.escape(w) + r"(?:\s+[А-ЯЁ]\.(?:\s*[А-ЯЁ]\.)?)?(?![\w-])", " ", t, flags=re.I)
+        wd = "|".join(WD_RE)
+        for rx in (r"\b(?:до|к|на|в)?\s*(?:сегодня|завтра|послезавтра)\b",
+                   r"\b(?:до|к|в|на)\s+(?:следующ\w+\s+)?(?:" + wd + r")",
+                   r"\b(?:до|к|на|в)?\s*\d{1,2}\s+" + MONTHS_ANY + r"\w*",
+                   r"\b(?:до|к|на|в)?\s*\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\b",
+                   r"\b(?:до|к|в|на)\s+\d{1,2}(?::\d{2})?(?:\s*(?:час\w*|утра|вечера|дня))?\b",
+                   r"\bчерез\s+\S+(?:\s+(?:дн\w*|недел\w*|месяц\w*))?",
+                   r"\b(?:сотрудник\w*|коллег\w*)\b"):
+            t = re.sub(rx, " ", t, flags=re.I)
+        t = " ".join(t.split()).strip(" ,.;:—-")
+        return (t[0].upper() + t[1:]) if t else ""
+
+    @staticmethod
+    def _until(text):
+        """«до 12» / «до 9 утра» / «к 15 часам» → 'HH:MM' (not «до 15 ноября», a date); '' when none."""
+        t = _low(text)
+        m = re.search(r"\b(?:до|к)\s+(\d{1,2})(?:\s*(?:час\w*|ч\b))?(?:\s+(утра|вечера|дня))?(?![\d.:])(?!\s*" + MONTHS_ANY + ")", t)
+        if not m:
+            return ""
+        h = int(m.group(1)) + (12 if m.group(2) in ("вечера", "дня") and int(m.group(1)) < 12 else 0)
+        return f"{h:02d}:00" if h < 24 else ""
+
+    def t_staff_task(self, text, intent, ctx):
+        u = self._user()
+        if not u or not u.get("login"):
+            raise ValueError("Задачи сотрудникам ставят под своей учётной записью — войдите по логину или ПИН-коду.")
+        cands, _, _, used = self._employee(text)
+        if len(cands) > 1:
+            return {"text": "Кому именно? Назовите фамилию, например: «Поставь задачу медсестре Смирновой: …».",
+                    "lines": [f"{p['name']}" + (f" — {p['role_title']}" if p.get("role_title") else "") for p in cands[:12]]}
+        if not cands:
+            pos = ROLE_RE.search(_low(text))
+            raise ValueError(("Такого сотрудника нет среди тех, кто входит в программу: задачи получают сотрудники с учётной записью. "
+                              if pos and pos.group(0) not in ("сотрудник", "коллег") else "") + "Кому поставить задачу? Назовите фамилию или должность: «Поставь задачу медсестре Смирновой: "
+                               "проверить стерилизатор завтра до 12:00».")
+        p = cands[0]
+        title = self._staff_title(text, used)
+        a = intent.get("ai") or {}
+        if not title and a.get("text"):   # the model's text, when the question says it (_ground)
+            title = self._staff_title(str(a["text"]), used)
+        if not title:
+            raise ValueError("Что сделать? Например: «Поставь задачу медсестре: проверить стерилизатор завтра до 12:00».")
+        day, tm = parse_due(text), parse_time(text) or self._until(text)
+        if tm and not day:
+            day = date.today()
+        if day and day < date.today():
+            raise ValueError("Этот день уже прошёл — назовите другой срок.")
+        due = (f"{day.isoformat()} {tm}" if tm else day.isoformat()) if day else ""
+        import staff_tasks  # noqa: PLC0415
+        lines = [f"Кому: {p['name']}" + (f" — {_low(p['role_title'])}" if p.get("role_title") else ""),
+                 f"Срок: {staff_tasks.due_label(due)}"]
+        if self.find_patients(title):
+            lines.append("Не пишите в задаче данные пациентов — она уходит в телефон сотрудника.")
+        f = {"assignee": p["login"], "title": title[:200], "details": "", "due": due, "request_id": "ai-" + uuid.uuid4().hex[:20]}
+        return {"text": f"Поставить задачу «{f['title']}»?", "lines": lines,
+                "action": {"method": "task_add", "args": [f], "ok": "Поставить задачу",
+                           "done": f"Задача поставлена — {_short(p['name'])} увидит её в «Задачах» и в телефоне"}}
 
     # the model gave names and dates in its own fields: put them into the text the tools read
     @staticmethod

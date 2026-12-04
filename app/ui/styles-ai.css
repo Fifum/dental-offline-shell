@@ -27,6 +27,7 @@
   border:1px solid var(--line);border-radius:8px;padding:6px 9px;cursor:pointer;min-width:0}
 .ai-row:hover:not([disabled]){border-color:var(--accent-line)}
 .ai-row[disabled]{cursor:default}
+.ai-row:focus-visible{outline-offset:-2px}  /* .ai-rows scrolls: a ring outside the button would be cut by it */
 .ai-row b{font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-row small{color:var(--muted);font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ai-act{display:flex;gap:8px;margin-top:2px}

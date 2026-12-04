@@ -473,6 +473,13 @@ async def screen_list(t, ids):
     # 3.24.5: «Помощник» open over the schedule (last: it stays open), then «Голос и ИИ» behind it must still be whole
     if await p.evaluate("() => !!document.querySelector('#aiFab:not([hidden])')"):
         out.append(("assistant", "async () => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); show('schedule'); aiToggle(true); }", None))
+        # the answer «как…» from the guide (points and buttons) and a proposed task to an employee, at the bottom of the log
+        ask_ = ("async () => {{ closeModal(); AI.msgs = []; aiToggle(false); show('schedule'); aiToggle(true); "
+                "while (AI.busy) await new Promise(r => setTimeout(r, 50)); await aiAsk({q!r}); }}")
+        out.append(("assistant/howto", ask_.format(q="Как дать задание медсестре?"), None))
+        out.append(("assistant/howto-guide", ask_.format(q="Как подключить телефон?"), None))
+        if await p.evaluate("() => can('tasks_assign')"):
+            out.append(("assistant/staff-task", ask_.format(q="Поставь задачу медсестре: проверить стерилизатор завтра до 12:00"), None))
         if "settings" in views:
             out.append(("assistant/settings-ai", "async () => { closeModal(); show('settings'); settingsGo('ai', {flash: false}); }", None))
     out.append(("tasks", "async () => { closeModal(); await openTasks(); }", None))  # 3.27: the bell's window «Задачи»
