@@ -17,7 +17,9 @@ under /s/api/p/... — the routes of the cloud of the stock (/p/login, /p/pull, 
   rows), marks them done (`task_done`) and, with «tasks_assign», sets one (`task_add`, the list of /p/people); a repeat after
   a lost answer is done once (`phone_local_ops`, by the phone's id of the operation). The rows it
   makes go to the cloud and to the other computers by the ordinary sync. The queues of the cloud app and of this one are
-  separate (separate origins): what one queued goes only to its own address, so nothing is done twice.
+  separate (separate origins): what one queued goes only to its own address, so nothing is done twice;
+- 3.29 «Моя смена»: «Перерыв» / «Закончить перерыв» (`shift` break / back) and the ticks of the shift's checklist (`shift`
+  check); a phone pulls its own `shift_days` (worked out here first, so the day is fresh without the internet) and ticks.
 """
 from __future__ import annotations
 
@@ -55,6 +57,7 @@ STOCK_T = {"materials", "suppliers", "stock_locations", "stock_docs", "stock_mov
 EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"}
 SHIFT_T = "shift_marks"  # 3.26: «Я на месте» / «Ухожу» — each phone sees its own person's
 TASK_T = "staff_tasks"   # 3.27: «Задачи» — given to the person or set by them; every task with «tasks_assign»
+OWN_T = {"shift_days", "shift_checks"}  # 3.29: «Моя смена» — each phone sees its own person's
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
@@ -317,6 +320,11 @@ class PhoneLan:
     def pull(self, u, perms, body):
         m = me(u, perms, self._clinic())  # 3.27: everyone pulls — without the stock only their own marks and tasks
         from stock_cloud import TABLES
+        try:  # 3.29: the person's own days, worked out now (without the internet the cloud's sync does not run)
+            import timesheet
+            timesheet.publish_days(self.db, logins=[u["login"]])
+        except Exception as e:  # noqa: BLE001 — the days are not worth the pull
+            log.warning("shift days: %s", e)
         replica.stamp(self.db, config.node_id())
         try:
             since = int(body.get("since") or 0)
@@ -329,7 +337,7 @@ class PhoneLan:
         out = []
         for r in rows:
             t = r["tbl"]
-            if t == SHIFT_T:  # 3.26: one's own marks of arrival only
+            if t == SHIFT_T or t in OWN_T:  # 3.26: one's own marks of arrival only; 3.29: one's own days and ticks
                 row = json.loads(r["base"]) if r["base"] else None
                 if row is None or str(row.get("login") or "").lower() == str(u["login"]).lower():
                     out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
@@ -406,21 +414,29 @@ class PhoneLan:
 
     # each: what the phone sends (the format of the cloud's opXxx) → the program's own method
     def _shift(self, f, oid, u):
-        """3.26 «Я на месте» / «Ухожу»: the row the cloud would make, put into this computer's timesheet at once."""
+        """3.26 «Я на месте» / «Ухожу»: the row the cloud would make, put into this computer's timesheet at once.
+        3.29: «Перерыв» / «Закончить перерыв» (break / back) and a tick of the shift's checklist (check)."""
         import timesheet
         from datetime import datetime
-        kind = "in" if f.get("what") == "in" else "out" if f.get("what") == "out" else ""
+        at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if f.get("what") == "check":
+            timesheet.publish_days(self.db, logins=[u["login"]])  # (today's list, if the cloud's sync has not run yet)
+            try:
+                r = timesheet.check_item(self.db, str(u["login"]).lower(), str(f.get("item") or "")[:20], bool(f.get("done")), at)
+            except ValueError as e:
+                raise PhoneError(str(e)) from None
+            return {**r, "message": "Отмечено" if r["done"] else "Отметка снята"}
+        kind = str(f.get("what") or "") if f.get("what") in timesheet.KINDS else ""
         if not kind:
             raise PhoneError("Неизвестная отметка")
         lid = str(f.get("location_id") or "")[:60]
         if lid and not self.db.one("SELECT 1 AS x FROM stock_locations WHERE id=? AND active=1", (lid,)):
             raise PhoneError("Кабинет не найден")
-        at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         try:
             timesheet.phone_mark(self.db, str(u["login"]).lower(), kind, at, lid, oid)
         except ValueError as e:
             raise PhoneError(str(e)) from None
-        return {"kind": kind, "at": at, "message": ("Отмечено: вы на месте с " if kind == "in" else "Отмечено: ушли в ") + at[11:16]}
+        return {"kind": kind, "at": at, "message": MARK_MSG[kind] + at[11:16]}
 
     def _task_done(self, f, oid, u):
         """3.27 «Сделано»: the program's own rule — only the one the task was given to."""
@@ -556,6 +572,7 @@ class PhoneLan:
 
 
 SE, SO, SA, EQ = "stock_edit", "stock_ops", "stock_approve", "equipment"
+MARK_MSG = {"in": "Смена начата в ", "out": "Смена завершена в ", "break": "Перерыв с ", "back": "Перерыв закончен в "}  # as the cloud
 OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_PERMS apply too, how)
     "receive": ((SE, SO), "stock_receive", PhoneLan._receive),
     "use": ((SE, SO), "stock_use", PhoneLan._use),

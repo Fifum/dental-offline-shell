@@ -28,8 +28,9 @@ QUIET_COLS = {"updated_at", "synced_at", "created_at", "detail_synced_at", "sear
 
 
 class T:
-    def __init__(self, name, key=("id",), intpk=False, where="", skip=(), refs=None, title=""):
+    def __init__(self, name, key=("id",), intpk=False, where="", skip=(), refs=None, title="", quiet=False):
         self.name, self.where, self.title = name, where, title or name
+        self.quiet = quiet  # 3.29: rows every computer works out the same (shift_days): two versions are not a conflict to show
         self.intpk = intpk
         self.key = key if (not intpk or key != ("id",)) else ("uid",)
         self.skip = set(skip) | ({"id"} if intpk else set())
@@ -122,6 +123,8 @@ TABLES = [
     T("time_marks", title="Отметка прихода и ухода"),
     T("shift_marks", title="Отметка прихода с телефона"),  # 3.26: «Я на месте» / «Ухожу» of a phone (timesheet.apply_phone_marks)
     T("staff_tasks", title="Задача сотруднику"),  # 3.27: «Задачи» (staff_tasks.py) — in the program and in the phone
+    T("shift_days", title="День смены сотрудника", quiet=True),  # 3.29: «Моя смена» — the phone's plan and history (timesheet.py)
+    T("shift_checks", title="Отметка чек-листа смены", quiet=True),  # 3.29: «Задачи на смену» ticked on the phone
     T("staff_settings", key=("k",), title="Настройка табеля"),
     T("motivation_rules", key=("person",), title="Правило мотивации"),
     T("staff_bookings", title="Запись, сделанная сотрудником"),
@@ -226,7 +229,8 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.28"  # 3.28: users.writeoff_approve — «Может утверждать списания» a computer still on 3.27 dropped;
+CATCHUP = "3.29"  # 3.29: shift_days, shift_checks and time_marks.break_min of «Моя смена» on the phone;
+                  # 3.28: users.writeoff_approve — «Может утверждать списания» a computer still on 3.27 dropped;
                   # 3.27: staff_tasks — the tasks a computer still on 3.26 skipped;
                   # 3.26: shift_marks — the marks of the phones a computer still on 3.25 skipped;
                   # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash;
@@ -252,7 +256,8 @@ CATCHUP_COLS = {"materials": ["photo_id",
                           "writeoff_approve"],  # 3.28: «Может утверждать списания» of one employee
                 "stock_requests": ["accepted_by", "accepted_name", "accepted_at"],  # 3.13: «Принята»
                 "payments": ["doctor_id", "visit_id", "treated_on"],  # 3.23: the payment taken before the doctor entered the services
-                "day_reports": ["sender"], "period_reports": ["sender"]}  # 3.24: the computer the report went from
+                "day_reports": ["sender"], "period_reports": ["sender"],  # 3.24: the computer the report went from
+                "time_marks": ["break_min"]}  # 3.29: the break of the day (the phone's «Перерыв»)
 
 
 def _catch_up(conn):
@@ -822,7 +827,7 @@ def _apply_one(conn, t, key, k, it, meta, stats, logging):
                 vv[kk] = max(vv.get(kk, 0), v)
             write_row(conn, t, key, merged)
             _save_meta(conn, t.name, k, _merged_ver(vv, merged), vv, merged, anc, it.get("origin") or dev, avv)
-            if lost:
+            if lost and not t.quiet:
                 log_conflict(conn, t, k, merged or theirs or mine, lost, dev)
                 stats["conflicts"] += len(lost)
             stats["merged"] += 1

@@ -430,6 +430,8 @@ METHOD_PERMS = {
     # 3.27: «Задачи» — one's own for everyone; setting and cancelling with the right
     "tasks": ANY_USER, "task_done": ANY_USER, "task_add": "tasks_assign", "task_cancel": "tasks_assign", "task_people": "tasks_assign",
     "time_mark_save": ("shifts_edit", "staff"), "timesheet_settings_save": ("shifts_edit", "staff"),
+    # 3.29: «Моя смена» — the shift's checklist of each position («Графики работы» → «Чек-лист смены»)
+    "shift_lists": ("shifts_edit", "staff"), "shift_list_save": ("shifts_edit", "staff"),
     # marketing
     "mk_summary": "marketing", "mk_sources": ("marketing", "patients_view", "patients_edit"), "save_mk_sources": "marketing",
     "mk_sources_report": "marketing", "call_list": "marketing", "log_call": "marketing",

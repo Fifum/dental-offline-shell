@@ -52,6 +52,10 @@ nothing of the patients — so the phone shows «Сейчас врач» of the 
 3.27: «Задачи». The rows of `staff_tasks` travel here too: the phone of every employee pulls the tasks given to them or set by
 them (with the right «Задачи сотрудникам: ставить» — every task of the clinic), marks its own done (`task_done`) and, with that
 right, sets one (`task_add`); the computers get those rows back by the ordinary pull.
+
+3.29: «Моя смена». After every sync this computer writes `shift_days` (timesheet.publish_days: each employee's plan, arrival,
+leaving, break and status by day, and the shift's checklist of their position) — only the rows that changed; a phone pulls its
+own. «Перерыв» comes as `shift_marks` «break» / «back», the ticks of the checklist as `shift_checks`.
 """
 from __future__ import annotations
 
@@ -77,7 +81,8 @@ PHONE_URL = config.PHONE_URL
 TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
           "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs",
           "shift_marks",  # 3.26: «Я на месте» / «Ухожу» of the phones
-          "staff_tasks")  # 3.27: «Задачи» — a phone sees its own and the ones its person set (every one with tasks_assign)
+          "staff_tasks",  # 3.27: «Задачи» — a phone sees its own and the ones its person set (every one with tasks_assign)
+          "shift_days", "shift_checks")  # 3.29: «Моя смена» — each phone sees only its own person's days and ticks
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")  # what the phone's `can` reads
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 STAFF_V = 3            # 3.25: the list of the staff — everyone active, every right, the password's hash
@@ -448,6 +453,8 @@ class StockCloud:
                     break
             self._apply_marks()
             self._publish_hours()
+            if self._publish_days():  # 3.29: the phones see their day at once, not a sync later
+                pushed += self._push(h)[0]
             photos = self._photos(h)
             self._phones(h)
             self._publish_lan()
@@ -677,6 +684,15 @@ class StockCloud:
             return timesheet.apply_phone_marks(self.db)
         except Exception as e:  # noqa: BLE001 — a mark is not worth the sync
             log.warning("phone marks: %s", e)
+            return 0
+
+    def _publish_days(self, today=None) -> int:
+        """3.29: the phones' own days (the plan, the fact, the break, the checklist) — sent with the next sync."""
+        try:
+            import timesheet
+            return timesheet.publish_days(self.db, today)
+        except Exception as e:  # noqa: BLE001 — the days are not worth the sync
+            log.warning("shift days: %s", e)
             return 0
 
     def _publish_hours(self, today=None) -> bool:

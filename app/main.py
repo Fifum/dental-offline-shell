@@ -1182,6 +1182,20 @@ class Api:
         import timesheet
         return timesheet.save_settings(self._db, f if isinstance(f, dict) else {})
 
+    # 3.29: «Задачи на смену» — the daily checklist of each position the phone shows in «Моя смена»
+    def shift_lists(self):
+        import auth
+        import timesheet
+        lists = timesheet.checklists(self._db)
+        rs = auth.roles(self._db)
+        return {"roles": [{"key": k, "title": v["title"], "items": lists.get(k, [])} for k, v in
+                          sorted(rs.items(), key=lambda kv: (kv[1].get("sort", 99), kv[1]["title"]))],
+                "max": timesheet.LIST_MAX, "item_max": timesheet.ITEM_MAX}
+
+    def shift_list_save(self, role, items):
+        import timesheet
+        return timesheet.save_checklist(self._db, role, items if isinstance(items, list) else [])
+
     def save_shift(self, f):
         return self._shifts.save(f, self._who())
 

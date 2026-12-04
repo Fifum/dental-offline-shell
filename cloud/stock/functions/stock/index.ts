@@ -26,6 +26,10 @@
 //          without the stock: it gets its own personal rows only): the tasks given to them or set by them, every task with
 //          «tasks_assign». /p/op kind «task_done» {id} (the assignee only) · «task_add» {assignee, title, details, due} (with
 //          tasks_assign; the id is «ST-<op>») · /p/people (with tasks_assign) — whom a task can be given. No patients.
+// My shift: 3.29 «Моя смена» — /p/op kind «shift» {what: break|back} (a break: more rows of shift_marks) and {what: check, item,
+//          done} (a tick of the shift's checklist: a row of shift_checks «login|date|item», only an item of the person's
+//          list of today). The laptops write shift_days (each employee's plan, fact and checklist by day); a phone pulls only
+//          its own person's shift_days and shift_checks.
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
 //          a laptop takes it: /v1/photos (the list, claimed for this laptop) · /v1/photo {id} · /v1/photo_done {ids}.
 import postgres from "npm:postgres@3.4.5";
@@ -35,9 +39,11 @@ const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3,
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks",
-  "staff_tasks"];
+  "staff_tasks", "shift_days", "shift_checks"];
 const SHIFT_T = "shift_marks";  // 3.26: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
 const TASK_T = "staff_tasks";  // 3.27: «Задачи» — each phone sees the tasks of its person (all of them with «tasks_assign»)
+const OWN_T = new Set(["shift_days", "shift_checks"]);  // 3.29: «Моя смена» — each phone sees only its own person's rows
+const DAYS_T = "shift_days", CHECK_T = "shift_checks";
 const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "stock_requests", "stock_approvals", "material_docs"]);
 const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"]);
@@ -671,7 +677,7 @@ async function ppull(ctx: Ctx, f: any) {
   const all = ctx.perms.has("stock_edit") || ctx.perms.has("stock_approve");
   const rows = [];
   for (const x of r.rows) {
-    if (x.t === SHIFT_T) {  // 3.26: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
+    if (x.t === SHIFT_T || OWN_T.has(x.t)) {  // 3.26: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
       if (!x.row || String(x.row.login || "").toLowerCase() === String(ctx.user.login).toLowerCase()) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
       continue;
     }
@@ -1204,23 +1210,47 @@ async function opBarcode(ctx: Ctx, f: any) {
 
 // 3.26 «Я на месте» / «Ухожу»: a row of shift_marks at the clinic's time; the laptops apply it to their timesheet as the button
 // «Я пришёл» of the program. The id comes from the phone's operation, so a repeat after a lost answer is one mark.
+// 3.29 «Моя смена»: «Начать смену» / «Завершить смену» are the same marks; «Перерыв» / «Закончить перерыв» are «break» / «back»
+// (the laptops sum the breaks of a day into the timesheet); «check» ticks an item of the shift's checklist (shift_checks).
+const MARK_MSG: Record<string, string> = { in: "Смена начата в ", out: "Смена завершена в ", break: "Перерыв с ", back: "Перерыв закончен в " };
+function markRule(kind: string, last: string | null) {  // what may follow the day's last mark (app/timesheet.py mark_rule)
+  if (kind === "out" && !["in", "back", "break"].includes(last || "")) return "Сначала начните смену";
+  if (kind === "break" && !["in", "back"].includes(last || "")) return last === "break" ? "Перерыв уже идёт" : "Сначала начните смену";
+  if (kind === "back" && last !== "break") return "Перерыв не начат";
+  return "";
+}
 async function opShift(ctx: Ctx, f: any) {
   need(ctx, ...PHONE_PERMS.filter((x) => x !== "accounting"));
-  const kind = f.what === "in" ? "in" : f.what === "out" ? "out" : "";
+  if (f.what === "check") return opShiftCheck(ctx, f);
+  const kind = ["in", "out", "break", "back"].includes(f.what) ? String(f.what) : "";
   if (!kind) throw new E("Неизвестная отметка");
   const lid = clean(f.location_id, 60);
   if (lid) await place(ctx, lid);
   const at = localNow(ctx), day = at.slice(0, 10), login = String(ctx.user.login).toLowerCase();
-  if (kind === "out") {
+  if (kind !== "in") {
     const [last] = await sql`select data->>'kind' as kind from dd.rows where tenant_id = ${ctx.tenant.id} and tbl = ${SHIFT_T}
                              and data is not null and data->>'login' = ${login} and data->>'date' = ${day}
                              order by data->>'at' desc limit 1`;
-    if (!last || last.kind !== "in") throw new E("Сначала отметьте приход");
+    const why = markRule(kind, last ? last.kind : null);
+    if (why) throw new E(why);
   }
   const id = "SM-" + clean(f.op, 80);
   await write(ctx, [{ t: SHIFT_T, k: ks([id]), row: { id, login, kind, at, date: day, location_id: lid, source: "phone",
     applied_at: null, result: null, created_at: at, updated_at: at } }]);
-  return { id, kind, at, message: (kind === "in" ? "Отмечено: вы на месте с " : "Отмечено: ушли в ") + at.slice(11, 16) };
+  return { id, kind, at, message: MARK_MSG[kind] + at.slice(11, 16) };
+}
+
+// 3.29 a tick of «Задачи на смену»: an item of the person's checklist of today (the laptops put the list into shift_days)
+async function opShiftCheck(ctx: Ctx, f: any) {
+  const at = localNow(ctx), day = at.slice(0, 10), login = String(ctx.user.login).toLowerCase(), item = clean(f.item, 20);
+  const d = await one(ctx, DAYS_T, login + "|" + day);
+  let list: any[] = [];
+  try { list = JSON.parse(String(d?.data?.checklist || "[]")); } catch { list = []; }
+  const it = Array.isArray(list) ? list.find((x: any) => x && x.id === item) : null;
+  if (!it) throw new E("Такого пункта нет в чек-листе смены");
+  const id = login + "|" + day + "|" + item, done = f.done ? 1 : 0;  // (the last tick wins: one person's own row)
+  await write(ctx, [{ t: CHECK_T, k: ks([id]), row: { id, login, date: day, item, title: clean(it.title, 120), done, at, updated_at: at } }]);
+  return { id, item, done: !!done, at, message: done ? "Отмечено" : "Отметка снята" };
 }
 
 // 3.27 «Сделано»: only the one the task was given to; a task done already is answered as done (a repeat), a cancelled one is not

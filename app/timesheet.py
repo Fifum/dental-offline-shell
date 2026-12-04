@@ -18,9 +18,24 @@ A mark is applied the same whatever the order and however many times (`apply_mar
 leaving of the day are kept, an arrival after the leaving opens the day again, a day corrected by hand only gets an empty
 time filled — so two computers write the same day and the merge of time_marks keeps it. A mark made at the computer leaves
 a row too (applied here already), so the phone shows the same day and the other computers put it into their timesheets.
+
+3.29 «Моя смена» on the nurse's phone («Начать смену» / «Перерыв» / «Завершить смену»):
+* a break is two more kinds of `shift_marks`, «break» and «back»; `sync_breaks` sums the breaks of a day from all its marks
+  (the same on every computer, whatever the order) into `time_marks.break_min`, and the timesheet takes it off the hours.
+  A day corrected by hand keeps its break unless it has none. «Обычно 30 мин» is the setting `break_usual`;
+* the phone has no timesheet: every computer with the cloud of the stock writes `shift_days` — one row per employee and day
+  (the plan of «Графики работы», the arrival and the leaving, the break, the hours, the status against the plan, the shift's
+  checklist) for the previous and this month (`publish_days`). The rows are worked out from replicated tables, so two computers
+  write the same thing; a row whose content did not change is not written again, and the table is «quiet» in the replica
+  (two versions of a derived row are not a conflict to show). A phone gets only its own person's rows;
+* «Задачи на смену»: a daily checklist per position the director keeps in the program (`staff_settings` «shift_list:<role>»,
+  [{id, title}]). Today's and later rows of `shift_days` carry the list of the person's position, a past day keeps the one it
+  had. The ticks are rows of `shift_checks` (login, date, item), made by the phone (`check_item`).
 """
 from __future__ import annotations
 
+import json
+import re
 import secrets
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -39,9 +54,20 @@ CREATE TABLE IF NOT EXISTS shift_marks(
     created_at TEXT, updated_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_shift_marks_login ON shift_marks(login, date);
 CREATE TABLE IF NOT EXISTS shift_marks_done(id TEXT PRIMARY KEY, result TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS shift_days(
+    id TEXT PRIMARY KEY, login TEXT, date TEXT, plan_start TEXT, plan_end TEXT, came TEXT, "left" TEXT, break_min INTEGER,
+    fact_min INTEGER, late_min INTEGER, early_min INTEGER, status TEXT, edited INTEGER DEFAULT 0, checklist TEXT,
+    break_usual INTEGER, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_shift_days_login ON shift_days(login, date);
+CREATE TABLE IF NOT EXISTS shift_checks(
+    id TEXT PRIMARY KEY, login TEXT, date TEXT, item TEXT, title TEXT, done INTEGER DEFAULT 0, at TEXT, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_shift_checks_login ON shift_checks(login, date);
 """
 MARK_KEEP_DAYS = 3   # a phone's mark whose employee this computer does not know yet waits this long, then is given up
-DEFAULTS = {"late_grace": 5, "early_grace": 5}
+KINDS = ("in", "out", "break", "back")  # 3.29: «Перерыв» / «Закончить перерыв»
+DEFAULTS = {"late_grace": 5, "early_grace": 5, "break_usual": 30}
+LABELS = {"late_grace": "Допуск опоздания", "early_grace": "Допуск раннего ухода", "break_usual": "Обычный перерыв"}
+LIST_MAX, ITEM_MAX = 30, 120  # the shift's checklist: items of a position, letters of an item
 STATUS = {"ok": "по графику", "late": "опоздание", "early": "ушёл раньше", "absent": "нет отметки", "extra": "вне графика",
           "noleave": "нет ухода", "wait": "ещё не отмечен", "future": "", "untracked": "не отмечается в табеле"}
 
@@ -96,9 +122,9 @@ def save_settings(db, f) -> dict:
                 try:
                     v = int(float(str(f[k]).replace(",", ".")))
                 except (TypeError, ValueError):
-                    raise ValueError("Допуск — число минут") from None
+                    raise ValueError(f"{LABELS[k]} — число минут") from None
                 if not 0 <= v <= 120:
-                    raise ValueError("Допуск: от 0 до 120 минут")
+                    raise ValueError(f"{LABELS[k]}: от 0 до 120 минут")
                 c.execute("""INSERT INTO staff_settings(k, v, updated_at) VALUES(?,?,?)
                              ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=excluded.updated_at""", (k, str(v), _now()))
     return settings(db)
@@ -109,6 +135,8 @@ class Timesheet:
         self.db = db
         with db._lock:
             db.conn.executescript(SCHEMA)
+            if "break_min" not in {r[1] for r in db.conn.execute("PRAGMA table_info(time_marks)")}:  # 3.29: the break
+                db.conn.execute("ALTER TABLE time_marks ADD COLUMN break_min INTEGER")
             db.conn.commit()
 
     # ------------------------------------------------------------ marks --
@@ -178,6 +206,14 @@ class Timesheet:
         came = _hm(f["came"], "Приход") if str(f.get("came") or "").strip() else None
         left = _hm(f["left"], "Уход") if str(f.get("left") or "").strip() else None
         note = str(f.get("note") or "").strip()[:200]
+        brk = None  # 3.29: the break of the day, minutes (not given: the one written stays)
+        if str(f.get("break_min") if f.get("break_min") is not None else "").strip():
+            try:
+                brk = int(float(str(f["break_min"]).replace(",", ".")))
+            except (TypeError, ValueError):
+                raise ValueError("Перерыв — число минут") from None
+            if not 0 <= brk <= 600:
+                raise ValueError("Перерыв: от 0 до 600 минут")
         rid = f"{skey}|{day}"
         with self.db.tx() as c:
             if not came and not left:
@@ -187,9 +223,14 @@ class Timesheet:
                 raise ValueError("Укажите время прихода")
             if left and left < came:
                 raise ValueError("Уход должен быть позже прихода")
-            c.execute("""INSERT INTO time_marks(id, person, date, came, "left", note, by, edited, updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+            if left and brk and brk > _min(left) - _min(came):
+                raise ValueError("Перерыв длиннее рабочего дня")
+            c.execute("""INSERT INTO time_marks(id, person, date, came, "left", note, by, edited, updated_at, break_min)
+                         VALUES(?,?,?,?,?,?,?,?,?,?)
                          ON CONFLICT(id) DO UPDATE SET came=excluded.came, "left"=excluded."left", note=excluded.note,
-                         by=excluded.by, edited=1, updated_at=excluded.updated_at""", (rid, skey, day, came, left, note, who or "", 1, _now()))
+                         by=excluded.by, edited=1, updated_at=excluded.updated_at,
+                         break_min=COALESCE(excluded.break_min, time_marks.break_min)""",
+                      (rid, skey, day, came, left, note, who or "", 1, _now(), brk))
         return self.mark(skey, day)
 
     # ------------------------------------------------------- timesheet --
@@ -243,12 +284,13 @@ class Timesheet:
     @staticmethod
     def _cell(d, pl, m, st, today) -> dict:
         came, left = (m or {}).get("came"), (m or {}).get("left")
+        brk = int((m or {}).get("break_min") or 0)  # 3.29: the break is not worked time
         c = {"plan": list(pl) if pl else None, "came": came, "left": left, "note": (m or {}).get("note") or "",
-             "edited": bool((m or {}).get("edited")), "late": 0, "early": 0, "plan_min": 0, "fact_min": 0}
+             "edited": bool((m or {}).get("edited")), "late": 0, "early": 0, "plan_min": 0, "fact_min": 0, "break": brk}
         if pl:
             c["plan_min"] = max(0, _min(pl[1]) - _min(pl[0]))
         if came and left:
-            c["fact_min"] = max(0, _min(left) - _min(came))
+            c["fact_min"] = max(0, _min(left) - _min(came) - brk)
         if pl and not came:
             c["status"] = "absent" if d < today else "wait" if d == today else "future"
             return c
@@ -298,6 +340,8 @@ def apply_mark(db, u, kind, at) -> str:
     skey = user_person(u)
     if not skey:
         return "нет сотрудника"
+    if kind in ("break", "back"):
+        return "ok"                        # 3.29: the breaks of a day are summed from all its marks (sync_breaks)
     if kind not in ("in", "out"):
         return "неизвестная отметка"
     day, hm = at.date().isoformat(), at.strftime("%H:%M")
@@ -358,19 +402,32 @@ def apply_phone_marks(db, today=None) -> int:
         with db.tx() as c:
             c.execute("INSERT OR IGNORE INTO shift_marks_done(id, result, at) VALUES(?,?,?)", (r["id"], result[:200], _now()))
         done += 1
+    sync_breaks(db, today)
     return done
+
+
+def mark_rule(kind, last) -> str:
+    """What may follow the last mark of the day (None: none yet) — the same rules as the cloud's opShift. → "" or why not."""
+    if kind == "out" and last not in ("in", "back", "break"):
+        return "Сначала начните смену"
+    if kind == "break" and last not in ("in", "back"):
+        return "Перерыв уже идёт" if last == "break" else "Сначала начните смену"
+    if kind == "back" and last != "break":
+        return "Перерыв не начат"
+    return ""
 
 
 def phone_mark(db, login, kind, at, location_id="", op="") -> dict:
     """A phone's mark on this computer (the clinic's Wi-Fi): the row the cloud would make, applied at once."""
-    if kind not in ("in", "out"):
+    if kind not in KINDS:
         raise ValueError("Неизвестная отметка")
     Timesheet(db)
     day = at[:10]
-    if kind == "out":
+    if kind != "in":
         last = db.one("SELECT kind FROM shift_marks WHERE login=? AND date=? ORDER BY at DESC, id DESC LIMIT 1", (login, day))
-        if not last or last["kind"] != "in":
-            raise ValueError("Сначала отметьте приход")
+        why = mark_rule(kind, last and last["kind"])
+        if why:
+            raise ValueError(why)
     rid = "SM-" + (op or secrets.token_hex(8))
     with db.tx() as c:
         c.execute("""INSERT OR IGNORE INTO shift_marks(id, login, kind, at, date, location_id, source, applied_at, result, created_at,
@@ -378,3 +435,204 @@ def phone_mark(db, login, kind, at, location_id="", op="") -> dict:
                                                                     _now(), _now()))
     apply_phone_marks(db)
     return {"id": rid, "kind": kind, "at": at}
+
+
+# ------------------------------------------------------------------ 3.29: «Моя смена» — the break --
+def day_break(marks) -> int:
+    """Minutes of the breaks of one day from its marks [(kind, "YYYY-MM-DD HH:MM:SS")] in time order: a break lasts until the
+    next mark of any other kind (the end of the break, the leaving, coming back); one still open is not counted yet."""
+    total, start = 0, None
+    for kind, at in marks:
+        try:
+            t = datetime.strptime(str(at or "")[:19], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        if kind == "break":
+            start = start or t
+        elif start is not None:
+            total += max(0, int((t - start).total_seconds()))
+            start = None
+    return total // 60
+
+
+def sync_breaks(db, today=None, days=62) -> int:
+    """The breaks of the days with a «Перерыв» of the phone → time_marks.break_min of this computer, worked out from all the
+    marks of the day (whatever the order they came in; the same on every computer). A day corrected by hand keeps its break
+    unless it has none. → how many days were written."""
+    since = ((today or date.today()) - timedelta(days=days)).isoformat()
+    try:
+        rows = db.q("""SELECT login, date, kind, at FROM shift_marks WHERE date>=? AND (login, date) IN
+                       (SELECT login, date FROM shift_marks WHERE date>=? AND kind IN ('break', 'back'))
+                       ORDER BY login, date, at, id""", (since, since))
+    except sqlite3.OperationalError:
+        return 0
+    days_ = {}
+    for r in rows:
+        days_.setdefault((str(r["login"] or "").lower(), r["date"]), []).append((r["kind"], r["at"]))
+    n = 0
+    for (login, day), marks in days_.items():
+        u = db.one("SELECT * FROM users WHERE lower(login)=?", (login,))
+        skey = user_person(dict(u)) if u else None
+        if not skey:
+            continue
+        brk = day_break(marks)
+        with db.tx() as c:
+            cur = c.execute("SELECT break_min, edited FROM time_marks WHERE id=?", (f"{skey}|{day}",)).fetchone()
+            if not cur or (cur["edited"] and cur["break_min"] is not None) or cur["break_min"] == brk:
+                continue
+            c.execute("UPDATE time_marks SET break_min=?, updated_at=? WHERE id=?", (brk, _now(), f"{skey}|{day}"))
+            n += 1
+    return n
+
+
+# ------------------------------------------------------------------ 3.29: the shift's checklist of a position --
+def checklists(db) -> dict:
+    """{role key: [{id, title}]} — «Задачи на смену» the director set for each position."""
+    out = {}
+    try:
+        rows = db.q("SELECT k, v FROM staff_settings WHERE k LIKE 'shift\\_list:%' ESCAPE '\\'")
+    except sqlite3.OperationalError:
+        return out
+    for r in rows:
+        try:
+            items = json.loads(r["v"] or "[]")
+        except ValueError:
+            continue
+        items = [{"id": str(x.get("id") or ""), "title": str(x.get("title") or "")} for x in items if isinstance(x, dict)]
+        out[r["k"][len("shift_list:"):]] = [x for x in items if x["id"] and x["title"]]
+    return out
+
+
+def save_checklist(db, role, items) -> list:
+    """The list of one position: [{id?, title}] in order; an item keeps its id (the ticks of today stay with it), a new one
+    gets one. An empty list removes it."""
+    import auth
+    role = str(role or "")
+    if role not in auth.roles(db):
+        raise ValueError("Должность не найдена")
+    out, seen = [], set()
+    for x in items or []:
+        x = x if isinstance(x, dict) else {"title": x}
+        title = " ".join(str(x.get("title") or "").split())[:ITEM_MAX]
+        if not title:
+            continue
+        iid = str(x.get("id") or "")
+        if not re.fullmatch(r"[a-z0-9]{4,16}", iid) or iid in seen:
+            iid = secrets.token_hex(4)
+        seen.add(iid)
+        out.append({"id": iid, "title": title})
+    if len(out) > LIST_MAX:
+        raise ValueError(f"В чек-листе не больше {LIST_MAX} пунктов")
+    with db.tx() as c:
+        if out:
+            c.execute("""INSERT INTO staff_settings(k, v, updated_at) VALUES(?,?,?)
+                         ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=excluded.updated_at""",
+                      ("shift_list:" + role, json.dumps(out, ensure_ascii=False), _now()))
+        else:
+            c.execute("DELETE FROM staff_settings WHERE k=?", ("shift_list:" + role,))
+    return out
+
+
+def check_item(db, login, item, done, at, day=None) -> dict:
+    """A tick of the shift's checklist (the phone through this computer on the clinic's Wi-Fi; the cloud's opShift «check»
+    writes the same row): only an item of the person's list of that day."""
+    login = str(login or "").lower()
+    day = day or at[:10]
+    r = db.one("SELECT checklist FROM shift_days WHERE id=?", (f"{login}|{day}",))
+    try:
+        items = json.loads((r or {}).get("checklist") or "[]")
+    except ValueError:
+        items = []
+    it = next((x for x in items if isinstance(x, dict) and x.get("id") == item), None)
+    if not it:
+        raise ValueError("Такого пункта нет в чек-листе смены")
+    rid = f"{login}|{day}|{item}"
+    with db.tx() as c:
+        c.execute("""INSERT INTO shift_checks(id, login, date, item, title, done, at, updated_at) VALUES(?,?,?,?,?,?,?,?)
+                     ON CONFLICT(id) DO UPDATE SET done=excluded.done, title=excluded.title, at=excluded.at,
+                     updated_at=excluded.updated_at""", (rid, login, day, item, str(it.get("title") or ""), 1 if done else 0, at, at))
+    return {"id": rid, "item": item, "done": bool(done), "at": at}
+
+
+# ------------------------------------------------------------------ 3.29: the phone's own days --
+DAY_COLS = ("plan_start", "plan_end", "came", "left", "break_min", "fact_min", "late_min", "early_min", "status", "edited",
+            "checklist", "break_usual")
+
+
+def days_window(today=None):
+    """The days the phone gets: from the first of the previous month to tomorrow (the history of two months and the plan)."""
+    t = today or date.today()
+    a = (t.replace(day=1) - timedelta(days=1)).replace(day=1)
+    return a, t + timedelta(days=1)
+
+
+def publish_days(db, today=None, logins=None) -> int:
+    """`shift_days` of every active employee with a login (or only `logins`) for the window: written only where the content
+    changed, so the same rows worked out on two computers make no new versions; rows of the days before the window and of
+    the dismissed are removed. → how many rows were written or removed."""
+    today = today or date.today()
+    ts = Timesheet(db)
+    a, b = days_window(today)
+    st = settings(db)
+    lists = checklists(db)
+    want = None if logins is None else {str(x).lower() for x in logins}
+    users = [dict(u) for u in db.q("SELECT * FROM users WHERE status='active' AND COALESCE(login,'')<>''")]
+    users = [u for u in users if want is None or u["login"].lower() in want]
+    idx = staffref.Index(db)
+    keys = {}
+    for u in users:
+        sk = user_person(u)
+        if sk:
+            keys[local(db, sk, idx)] = u
+    per = {p["key"]: p for p in ts.period(a, b, only=set(keys))["rows"]} if keys else {}
+    t0 = today.isoformat()
+    old = {}
+    for r in db.q("SELECT * FROM shift_days WHERE date BETWEEN ? AND ?", (a.isoformat(), b.isoformat())):
+        if want is None or str(r["login"]).lower() in want:
+            old[r["id"]] = dict(r)
+    new = {}
+    for key, u in keys.items():
+        login = u["login"].lower()
+        cells = (per.get(key) or {}).get("cells") or {}
+        role_list = lists.get(u.get("role") or "") or []
+        for d in sorted(set(cells) | ({t0} if role_list else set())):
+            c = cells.get(d) or {}
+            rid = f"{login}|{d}"
+            pl = c.get("plan") or [None, None]
+            if d >= t0:
+                cl = role_list
+            else:
+                try:
+                    cl = json.loads((old.get(rid) or {}).get("checklist") or "[]")
+                except ValueError:
+                    cl = []
+            new[rid] = {"login": login, "date": d, "plan_start": pl[0], "plan_end": pl[1], "came": c.get("came"),
+                        "left": c.get("left"), "break_min": int(c.get("break") or 0), "fact_min": int(c.get("fact_min") or 0),
+                        "late_min": int(c.get("late") or 0), "early_min": int(c.get("early") or 0),
+                        "status": "" if c.get("status") in (None, "untracked") else c["status"], "edited": 1 if c.get("edited") else 0,
+                        "checklist": json.dumps(cl, ensure_ascii=False, separators=(",", ":")), "break_usual": st["break_usual"]}
+    same = lambda x, y: all(str(x.get(k) if x.get(k) is not None else "") == str(y.get(k) if y.get(k) is not None else "")  # noqa: E731
+                            for k in DAY_COLS)
+    n = 0
+    with db.tx() as c:
+        for rid, v in new.items():
+            if rid in old and same(old[rid], v):
+                continue
+            c.execute(f"""INSERT INTO shift_days(id, login, date, {", ".join(f'"{k}"' for k in DAY_COLS)}, updated_at)
+                          VALUES(?,?,?,{",".join("?" * len(DAY_COLS))},?)
+                          ON CONFLICT(id) DO UPDATE SET {", ".join(f'"{k}"=excluded."{k}"' for k in DAY_COLS)},
+                          updated_at=excluded.updated_at""", (rid, v["login"], v["date"], *[v[k] for k in DAY_COLS], _now()))
+            n += 1
+        gone = [rid for rid in old if rid not in new]
+        for rid in gone:
+            c.execute("DELETE FROM shift_days WHERE id=?", (rid,))
+        n += len(gone)
+        if want is None:  # the days before the window, and whoever is not active any more
+            active = {u["login"].lower() for u in users}
+            stale = [r["id"] for r in c.execute("SELECT id, login, date FROM shift_days").fetchall()
+                     if r["date"] < a.isoformat() or str(r["login"]).lower() not in active]
+            for rid in stale:
+                c.execute("DELETE FROM shift_days WHERE id=?", (rid,))
+            n += len(stale)
+            c.execute("DELETE FROM shift_checks WHERE date<?", (a.isoformat(),))
+    return n
