@@ -598,7 +598,10 @@ class Assistant:
         for s, tk, ck, bk in idx:
             head = any(k in tk or k in ck for k in known)
             cover = sum(idf[k] for k in known if k in tk or k in ck or k in bk)
-            score = sum(idf[k] * (3 * (k in tk) + 1.5 * (k in ck) + min(1.5, 0.5 * bk.get(k, 0))) for k in known)
+            # a point that starts with the word defines it («Табель — приход и уход…»): that is the place, not a chapter
+            # that only mentions it more often («Моя смена»)
+            lead = _hkeys_of(" ".join((x.split() or [""])[0] for x in s["lines"]))
+            score = sum(idf[k] * (3 * (k in tk) + 1.5 * (k in ck) + min(1.5, 0.5 * bk.get(k, 0)) + 2 * (k in lead)) for k in known)
             # a title that names the question wins; else a section that holds every word of it («табель» has no title) —
             # and only when the guide knows every word of the question
             if (head or full) and cover >= (need if head else sum(idf.values()) - 1e-9) and score > top[head]:
