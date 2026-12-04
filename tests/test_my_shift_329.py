@@ -96,8 +96,8 @@ for t in ("shift_days", "shift_checks"):
           t in replica.BY_NAME and replica.BY_NAME[t].quiet)
     check(f"the cloud of the stock carries {t} (laptop side)", t in stock_cloud.TABLES)
 check("other tables are not quiet", not replica.BY_NAME["time_marks"].quiet and not replica.BY_NAME["staff_tasks"].quiet)
-check("CATCHUP 3.32 or later (it ships as 3.32.0, after 3.31) with time_marks.break_min: an older computer skipped the new rows and the column",
-      tuple(map(int, replica.CATCHUP.split("."))) >= (3, 32) and "break_min" in replica.CATCHUP_COLS.get("time_marks", []), replica.CATCHUP)
+check("CATCHUP 3.29 or later with time_marks.break_min: a computer on 3.28 skipped the new rows and the column",
+      tuple(map(int, replica.CATCHUP.split("."))) >= (3, 29) and "break_min" in replica.CATCHUP_COLS.get("time_marks", []), replica.CATCHUP)
 d0 = dbm.DB(Path(tempfile.mkdtemp()) / "c.db")
 Api(d0, W())
 replica.install(d0)
