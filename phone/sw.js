@@ -1,12 +1,14 @@
 /* The app works without the network: its files are kept here, the data is in IndexedDB (app.js).
    3.19: the same file serves the app through the internet (Vercel, at /) and the app on the clinic's Wi-Fi (the computer of the
    clinic, at /s/) — every path is taken from where this file itself lives. */
-const V = "dd-stock-8";
+const V = "dd-stock-9";
 const BASE = self.location.pathname.replace(/sw\.js$/, "");
 const SHELL = ["", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon.svg",
   "icons/icon-192.png", "fonts/inter-latin-400-normal.woff2", "fonts/inter-cyrillic-400-normal.woff2",
   "fonts/inter-latin-600-normal.woff2", "fonts/inter-cyrillic-600-normal.woff2", "fonts/inter-latin-700-normal.woff2",
-  "fonts/inter-cyrillic-700-normal.woff2"].map((x) => BASE + x);
+  "fonts/inter-cyrillic-700-normal.woff2",
+  // 3.25: the pictures of the usual materials («Записать расход» of the nurse)
+  ...["box", "carpule", "syringe", "disinfectant", "gloves", "napkins", "tube", "bottle", "jar"].map((n) => `img/${n}.webp`)].map((x) => BASE + x);
 // the pages that are the app itself (one index.html): its start, /e/<инв. №>, /m/<номер>, /j; others (/s/ca) are pages of their own
 const appPage = (p) => p === BASE || p === BASE + "index.html" || /^(e|m)\/[^/]/.test(p.slice(BASE.length)) || /^j\/?$/.test(p.slice(BASE.length));
 self.addEventListener("install", (e) => e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
@@ -29,7 +31,7 @@ self.addEventListener("fetch", (e) => {
     // fonts and icons do not change — from the cache
     const fresh = () => fetch(r).then((x) => { if (x.ok) { const c = x.clone(); caches.open(V).then((k) => k.put(r, c)); } return x; });
     const rel = u.pathname.slice(BASE.length);
-    e.respondWith(/^(fonts|icons)\//.test(rel) ? caches.match(r).then((hit) => hit || fresh())
+    e.respondWith(/^(fonts|icons|img)\//.test(rel) ? caches.match(r).then((hit) => hit || fresh())
       : fresh().catch(() => caches.match(r)));
   } else if (/(^|\.)jsdelivr\.net$/.test(u.hostname)) {
     // the scanner polyfill and its wasm: versioned URLs, kept forever

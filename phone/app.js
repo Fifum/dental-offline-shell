@@ -34,6 +34,12 @@ const ICON = {
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   cam: '<path d="M4 8h3.5l1.8-2.5h5.4L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.6"/>',
   pic: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/>',
+  // 3.25: the nurse's home and «Записать расход»
+  chevr: '<path d="M9.5 6l6 6-6 6"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+  cart: '<path d="M3 4h2.2l2.2 10.3a1 1 0 0 0 1 .7h8.4a1 1 0 0 0 1-.7L20 7.5H6"/><circle cx="9.5" cy="19.3" r="1.3"/><circle cx="16.5" cy="19.3" r="1.3"/>',
+  truck: '<path d="M3 6.5h11v10H3zM14 10h3.8l3.2 3.3v3.2h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
+  drop: '<path d="M12 3.5s6 6.3 6 10.6a6 6 0 0 1-12 0C6 9.8 12 3.5 12 3.5z"/><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.4"/>',
+  broken: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M12 4l-1.5 4 3 2.5-2 3.5"/>', undo: '<path d="M4 5v5h5"/><path d="M4.6 10A8 8 0 1 1 6 16.5"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -186,7 +192,7 @@ async function doOp(body, title) {
 const idOf = (k) => { try { return JSON.parse(k)[0]; } catch { return k; } };
 function index() {
   D = { mats: new Map(), bar: new Map(), num: new Map(), eq: new Map(), inv: new Map(), locs: new Map(), sups: new Map(), docs: new Map(),
-    moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set() };
+    moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set(), marks: [] };
   for (const { t, k, row } of S.rows.values()) {
     const id = idOf(k);
     if (t === "materials") {
@@ -204,6 +210,7 @@ function index() {
     else if (t === "stock_approvals") D.aps.push(row);
     else if (t === "equipment_events") { if (!D.ev.has(row.equipment_id)) D.ev.set(row.equipment_id, []); D.ev.get(row.equipment_id).push(row); }
     else if (t === "stock_settings") D.set.set(id, row.v);
+    else if (t === "shift_marks") D.marks.push(row);  // 3.25: «Я на месте» / «Ухожу» — only one's own come here
     else if (t === "equipment_docs" && !Number(row.deleted || 0)) D.edocs.add(id);  // 3.16: «EDP-<op>» — a photo of this phone is in the card
     else if (t === "material_docs" && !Number(row.deleted || 0)) D.mdocs.add(id);   // 3.19: «MDP-<op>» — the same for a material
   }
@@ -287,11 +294,13 @@ function page(title, body, opt = {}) {
   stopCam();
   const tab = opt.tab;
   const t = (h, n, label, cls = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}</a>`;
-  app.className = "";
-  app.innerHTML = `<header class="top">${opt.back ? `<button class="back" data-back aria-label="Назад">${ico("back")}</button>` : ""}
-      <h1>${esc(title)}</h1><span id="net" class="net" hidden></span></header><div id="down"></div>${body}
-    <nav class="tabs">${t("#/", "home", "Главная")}${can("stock") ? t("#/stock", "box", "Склад") : "<span></span>"}
+  const nu = nurse();  // 3.25: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom
+  app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
+  const nav = opt.flow ? "" : nu ? `<nav class="tabs n3">${t("#/", "home", "Главная")}${t("#/scan", "scan", "Сканер", "scan")}${t("#/me", "me", "Профиль")}</nav>`
+    : `<nav class="tabs">${t("#/", "home", "Главная")}${can("stock") ? t("#/stock", "box", "Склад") : "<span></span>"}
       ${t("#/scan", "scan", "Скан", "scan")}${can("equipment") ? t("#/eq", "tool", "Оборудование") : "<span></span>"}${t("#/me", "me", "Профиль")}</nav>`;
+  app.innerHTML = (opt.bare ? "" : `<header class="top">${opt.back ? `<button class="back" data-back aria-label="Назад">${ico("back")}</button>` : ""}
+      <h1>${esc(title)}</h1><span id="net" class="net" hidden></span></header><div id="down"></div>`) + body + nav;
   const b = $("[data-back]");
   if (b) b.onclick = () => (history.length > 1 ? history.back() : go("#/"));
   badge();
@@ -666,6 +675,226 @@ function viewHome() {
   $("#hero").onclick = () => go("#/scan");
 }
 
+/* ------------------------------------------------------------------------------------------------ 3.25: the nurse */
+/* The stock of one cabinet without approving or editing the stock (stock_ops alone): the home of big tiles (the design «Д»),
+   the shift («Я на месте» / «Ухожу» — a row of shift_marks, the computers put it into their timesheet), the doctor of the
+   cabinet's chair now (the setting «doc_hours» a computer puts there: the chair, the doctor, the hours — no patients), and
+   «Записать расход» in two steps: the material by its picture, then how many. Plain words, big type, big buttons. */
+const nurse = () => { const p = (S.user && S.user.perms) || []; return p.includes("stock_ops") && !p.includes("stock_edit") && !p.includes("stock_approve"); };
+const nb = (s) => esc(s).replace(/ /g, "&nbsp;");                     // a name of a doctor or a time is never broken
+const qn = (x, unit) => `${q3(x).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}&nbsp;${esc(unit || "шт.")}`;  // «6 шт.» in one piece
+const hmNow = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+const myLogin = () => String((S.user || {}).login || "").toLowerCase();
+const cabKey = () => "cab:" + myLogin();
+const cabinets = () => places().filter((p) => p.id);
+/** The nurse's cabinet: the one chosen on this phone, else the place with a chair where she marked her arrival; "" — the clinic
+ *  has no cabinets (the main stock); null — not known yet (asked before what needs it). */
+function cab() {
+  if (!cabinets().length) return "";
+  const c = LS.get(cabKey());
+  if (c && D.locs.has(c) && Number(D.locs.get(c).active ?? 1)) return c;
+  const ok = (x) => x.kind === "in" && x.location_id && D.locs.has(x.location_id) && Number(D.locs.get(x.location_id).active ?? 1);
+  const m = myMarks().filter(ok), withChair = m.filter((x) => (D.locs.get(x.location_id) || {}).chair);
+  const last = (withChair.length ? withChair : m).slice(-1)[0];
+  return last ? last.location_id : null;
+}
+function chooseCab(then) {
+  const cur = cab();
+  sheet(`<h3>Где вы сегодня работаете?</h3><div class="list">${cabinets().map((p) => `<button class="row big" data-c="${esc(p.id)}"><span class="t"><b>${esc(p.name)}</b>
+      ${p.chair ? `<small>${esc(p.chair)}</small>` : ""}</span>${p.id === cur ? '<span class="chip acc">сейчас</span>' : ""}</button>`).join("")}</div>
+    <button class="btn ghost mt10" data-close>Отмена</button>`, (el, close) => {
+    $$("[data-c]", el).forEach((b) => (b.onclick = () => { LS.set(cabKey(), b.dataset.c); close(); then ? then(b.dataset.c) : route(); }));
+  });
+}
+const withCab = (fn) => { const c = cab(); if (c === null) chooseCab(fn); else fn(c); };
+
+/* the marks of today: the ones from the cloud, the ones made here this session (until the cloud's come) and the queued ones */
+function myMarks(day) {
+  const me = myLogin(), seen = new Set(), out = [];
+  const add = (m) => { if (!m || seen.has(m.id) || (day && m.date !== day)) return; seen.add(m.id); out.push(m); };
+  D.marks.filter((m) => String(m.login || "").toLowerCase() === me).forEach(add);
+  (S.marks || []).filter((m) => m.login === me).forEach(add);
+  for (const q of S.queue) if (q.body.kind === "shift" && !q.error) add({ id: "SM-" + q.op, login: me, kind: q.body.what, at: q.body.at, date: String(q.body.at || "").slice(0, 10), location_id: q.body.location_id || "" });
+  return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+function shiftNow() {
+  const last = myMarks(today()).slice(-1)[0];
+  return !last ? { state: "none" } : { state: last.kind === "out" ? "left" : "in", hm: String(last.at || "").slice(11, 16) };
+}
+async function markShift(what, c) {
+  const op = opId(), at = stamp();
+  const r = await doOp({ op, kind: "shift", what, location_id: c || "", at }, what === "in" ? "Я на месте" : "Ухожу").catch((e) => { toast(e.message, true); return null; });
+  if (r && !r.queued) (S.marks = S.marks || []).push({ id: "SM-" + op, login: myLogin(), kind: what, at: r.at || at, date: (r.at || at).slice(0, 10), location_id: c || "" });
+  if (location.hash === "" || location.hash === "#/") viewNurse();
+}
+
+/* the doctors of the cabinet's chair on a day, from the setting «doc_hours» (null: no cabinet or no chair — no doctor line) */
+const chairNorm = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[\s.,;:«»"'()\-–—№]+/g, " ").trim();
+function doctorsOf(c, day = today()) {
+  const ch = chairNorm((D.locs.get(c || "") || {}).chair);
+  if (!ch) return null;
+  let h = {};
+  try { h = JSON.parse(D.set.get("doc_hours") || "{}") || {}; } catch { /* broken JSON */ }
+  return ((h.days || {})[day] || []).filter((x) => chairNorm(x.chair) === ch).sort((a, b) => String(a.from).localeCompare(String(b.from)));
+}
+function doctorNow(c) {
+  const list = doctorsOf(c);
+  if (!list) return "";
+  const hm = hmNow(), now = list.find((x) => x.from <= hm && hm < x.to), next = list.find((x) => x.from > hm && (!now || x.doctor !== now.doctor));
+  if (now) return `Сейчас врач: ${nb(now.doctor)}` + (next ? ` · с&nbsp;${nb(next.from)} ${nb(next.doctor)}` : "");
+  if (next) return `Врач с&nbsp;${nb(next.from)}: ${nb(next.doctor)}`;
+  return list.length ? "Приёмы врачей на сегодня закончились" : "Сегодня врачей в кабинете нет";
+}
+const dayPlan = (c) => { const l = doctorsOf(c); return l && l.length ? "Сегодня: " + l.map((x) => `${nb(x.doctor)} ${nb(x.from + "–" + x.to)}`).join(", ") : ""; };
+
+/* pictures of materials: a photo sent from this phone, else the usual picture by the words of the name (as the program, stock-nurse.js) */
+const MAT_PIC_RULES = [
+  ["carpule", ["карпул", "анестет", "артикаин", "ультракаин", "убистезин", "септанест", "мепивака", "лидокаин", "скандонест"]],
+  ["syringe", ["шприц", "композит", "flow", "флоу", "пломбир"]], ["disinfectant", ["дез", "антисепт", "спрей", "хлоргекс", "гипохлор"]],
+  ["gloves", ["перчат"]], ["napkins", ["салфет", "полотен", "бумаг", "туалет"]], ["tube", ["тюбик", "паст", "гель", "крем"]],
+  ["bottle", ["флакон", "бонд", "адгез", "жидкост", "праймер", "капл"]], ["jar", ["баноч", "порош", "альгинат", "слепоч", "гипс", "силикон"]],
+];
+const MAT_PIC_CATS = { "пломбировочные материалы": "syringe", "анестезия": "carpule", "эндодонтия": "bottle", "ортопедия и слепочные материалы": "jar",
+  "гигиена и профилактика": "tube", "дезинфекция и стерилизация": "disinfectant", "расходные одноразовые": "gloves", "хозяйственные товары": "napkins" };
+function matPic(m) {
+  const own = S.photos.filter((p) => p.mid === m.id).sort((a, b) => b.at - a.at)[0];
+  if (own) return `<img class="own" src="${esc(own.thumb)}" alt="">`;
+  const n = ` ${String(m.name || "").toLowerCase().replace(/ё/g, "е")} `, c = String(m.category || "").trim().toLowerCase();
+  const r = MAT_PIC_RULES.find(([, w]) => w.some((x) => n.includes(x)));
+  return `<img src="img/${r ? r[0] : MAT_PIC_CATS[c] || "box"}.webp" alt="">`;
+}
+
+/* the home: who, the shift, six big tiles */
+function viewNurse() {
+  const u = S.user || {}, c = cab(), sh = shiftNow();
+  const ready = D.reqs.filter((r) => mine(r) && ["accepted", "partial"].includes(r.status)).length;
+  const tile = (h, sq, icon, label, n) => `<a class="tl" href="${h}" data-tile="${h}"><span class="sq ${sq}">${ico(icon)}</span><b>${label}</b>${n ? `<span class="badge">${n}</span>` : ""}</a>`;
+  const docLine = doctorNow(c), plan = dayPlan(c);
+  const shift = sh.state === "in"
+    ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b>${docLine ? `<small>${docLine}</small>` : ""}</div><button class="out" id="leave">Ухожу</button></div>`
+    : sh.state === "left"
+      ? `<div class="shift off"><span class="dot"></span><div class="t"><b>Ушли в&nbsp;${sh.hm}</b><small>Хорошего вечера!</small></div><button class="out" id="again">Я снова на&nbsp;месте</button></div>`
+      : `<button class="came" id="came">${ico("check")}Я на месте</button>${plan ? `<p class="today">${plan}</p>` : ""}`;
+  page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
+      <button class="who2" id="cab"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${c === null ? "Выберите кабинет" : esc(placeName(c))}${cabinets().length ? ico("chevr") : ""}</small></button>
+      <span id="net" class="net" hidden></span></div><div id="down"></div>
+    ${shift}
+    <div class="tgrid">
+      ${tile("#/use", "info", "drop", "Записать расход")}${tile("#/n/request", "", "cart", "Заказать материалы")}
+      ${tile("#/get", "ok", "truck", "Получить со склада", ready)}${tile("#/n/writeoff", "warn", "broken", "Испорчено или просрочено")}
+      ${tile("#/n/return", "mut", "undo", "Вернуть на склад")}${tile("#/n/cabinet", "mut", "box", "Материалы кабинета")}
+    </div>
+    <p class="small muted mt16">${S.last ? "Обновлено " + new Date(S.last).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "Ещё не обновлялось"}</p>`, { tab: "#/", bare: true });
+  if (cabinets().length) $("#cab").onclick = () => chooseCab();
+  const came = $("#came") || $("#again");
+  if (came) came.onclick = () => withCab((cc) => { came.disabled = true; markShift("in", cc); });
+  if ($("#leave")) $("#leave").onclick = () => { if (confirm("Отметить уход с работы?")) { $("#leave").disabled = true; markShift("out", c); } };
+}
+
+/* the tiles that are the usual forms, with the nurse's cabinet put in */
+function nurseGo(what) {
+  withCab((c) => {
+    const to = { request: `#/do/request?new=1&loc=${encodeURIComponent(c)}`, writeoff: `#/do/writeoff?new=1&loc=${encodeURIComponent(c)}`,
+      return: `#/do/transfer?new=1&from=${encodeURIComponent(c)}&to=`, take: `#/do/transfer?new=1&from=&to=${encodeURIComponent(c)}`,
+      cabinet: `#/stock?loc=${encodeURIComponent(c)}` }[what];
+    if (to) location.replace(to); else go("#/");
+  });
+}
+
+/* «Получить со склада»: my requests the stock is ready to give, the ones waiting for it, and taking it myself */
+function viewGet() {
+  const my = D.reqs.filter((r) => mine(r)), ready = my.filter((r) => ["accepted", "partial"].includes(r.status)), wait = my.filter((r) => r.status === "new");
+  const card = (r) => {
+    let rl = [];
+    try { rl = JSON.parse(r.lines || "[]"); } catch { /* broken JSON */ }
+    const what = rl.slice(0, 4).map((l) => { const m = D.mats.get(l.material_id) || { name: "?", unit: "" }; return `${esc(m.name)} — ${qn(l.qty, m.unit)}`; }).join("<br>");
+    return `<div class="ev"><b>Заявка № ${esc(r.number || "—")}</b> ${chip(RQ_ST, r.status)}<small>${when(r.created_at)}${r.need_date ? " · нужно к " + fmtDate(r.need_date) : ""}</small>
+      <div class="small mt6">${what}${rl.length > 4 ? `<br>и ещё ${rl.length - 4}` : ""}</div>${r.answer ? `<small>Ответ склада: ${esc(r.answer)}</small>` : ""}</div>`;
+  };
+  page("Получить со склада", `${ready.length ? `<div class="note ok">Склад принял заявку — подойдите за материалами.</div><div class="list">${ready.map(card).join("")}</div>`
+      : empty("Готовых к выдаче заявок нет", "Когда склад примет вашу заявку, она появится здесь.")}
+    ${wait.length ? `<div class="sec">Ждут ответа склада</div><div class="list">${wait.map(card).join("")}</div>` : ""}
+    <div class="acts one mt16"><a class="btn soft" href="#/n/request">${ico("cart")}Заказать материалы</a>
+      ${can("transfer") ? `<a class="btn ghost" href="#/n/take">${ico("truck")}Взять со склада в кабинет самой</a>` : ""}</div>`, { back: true });
+}
+
+/* «Записать расход»: 1 — the material by its picture (the frequent ones of the cabinet first, search, scanner); 2 — how many */
+function frequent(c) {
+  const since = new Date(Date.now() - 60 * DAY).toISOString().slice(0, 10), n = new Map();
+  for (const x of D.moves) if ((x.location_id || "") === (c || "") && Number(x.qty) < 0 && String(x.at || "") >= since && ["consume", "visit", "service"].includes(x.kind)) n.set(x.material_id, (n.get(x.material_id) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([id]) => D.mats.get(id)).filter((m) => m && Number(m.active ?? 1) && at(m.id, c) > 0).slice(0, 6);
+}
+const matCard = (m, c) => { const h = at(m.id, c); return `<a class="mat" href="#/use?m=${encodeURIComponent(m.id)}"><span class="pic">${matPic(m)}</span>
+  <span class="nm"><b>${esc(m.name)}</b><small class="${h > 0 ? "" : "none"}">${h > 0 ? `В кабинете: ${qn(h, m.unit)}` : "В кабинете нет"}</small></span></a>`; };
+const stepsBar = (n) => `<div class="steps2"><span class="bars"><i class="on"></i><i class="${n > 1 ? "on" : ""}"></i></span><span>Шаг ${n} из 2</span></div>`;
+function viewUse(qs) {
+  if (!can("use")) return page("Нет доступа", empty("У вашей должности нет на это права"), { back: true });
+  const c = cab();
+  if (c === null) { page("Записать расход", empty("Выберите кабинет", "Расход записывается на материалы вашего кабинета."), { back: true }); return chooseCab(() => viewUse(qs)); }
+  const m = D.mats.get(qs.get("m") || "");
+  if (m) return useQty(m, c);
+  const fr = frequent(c), frIds = new Set(fr.map((x) => x.id));
+  const here = activeMats().filter((x) => at(x.id, c) > 0 && !frIds.has(x.id));
+  page("Записать расход", `${stepsBar(1)}<h2 class="q2">Что использовали?</h2>
+    <div class="srch"><input id="mq" class="inp" type="search" placeholder="Найти по названию" value="${esc(S.uterm || "")}"><button class="sc" id="msc" aria-label="Сканировать">${ico("scan")}</button></div>
+    <div id="mg"></div>`, { back: true, flow: true });
+  const draw = () => {
+    const t = (S.uterm || "").toLowerCase().trim();
+    if (t) {
+      const l = activeMats().filter((x) => [x.name, x.code, x.barcode, x.number].some((v) => String(v || "").toLowerCase().includes(t)))
+        .sort((a, b) => (at(b.id, c) > 0) - (at(a.id, c) > 0)).slice(0, 40);
+      $("#mg").innerHTML = l.length ? `<div class="mgrid mt10">${l.map((x) => matCard(x, c)).join("")}</div>` : empty("Ничего не найдено", "Проверьте название или отсканируйте упаковку.");
+      return;
+    }
+    $("#mg").innerHTML = (fr.length ? `<div class="sec">Часто берёте</div><div class="mgrid">${fr.map((x) => matCard(x, c)).join("")}</div>` : "")
+      + (here.length ? `<div class="sec">${fr.length ? "Ещё в кабинете" : "В кабинете"}</div><div class="mgrid">${here.map((x) => matCard(x, c)).join("")}</div>`
+        : fr.length ? "" : empty("В кабинете пока нет материалов", "Найдите материал по названию или получите его со склада."));
+  };
+  draw();
+  const q = $("#mq");
+  q.oninput = () => { S.uterm = q.value; draw(); };
+  $("#msc").onclick = () => sheet(`<h3>Наведите камеру на упаковку</h3>${camHtml()}<button class="btn ghost" data-close>Отмена</button>`, (el, close) =>
+    bindCam(el, (code) => { const r = resolve(code); if (r && r.t === "m") { close(); go(`#/use?m=${encodeURIComponent(r.id)}`); } else toast(`Код ${code} не найден среди материалов`, true); }));
+}
+function useQty(m, c) {
+  const have = at(m.id, c), unit = m.unit || "шт.";
+  let n = S.useN && S.useN.m === m.id ? S.useN.n : 1;
+  page("Записать расход", `${stepsBar(2)}
+    <div class="one"><span class="pic">${matPic(m)}</span><div class="nm"><b>${esc(m.name)}</b><small class="${have > 0 ? "" : "c-bad"}">В кабинете сейчас: ${qn(have, unit)}</small></div></div>
+    <h2 class="q2">Сколько использовали?</h2>
+    <div class="stepper"><button id="minus" aria-label="Меньше">${ico("minus")}</button>
+      <label class="n"><input id="un" inputmode="decimal" value="${esc(String(n).replace(".", ","))}" aria-label="Количество"><small>${esc(unit)}</small></label>
+      <button id="plus" class="plus" aria-label="Больше">${ico("plus")}</button></div>
+    <div class="qchips">${[1, 2, 3, 5].map((k) => `<button data-n="${k}">${k}</button>`).join("")}</div>
+    <div id="uerr" class="note bad" hidden></div>
+    ${!can("direct") ? `<p class="small muted mt10">Расход проверит менеджер склада — после этого он спишется из кабинета.</p>` : ""}
+    <button class="bottombtn" id="usend"></button>`, { back: true, flow: true });
+  const inp = $("#un"), send = $("#usend"), err = $("#uerr");
+  const val = () => q3(Number(String(inp.value).replace(",", ".").replace(/[^\d.]/g, "")) || 0);
+  const show = () => {
+    n = val(); S.useN = { m: m.id, n };
+    $$("[data-n]").forEach((b) => b.classList.toggle("on", Number(b.dataset.n) === n));
+    const over = n > have;
+    err.hidden = !over && have > 0;
+    err.textContent = have <= 0 ? "Этого материала в кабинете нет — сначала получите его со склада." : over ? `В кабинете только ${q3(have).toLocaleString("ru-RU")} ${unit} — больше записать нельзя.` : "";
+    send.disabled = !(n > 0) || over || have <= 0;
+    send.innerHTML = `${ico("check")}Записать ${n > 0 ? qn(n, unit) : ""}`;
+  };
+  const set = (x) => { inp.value = String(q3(Math.max(0, x))).replace(".", ","); show(); };
+  $("#minus").onclick = () => set(Math.max(1, Math.ceil(val() - 1)));
+  $("#plus").onclick = () => set(Math.floor(val() + 1));
+  $$("[data-n]").forEach((b) => (b.onclick = () => set(Number(b.dataset.n))));
+  inp.oninput = show;
+  show();
+  send.onclick = async () => {
+    send.disabled = true; send.textContent = "Записываю…";
+    try {
+      const r = await doOp({ kind: "use", lines: [{ material_id: m.id, qty: String(n) }], location_id: c, comment: "" }, `Расход: ${m.name}`);
+      if (r) { S.useN = null; S.uterm = ""; location.replace("#/"); }
+    } catch (e) { err.hidden = false; err.textContent = e.message; show(); }
+  };
+}
+
 /* ------------------------------------------------------------------------------------------------ scanner */
 const FORMATS = ["qr_code", "ean_13", "ean_8", "code_128", "code_39", "code_93", "upc_a", "upc_e", "itf", "data_matrix", "codabar"];
 async function detector() {
@@ -774,13 +1003,16 @@ function matRow(m, loc) {
     <span class="n${lowq ? " c-warn" : ""}">${qty(t)} <small>${esc(m.unit || "")}</small></span></a>`;
 }
 function viewStock(qs) {
-  const f = qs.get("f") || "", term = (S.term || "").toLowerCase();
-  let list = f === "low" ? low() : activeMats();
+  const f = qs.get("f") || "", term = (S.term || "").toLowerCase(), loc = qs.has("loc") ? qs.get("loc") || "" : undefined;
+  let list = loc !== undefined ? activeMats().filter((m) => at(m.id, loc) > 0) : f === "low" ? low() : activeMats();
   if (term) list = list.filter((m) => [m.name, m.code, m.barcode, m.category].some((x) => String(x || "").toLowerCase().includes(term)));
-  page("Склад", `<input id="q" class="inp" type="search" placeholder="Название, код или штрихкод" value="${esc(S.term || "")}">
-    <div class="seg my10"><button data-f="" class="${f ? "" : "on"}">Все</button><button data-f="low" class="${f === "low" ? "on" : ""}">Ниже минимума</button>
-      <button data-f="exp">Сроки</button></div>
-    ${list.length ? `<div class="list">${list.slice(0, 300).map((m) => matRow(m)).join("")}</div>` : empty(f === "low" ? "Всё выше минимума" : "Ничего не найдено", term ? "Проверьте название или отсканируйте штрихкод." : "")}`, { tab: "#/stock" });
+  const seg = loc !== undefined ? `<p class="small muted my10">${esc(placeName(loc))} · что сейчас лежит здесь</p>`
+    : `<div class="seg my10"><button data-f="" class="${f ? "" : "on"}">Все</button><button data-f="low" class="${f === "low" ? "on" : ""}">Ниже минимума</button>
+      <button data-f="exp">Сроки</button></div>`;
+  page(loc === undefined ? "Склад" : nurse() ? "Материалы кабинета" : placeName(loc), `<input id="q" class="inp" type="search" placeholder="Название, код или штрихкод" value="${esc(S.term || "")}">
+    ${seg}
+    ${list.length ? `<div class="list">${list.slice(0, 300).map((m) => matRow(m, loc)).join("")}</div>` : empty(loc !== undefined && !term ? "Здесь пока ничего нет" : f === "low" ? "Всё выше минимума" : "Ничего не найдено", term ? "Проверьте название или отсканируйте штрихкод." : "")}`,
+    loc !== undefined ? { back: true } : { tab: "#/stock" });
   const q = $("#q");
   q.oninput = () => { S.term = q.value; clearTimeout(S.tq); S.tq = setTimeout(() => { viewStock(qs); const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
   $$("[data-f]").forEach((b) => (b.onclick = () => go(b.dataset.f === "exp" ? "#/exp" : b.dataset.f ? "#/stock?f=low" : "#/stock")));
@@ -798,7 +1030,7 @@ function viewMaterial(id) {
   page("Материал", `<div class="tag"><div class="code">${esc([m.code, m.barcode].filter(Boolean).join(" · ") || "без кода")}</div><h2>${esc(m.name)}</h2>
       <p>${esc([m.category, m.unit].filter(Boolean).join(" · "))}</p>
       <div class="big"><b class="${Number(m.min_qty) > 0 && t < Number(m.min_qty) ? "c-warn" : ""}">${qty(t)}</b><span>${esc(m.unit || "")} на складе${Number(m.min_qty) > 0 ? ` · минимум ${qty(m.min_qty)}` : ""}</span></div></div>
-    <div class="acts">${can("use") ? act("#/do/use" + ref, "Расход") : ""}${can("use") ? act("#/do/writeoff" + ref, "Списать") : ""}
+    <div class="acts">${can("use") ? (nurse() ? act(`#/use?m=${encodeURIComponent(id)}`, "Записать расход") : act("#/do/use" + ref, "Расход")) : ""}${can("use") ? act("#/do/writeoff" + ref, "Списать") : ""}
       ${can("receive") ? act("#/do/receive" + ref, "Приход") : ""}${can("request") ? act("#/do/request" + ref, "В заявку") : ""}
       ${can("transfer") ? act("#/do/transfer" + ref, "Выдать в кабинет") : ""}${can("barcode") ? `<button class="btn ghost" id="bar">${m.barcode ? "Заменить штрихкод" : "Привязать штрихкод"}</button>` : ""}</div>
     ${can("photo_mat") && Number(m.active ?? 1) ? photoBlock(S.photos.filter((p) => p.mid === id), "Фото материала") : ""}
@@ -864,6 +1096,7 @@ function viewForm(kind, qs) {
   if (!F || F.kind !== kind || qs.get("new")) {
     F = S.form = { kind, lines: [], location_id: "", from_id: "", to_id: "", reason: "", comment: "", priority: "normal", need_date: "", number: "", supplier_id: "", request_ids: [] };
     if (qs.get("m")) F.lines.push({ material_id: qs.get("m"), qty: kind === "receive" ? "" : 1 });
+    for (const [q, k] of [["loc", "location_id"], ["from", "from_id"], ["to", "to_id"]]) if (qs.has(q)) F[k] = qs.get(q) || "";  // 3.25: the nurse's cabinet
     if (qs.get("rq")) {
       const r = D.reqs.find((x) => x.id === qs.get("rq"));
       if (r) {
@@ -873,8 +1106,12 @@ function viewForm(kind, qs) {
         F.lines = rl.map((l) => ({ material_id: l.material_id, qty: q3(Math.max(0, Number(l.qty) - Number(iss[l.material_id] || 0))) })).filter((l) => l.qty > 0);
       }
     }
-    if (kind === "transfer" && !F.to_id) { const c = places().find((p) => p.id); F.to_id = c ? c.id : ""; }
+    if (kind === "transfer" && !F.to_id && !qs.has("to")) { const c = places().find((p) => p.id); F.to_id = c ? c.id : ""; }
   }
+  // 3.25: the nurse's words for the same forms
+  const nt = nurse() ? { writeoff: ["Испорчено или просрочено", "Отправить на списание"], request: ["Заказать материалы", "Отправить заявку"],
+    use: ["Записать расход", "Записать"], transfer: F.to_id ? ["Взять со склада", "Взять в кабинет"] : ["Вернуть на склад", "Вернуть на склад"] }[kind] : null;
+  const title = nt ? nt[0] : cfg.title, btnText = nt ? nt[1] : cfg.btn;
   const P = places(), src = kind === "transfer" ? F.from_id : F.location_id;
   const sel = (name, val, list) => `<select class="inp" data-f="${name}">${list.map((p) => `<option value="${esc(p.id)}" ${p.id === val ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`;
   const lineHtml = (l, i) => {
@@ -886,7 +1123,7 @@ function viewForm(kind, qs) {
       ${kind === "receive" ? `<div class="more"><input class="inp" inputmode="decimal" data-l="${i}" data-k="price" value="${esc(l.price ?? "")}" placeholder="цена, ₽">
         <input class="inp" data-l="${i}" data-k="lot" value="${esc(l.lot || "")}" placeholder="партия"><input class="inp" data-l="${i}" data-k="expires" value="${esc(l.expires || "")}" placeholder="годен до"></div>` : ""}</div>`;
   };
-  page(cfg.title, `
+  page(title, `
     ${kind === "transfer" ? `<label class="fld"><span>Откуда</span>${sel("from_id", F.from_id, P)}</label><label class="fld"><span>Куда</span>${sel("to_id", F.to_id, P)}</label>`
       : `<label class="fld"><span>${kind === "request" ? "Для кабинета" : kind === "receive" ? "Куда принять" : "Откуда"}</span>${sel("location_id", F.location_id, P)}</label>`}
     ${kind === "receive" ? `<label class="fld"><span>Поставщик</span><select class="inp" data-f="supplier_id"><option value="">— не указан —</option>${[...D.sups.values()].filter((s) => Number(s.active ?? 1))
@@ -904,7 +1141,7 @@ function viewForm(kind, qs) {
     ${kind === "use" && !can("direct") ? `<div class="note">Расход уйдёт менеджеру склада на согласование и спишется после проверки.</div>` : ""}
     ${kind === "writeoff" && !can("direct") ? `<div class="note">Списание уйдёт менеджеру склада на согласование.</div>` : ""}
     <div id="ferr" class="note bad" hidden></div>
-    <button class="btn mt6" id="send">${cfg.btn}</button>`, { back: true });
+    <button class="btn mt6" id="send">${btnText}</button>`, { back: true });
   $$("[data-f]").forEach((el) => (el.onchange = el.oninput = () => { F[el.dataset.f] = el.value; if (el.tagName === "SELECT") viewForm(kind, new URLSearchParams()); }));
   $$("[data-l]").forEach((el) => (el.oninput = () => { F.lines[+el.dataset.l][el.dataset.k] = el.value; }));
   $$("[data-del]").forEach((b) => (b.onclick = () => { F.lines.splice(+b.dataset.del, 1); viewForm(kind, new URLSearchParams()); }));
@@ -929,9 +1166,9 @@ function viewForm(kind, qs) {
     if (kind === "request") Object.assign(body, { priority: F.priority, need_date: F.need_date });
     b.disabled = true; b.textContent = "Отправляю…";
     try {
-      const r = await doOp(body, cfg.title);
+      const r = await doOp(body, title);
       if (r) { S.form = null; go(kind === "request" ? "#/reqs" : kind === "use" && r.status === "pending" ? "#/aps" : "#/"); }
-    } catch (e) { b.disabled = false; b.textContent = cfg.btn; fail(e.message); }
+    } catch (e) { b.disabled = false; b.textContent = btnText; fail(e.message); }
   };
 }
 
@@ -1193,7 +1430,10 @@ function route() {
   if (p[0] === "pin") return viewPin();
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
-    case undefined: return viewHome();
+    case undefined: return nurse() ? viewNurse() : viewHome();
+    case "use": return viewUse(qs);                 // 3.25: the nurse's «Записать расход»
+    case "get": return viewGet();
+    case "n": return nurseGo(p[1]);
     case "scan": return viewScan();
     case "stock": return viewStock(qs);
     case "m": return viewMaterial(id);
@@ -1212,7 +1452,7 @@ function route() {
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|use|n\/)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

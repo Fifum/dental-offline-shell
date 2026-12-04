@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS phone_local_fails(k TEXT PRIMARY KEY, n INTEGER DEFAU
 STOCK_T = {"materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
            "stock_requests", "stock_approvals", "material_docs"}
 EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"}
+SHIFT_T = "shift_marks"  # 3.25: «Я на месте» / «Ухожу» — each phone sees its own person's
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
@@ -296,6 +297,11 @@ class PhoneLan:
         out = []
         for r in rows:
             t = r["tbl"]
+            if t == SHIFT_T:  # 3.25: one's own marks of arrival only
+                row = json.loads(r["base"]) if r["base"] else None
+                if row is None or str(row.get("login") or "").lower() == str(u["login"]).lower():
+                    out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
+                continue
             if not ((m["can"]["stock"] and t in STOCK_T) or (m["can"]["equipment"] and t in EQUIP_T)):
                 continue
             row = replica.hide(t, json.loads(r["base"])) if r["base"] else None
@@ -360,6 +366,23 @@ class PhoneLan:
         return res
 
     # each: what the phone sends (the format of the cloud's opXxx) → the program's own method
+    def _shift(self, f, oid, u):
+        """3.25 «Я на месте» / «Ухожу»: the row the cloud would make, put into this computer's timesheet at once."""
+        import timesheet
+        from datetime import datetime
+        kind = "in" if f.get("what") == "in" else "out" if f.get("what") == "out" else ""
+        if not kind:
+            raise PhoneError("Неизвестная отметка")
+        lid = str(f.get("location_id") or "")[:60]
+        if lid and not self.db.one("SELECT 1 AS x FROM stock_locations WHERE id=? AND active=1", (lid,)):
+            raise PhoneError("Кабинет не найден")
+        at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            timesheet.phone_mark(self.db, str(u["login"]).lower(), kind, at, lid, oid)
+        except ValueError as e:
+            raise PhoneError(str(e)) from None
+        return {"kind": kind, "at": at, "message": ("Отмечено: вы на месте с " if kind == "in" else "Отмечено: ушли в ") + at[11:16]}
+
     def _receive(self, f, oid, u):
         did = self.api.stock_receive({k: f.get(k) for k in ("lines", "date", "location_id", "supplier_id", "number", "comment",
                                                             "nodoc") if k in f})
@@ -495,4 +518,5 @@ OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_
     "barcode": ((SE,), "material_set", PhoneLan._barcode),
     "equipment_photo": ((EQ,), "equipment_photo_add", PhoneLan._equipment_photo),
     "material_photo": ((SE, SO), "material_doc_add", PhoneLan._material_photo),
+    "shift": (("stock_view", SE, SO, SA, EQ), None, PhoneLan._shift),  # 3.25: anyone who signs in on a phone
 }

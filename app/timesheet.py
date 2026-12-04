@@ -9,9 +9,16 @@ People are the same as in the schedules (shifts.people): a doctor from Dentist P
 A staff account is stored under its login («login:<login>»), not under the local integer id, because integer ids of
 accounts differ between computers; the screens get the usual «u:<id>» keys. Since 3.6.1 the work schedules are stored
 the same way (staffref.py).
+
+3.25: «Я на месте» / «Ухожу» on the phone of the employee (phone/, the nurse's home). The phone does not write the timesheet:
+it leaves a row in `shift_marks` (the cloud of the stock or this computer on the clinic's Wi-Fi), the rows travel like every
+replicated table, and every computer applies a row it has not applied yet with the same `clock` as the button of the program
+(`apply_phone_marks`), at the time the phone pressed it. Two computers applying the same row write the same arrival, so the
+merge of time_marks keeps it. A mark made at the computer leaves a row too (already applied), so the phone shows the same day.
 """
 from __future__ import annotations
 
+import secrets
 import sqlite3
 from datetime import date, datetime, timedelta
 
@@ -24,7 +31,12 @@ CREATE TABLE IF NOT EXISTS time_marks(
     updated_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_time_marks_date ON time_marks(date);
 CREATE TABLE IF NOT EXISTS staff_settings(k TEXT PRIMARY KEY, v TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS shift_marks(
+    id TEXT PRIMARY KEY, login TEXT, kind TEXT, at TEXT, date TEXT, location_id TEXT, source TEXT, applied_at TEXT, result TEXT,
+    created_at TEXT, updated_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_shift_marks_login ON shift_marks(login, date);
 """
+MARK_KEEP_DAYS = 3   # a phone's mark whose employee this computer does not know yet waits this long, then is given up
 DEFAULTS = {"late_grace": 5, "early_grace": 5}
 STATUS = {"ok": "по графику", "late": "опоздание", "early": "ушёл раньше", "absent": "нет отметки", "extra": "вне графика",
           "noleave": "нет ухода", "wait": "ещё не отмечен", "future": "", "untracked": "не отмечается в табеле"}
@@ -99,7 +111,7 @@ class Timesheet:
     def mark(self, skey, day) -> dict | None:
         return self.db.one("SELECT * FROM time_marks WHERE id=?", (f"{skey}|{day}",))
 
-    def clock(self, u, kind, now=None) -> dict:
+    def clock(self, u, kind, now=None, source="pc") -> dict:
         """«Я пришёл» / «Я ушёл» of the signed-in employee. Coming back after leaving reopens the day."""
         skey = user_person(u)
         if not skey:
@@ -124,6 +136,11 @@ class Timesheet:
                 if hm < cur["came"]:
                     hm = cur["came"]
                 c.execute('UPDATE time_marks SET "left"=?, updated_at=? WHERE id=?', (hm, _now(), cur["id"]))
+            if source == "pc" and u.get("login"):  # 3.25: the phone of the employee shows the same day
+                at = now.strftime("%Y-%m-%d %H:%M:%S")
+                c.execute("""INSERT OR IGNORE INTO shift_marks(id, login, kind, at, date, location_id, source, applied_at, result,
+                             created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                          (f"SMC-{secrets.token_hex(6)}", str(u["login"]).lower(), kind, at, day, "", "pc", _now(), "ok", _now(), _now()))
         return self.me(u, now)
 
     def me(self, u, now=None) -> dict:
@@ -265,3 +282,58 @@ class Timesheet:
             out.append({"name": p["name"], "plan_h": t["plan_h"], "fact_h": t["fact_h"], "late_n": t["late_n"], "late_min": t["late_min"],
                         "early_n": t["early_n"], "absent_n": t["absent_n"], "noleave_n": t["noleave_n"], "extra_n": t["extra_n"]})
         return out
+
+
+# ------------------------------------------------------------------ 3.25: the marks of the phones --
+def apply_phone_marks(db, today=None) -> int:
+    """Put the phones' «Я на месте» / «Ухожу» (shift_marks not applied here yet) into the timesheet, oldest first, at the
+    time the phone pressed it. → how many were applied. A mark of an employee this computer does not know (the staff have
+    not come here yet) waits MARK_KEEP_DAYS, then is marked as given up."""
+    ts = Timesheet(db)
+    rows = db.q("SELECT * FROM shift_marks WHERE COALESCE(applied_at,'')='' ORDER BY at, id")
+    if not rows:
+        return 0
+    today = today or date.today()
+    done = 0
+    for r in rows:
+        result = "ok"
+        try:
+            at = datetime.strptime(str(r["at"] or "")[:19], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            at, result = None, "неверное время отметки"
+        u = db.one("SELECT * FROM users WHERE login=? AND status='active'", (str(r["login"] or "").lower(),))
+        if at and not u:
+            if (today - at.date()).days <= MARK_KEEP_DAYS:
+                continue
+            result = "сотрудник не найден на этом компьютере"
+        elif at:
+            try:
+                ts.clock(dict(u), r["kind"], now=at, source="phone")
+            except ValueError as e:      # «Сначала отметьте приход»: the row is kept with why
+                result = str(e)[:200]
+            except sqlite3.Error as e:   # the answer after the mark (work_shifts of an old database): the mark is in
+                result = "ok" if db.one("SELECT 1 AS x FROM time_marks WHERE date=?", (at.date().isoformat(),)) else str(e)[:200]
+        with db.tx() as c:
+            c.execute("UPDATE shift_marks SET applied_at=?, result=?, updated_at=? WHERE id=? AND COALESCE(applied_at,'')=''",
+                      (_now(), result, _now(), r["id"]))
+        done += 1
+    return done
+
+
+def phone_mark(db, login, kind, at, location_id="", op="") -> dict:
+    """A phone's mark on this computer (the clinic's Wi-Fi): the row the cloud would make, applied at once."""
+    if kind not in ("in", "out"):
+        raise ValueError("Неизвестная отметка")
+    Timesheet(db)
+    day = at[:10]
+    if kind == "out":
+        last = db.one("SELECT kind FROM shift_marks WHERE login=? AND date=? ORDER BY at DESC, id DESC LIMIT 1", (login, day))
+        if not last or last["kind"] != "in":
+            raise ValueError("Сначала отметьте приход")
+    rid = "SM-" + (op or secrets.token_hex(8))
+    with db.tx() as c:
+        c.execute("""INSERT OR IGNORE INTO shift_marks(id, login, kind, at, date, location_id, source, applied_at, result, created_at,
+                     updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (rid, login, kind, at, day, location_id or "", "phone", None, None,
+                                                                    _now(), _now()))
+    apply_phone_marks(db)
+    return {"id": rid, "kind": kind, "at": at}

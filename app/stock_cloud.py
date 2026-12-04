@@ -35,6 +35,11 @@ change (the server wakes the worker), not only with the minute's sync.
 phones of the clinic (/v1/phones: the hashes of their tokens and of their own PINs) for its own copy, and says where it answers
 the phones on the Wi-Fi (the replicated setting of the stock `lan:<node>`: the cloud app shows «Склад через Wi-Fi клиники»).
 Photos of materials from the phones come into the photos of the card (material_docs «MDP-<id>»), as those of equipment do.
+
+3.25: the nurse's phone. «Я на месте» / «Ухожу» come down as rows of `shift_marks`, and every computer puts them into its
+timesheet (timesheet.apply_phone_marks). The computer that talks to Dentist Plus (dp_main «main» or «solo») puts the doctors'
+hours of today and tomorrow by chair into the replicated setting of the stock `doc_hours` — the chair, the doctor, the hours,
+nothing of the patients — so the phone shows «Сейчас врач» of the nurse's cabinet (stock_locations.chair).
 """
 from __future__ import annotations
 
@@ -58,7 +63,8 @@ log = logging.getLogger("stock_cloud")
 DEFAULT_URL = "https://jdqlcvmcfqtvzuymxhgg.supabase.co/functions/v1/stock"
 PHONE_URL = config.PHONE_URL
 TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
-          "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs")
+          "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs",
+          "shift_marks")  # 3.25: «Я на месте» / «Ухожу» of the phones
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 INTERVAL = 60          # seconds between syncs
@@ -128,6 +134,37 @@ class Store:
         for k, v in d.items():
             out["stock_cloud_" + k] = config.protect(v) if k in self.SECRET and v else v
         config.save_settings(out)
+
+
+def short_name(name: str) -> str:
+    """«Иванов Андрей Петрович» → «Иванов А. П.» (the initials held together, so a phone never breaks them)."""
+    w = str(name or "").split()
+    if len(w) < 2:
+        return str(name or "").strip()
+    return w[0] + " " + " ".join(x[0].upper() + "." for x in w[1:3] if x)
+
+
+def doctor_hours(db, today=None) -> dict:
+    """{"days": {date: [{"chair", "doctor", "from", "to"}]}} of today and tomorrow from dp_schedule: the chair by its title
+    in Dentist Plus (meta dp_chairs — as the cabinets name it, stock_locations.chair); a shift without a chair is left out."""
+    import datetime as _dt
+    d0 = today or _dt.date.today()
+    days = [d0.isoformat(), (d0 + _dt.timedelta(days=1)).isoformat()]
+    try:
+        chairs = {str(x.get("id")): str(x.get("title") or x.get("name") or "").strip()
+                  for x in json.loads(db.meta_get("dp_chairs") or "[]") if isinstance(x, dict)}
+    except (ValueError, TypeError):
+        chairs = {}
+    names = {str(r["id"]): r["name"] or "" for r in db.q("SELECT id, name FROM doctors")}
+    out = {d: [] for d in days}
+    for r in db.q("SELECT doctor_id, day, chair_id, time_from, time_to FROM dp_schedule WHERE day IN (?, ?) "
+                  "ORDER BY day, time_from, doctor_id", days):
+        chair = chairs.get(str(r["chair_id"] or ""), "")
+        if not chair or not names.get(str(r["doctor_id"])):
+            continue
+        out[r["day"]].append({"chair": chair, "doctor": short_name(names[str(r["doctor_id"])]),
+                              "from": str(r["time_from"] or "")[:5], "to": str(r["time_to"] or "")[:5]})
+    return {"days": out}
 
 
 def clinic_secret(key: bytes) -> str:
@@ -395,6 +432,8 @@ class StockCloud:
                 pushed += n
                 if not rejected and not full:
                     break
+            self._apply_marks()
+            self._publish_hours()
             photos = self._photos(h)
             self._phones(h)
             self._publish_lan()
@@ -615,6 +654,39 @@ class StockCloud:
             return True
         except Exception as e:  # noqa: BLE001 — no stock tables yet
             log.info("lan setting: %s", e)
+            return False
+
+    # ------------------------------------------------- 3.25: the nurse's phone --
+    def _apply_marks(self) -> int:
+        try:
+            import timesheet
+            return timesheet.apply_phone_marks(self.db)
+        except Exception as e:  # noqa: BLE001 — a mark is not worth the sync
+            log.warning("phone marks: %s", e)
+            return 0
+
+    def _publish_hours(self, today=None) -> bool:
+        """The doctors' hours of today and tomorrow by chair → the setting `doc_hours` (only when they changed, and only on
+        the computer that talks to Dentist Plus: the others have a copy of its schedule, two writers would clash)."""
+        try:
+            import dp_main
+            if dp_main.role(self.db) not in ("main", "solo") or not dp_main._has_login():
+                return False  # (a computer without the login of Dentist Plus has no schedule of its own to tell)
+            v = doctor_hours(self.db, today)
+            old = self.db.one("SELECT v FROM stock_settings WHERE k='doc_hours'")
+            try:
+                same = old and (json.loads(old["v"]) or {}).get("days") == v["days"]
+            except (ValueError, TypeError, AttributeError):
+                same = False
+            if same:
+                return False
+            now = time.strftime("%Y-%m-%d %H:%M:%S")
+            with self.db.tx() as c:
+                c.execute("INSERT OR REPLACE INTO stock_settings(k, v, updated_at) VALUES('doc_hours', ?, ?)",
+                          (json.dumps({**v, "at": now}, ensure_ascii=False), now))
+            return True
+        except Exception as e:  # noqa: BLE001 — no schedule tables yet
+            log.info("doctor hours: %s", e)
             return False
 
     # ------------------------------------------------- 3.18.3: my phone --

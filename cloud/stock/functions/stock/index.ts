@@ -15,6 +15,9 @@
 //          /p/me · /p/pull {since} · /p/op {op, kind, id, …} · /p/logout (X-DD-Session)
 //          3.18.3: /p/pair_info {token} · /p/pair {token, pin, name} → a phone bound to that person, signed in at once ·
 //          /p/login {pin} on a bound phone (the person is the phone's) · /p/pin {old, pin} (X-DD-Session) — a new PIN
+// Shift:   3.25 /p/op kind «shift» {what: in|out, location_id} — a row of shift_marks; the laptops put it into their
+//          timesheet (app/timesheet.py apply_phone_marks). The doctors' hours by chair come from a laptop as stock_settings
+//          «doc_hours» (no patients).
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
 //          a laptop takes it: /v1/photos (the list, claimed for this laptop) · /v1/photo {id} · /v1/photo_done {ids}.
 import postgres from "npm:postgres@3.4.5";
@@ -23,7 +26,8 @@ const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3,
 
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
-  "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs"];
+  "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks"];
+const SHIFT_T = "shift_marks";  // 3.25: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
 const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "stock_requests", "stock_approvals", "material_docs"]);
 const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"]);
@@ -636,6 +640,10 @@ async function ppull(ctx: Ctx, f: any) {
   const all = ctx.perms.has("stock_edit") || ctx.perms.has("stock_approve");
   const rows = [];
   for (const x of r.rows) {
+    if (x.t === SHIFT_T) {  // 3.25: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
+      if (!x.row || String(x.row.login || "").toLowerCase() === String(ctx.user.login).toLowerCase()) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
+      continue;
+    }
     const ok = (m.can.stock && STOCK_T.has(x.t)) || (m.can.equipment && EQUIP_T.has(x.t));
     if (!ok) continue;
     if ((x.t === "stock_requests" || x.t === "stock_approvals") && !all && x.row && x.row.created_by !== ctx.user.login) continue;
@@ -1154,11 +1162,32 @@ async function opBarcode(ctx: Ctx, f: any) {
   return { id: m.data.id, message: "Штрихкод привязан" };
 }
 
+// 3.25 «Я на месте» / «Ухожу»: a row of shift_marks at the clinic's time; the laptops apply it to their timesheet as the button
+// «Я пришёл» of the program. The id comes from the phone's operation, so a repeat after a lost answer is one mark.
+async function opShift(ctx: Ctx, f: any) {
+  need(ctx, ...PHONE_PERMS.filter((x) => x !== "accounting"));
+  const kind = f.what === "in" ? "in" : f.what === "out" ? "out" : "";
+  if (!kind) throw new E("Неизвестная отметка");
+  const lid = clean(f.location_id, 60);
+  if (lid) await place(ctx, lid);
+  const at = localNow(ctx), day = at.slice(0, 10), login = String(ctx.user.login).toLowerCase();
+  if (kind === "out") {
+    const [last] = await sql`select data->>'kind' as kind from dd.rows where tenant_id = ${ctx.tenant.id} and tbl = ${SHIFT_T}
+                             and data is not null and data->>'login' = ${login} and data->>'date' = ${day}
+                             order by data->>'at' desc limit 1`;
+    if (!last || last.kind !== "in") throw new E("Сначала отметьте приход");
+  }
+  const id = "SM-" + clean(f.op, 80);
+  await write(ctx, [{ t: SHIFT_T, k: ks([id]), row: { id, login, kind, at, date: day, location_id: lid, source: "phone",
+    applied_at: null, result: null, created_at: at, updated_at: at } }]);
+  return { id, kind, at, message: (kind === "in" ? "Отмечено: вы на месте с " : "Отмечено: ушли в ") + at.slice(11, 16) };
+}
+
 const OPS: Record<string, (ctx: Ctx, f: any) => Promise<any>> = {
   receive: opReceive, use: opUse, decide: opDecide, approval_cancel: opApprovalCancel, request: opRequest,
   request_accept: opRequestStatus, request_reject: opRequestStatus, request_cancel: opRequestStatus, transfer: opTransfer,
   equipment_set: opEquipmentSet, equipment_inventory: opEquipmentInventory, equipment_event: opEquipmentEvent, barcode: opBarcode,
-  equipment_photo: opEquipmentPhoto, material_photo: opMaterialPhoto,
+  equipment_photo: opEquipmentPhoto, material_photo: opMaterialPhoto, shift: opShift,
 };
 
 // {op: the phone's own id of the operation (a repeat after a lost answer is done once), kind, id: the row it is about, …}

@@ -120,6 +120,7 @@ TABLES = [
     T("dp_settings", key=("k",), title="Настройка переноса в Dentist Plus"),
     # 3.4: the timesheet, the administrators' motivation and the week / month report already sent
     T("time_marks", title="Отметка прихода и ухода"),
+    T("shift_marks", title="Отметка прихода с телефона"),  # 3.25: «Я на месте» / «Ухожу» of a phone (timesheet.apply_phone_marks)
     T("staff_settings", key=("k",), title="Настройка табеля"),
     T("motivation_rules", key=("person",), title="Правило мотивации"),
     T("staff_bookings", title="Запись, сделанная сотрудником"),
@@ -224,7 +225,8 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.24"  # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash;
+CATCHUP = "3.25"  # 3.25: shift_marks — the marks of the phones a computer still on 3.24 skipped;
+                  # 3.22: cash_transfers and its log and files — a computer still on 3.21 skipped the transfers of cash;
                   # 3.23: payments.doctor_id / visit_id / treated_on of «оплата лечения без услуг»;
                   # 3.24: day_reports.sender / period_reports.sender — the computer the owner's report went from
 CATCHUP_COLS = {"materials": ["photo_id",
