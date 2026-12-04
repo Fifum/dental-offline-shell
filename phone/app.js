@@ -1623,14 +1623,16 @@ function moreText(list) {
 
 /* a purchase or a shortage in full: who and when (or who passed it on), what, the sum; the buttons of who may decide it — over the
    limit the управляющий sees «Дороже 30 000 ₽ — решает директор» and «Передать директору» */
+/* «Стоматорг», but ООО «Дентал Снаб» as it is: a name with its own quotes gets no second pair */
+const quoted = (s) => (/[«"„“]/.test(s) ? esc(s) : `«${esc(s)}»`);
 function ctrlCard(a, foot = "") {
   const f = parse(a.payload, {}), ls = Array.isArray(f.lines) ? f.lines : [], ov = overLimit(a), mine = director() && ov;
   const passed = f.passed && f.passed.at ? `Передано: ${shortName(f.passed.name || f.passed.by)} · ${whenShort(f.passed.at)}` : "";
   let head, what, why, by, warn = "", btns = "";
   if (a.kind === "purchase") {
     const sup = f.supplier_name || (D.sups.get(f.supplier_id) || {}).name || "", short = budgetShort(a);
-    head = mine ? (short ? "Закупка сверх бюджета" : "Закупка дороже порога") : `Закупка${sup ? ` · «${esc(sup)}»` : ""}`;
-    what = mine && sup ? `«${esc(sup)}» — ${rub(a.total)}` : `${rub(a.total)} · ${ls.length}&nbsp;${plural(ls.length, "позиция", "позиции", "позиций")}`;
+    head = mine ? (short ? "Закупка сверх бюджета" : "Закупка дороже порога") : `Закупка${sup ? ` · ${quoted(sup)}` : ""}`;
+    what = mine && sup ? `${quoted(sup)} — ${rub(a.total)}` : `${rub(a.total)} · ${ls.length}&nbsp;${plural(ls.length, "позиция", "позиции", "позиций")}`;
     why = esc(a.summary || "");
     by = passed || `${shortName(a.created_name || a.created_by)} · ${whenShort(a.created_at)}`;
     if (director() && short) warn = `В&nbsp;бюджете ${MON_G[mi(today())]} осталось ${rub(short.left)} — не&nbsp;хватает ${rub(short.lack)}`;
@@ -1736,7 +1738,7 @@ function viewDec(qs) {
     .sort((a, b) => String(b.decided_at || b.updated_at).localeCompare(String(a.decided_at || a.updated_at))).slice(0, 10);
   page("Ждут решения", `${body || `<div class="tk-none"><span class="sq ok">${ico("check")}</span><b>Ничего не ждёт решения</b><span>Новая закупка, списание или недостача появится здесь.</span></div>`}
     ${done.length ? `<div class="sec">Решено за неделю</div><div class="list">${done.map((a) => `<div class="ev"><b>${esc(a.summary || "—")}</b> ${chip(AP_ST, a.status)}
-      <small>${a.kind === "purchase" ? "Закупка" : "Недостача"} · ${rub(a.total)} · ${esc(a.decided_name || "")} · ${when(a.decided_at || a.updated_at)}</small>
+      <small>${a.kind === "purchase" ? "Закупка" : "Недостача"} · ${rub(a.total)} · ${shortName(a.decided_name)} · ${when(a.decided_at || a.updated_at)}</small>
       ${a.answer ? `<small>Ответ: ${esc(a.answer)}</small>` : ""}</div>`).join("")}</div>` : ""}
     <div class="mnote">${ico("info")}<span>Закупку и недостачу дороже ${rub(limit())} решает директор. Порог и бюджет закупок он задаёт в программе: «Склад» → «Закупки».</span></div>`, { back: true });
   bindDecisions();
@@ -1803,7 +1805,7 @@ function viewBudget() {
   const m = ym(), b = budget(), ps = purchasesOf(m).sort((x, y) => String(y.decided_at || y.created_at).localeCompare(String(x.decided_at || x.created_at)));
   const sp = spent(m), wait = pend("purchase"), pct = b ? Math.min(100, Math.round((sp * 100) / b)) : 0;
   const row = (a) => { const f = parse(a.payload, {}); return `<div class="row"><span class="sq ${a.status === "pending" ? "warn" : "ok"}">${ico("cart")}</span><span class="t"><b>${esc(f.supplier_name || "Закупка")}</b>
-    <small>${a.status === "pending" ? "ждёт решения" : `${esc(fmtDate(String(a.decided_at || a.created_at).slice(0, 10)))} · ${esc(a.decided_name || "")}`}</small></span><span class="n">${rub(a.total)}</span></div>`; };
+    <small>${a.status === "pending" ? "ждёт решения" : `${esc(fmtDate(String(a.decided_at || a.created_at).slice(0, 10)))} · ${shortName(a.decided_name)}`}</small></span><span class="n">${rub(a.total)}</span></div>`; };
   page("Бюджет закупок", `${b ? `<div class="bud"><div class="bud-h"><span>Бюджет ${MON_G[mi(m)]}</span><b>${rub(b)}</b></div><div class="bar"><i style="width:${pct}%"></i></div>
       <div class="bud-f"><span>Потрачено ${rub(sp)} · ${pct}&nbsp;%</span><span>Осталось ${rub(Math.max(0, b - sp))}</span></div></div>`
     : `<div class="mnote">${ico("info")}<span>Бюджет закупок на месяц не задан. Директор задаёт его в программе: «Склад» → «Закупки» → «Порог и бюджет». В&nbsp;${MON_P[mi(m)]} согласовано на&nbsp;${rub(sp)}.</span></div>`}
@@ -1819,12 +1821,14 @@ function bossMonth(title) {
   page(title, empty("Данные ещё не пришли с компьютера клиники", "Их считает компьютер клиники с версией 3.30 — они появятся после его обновления."), { back: true });
   return null;
 }
+/* «Христорождественский А.&nbsp;В.»: a long surname goes to a line of its own whole, the initials stay together */
+const docName = (s) => esc(s).replace(/([А-ЯЁA-Z]\.) (?=[А-ЯЁA-Z]\.)/g, "$1&nbsp;");
 function viewByDoc() {
   const b = bossMonth("Расход по врачам");
   if (!b) return;
   const l = b.by_doctor || [], mx = Math.max(1, ...l.map((x) => Number(x.sum) || 0));
   page("Расход по врачам", `<p class="small muted my10">Материалы по нормам услуг, ${MON_N[mi(b.month)]}: счета программы и приёмы Dentist Plus, списанные складом.</p>
-    ${l.length ? `<div class="list">${l.map((x) => `<div class="row bd"><span class="t"><b>${nb(x.name || "—")}</b><small>${x.visits || 0}&nbsp;${plural(x.visits || 0, "приём", "приёма", "приёмов")}</small>
+    ${l.length ? `<div class="list">${l.map((x) => `<div class="row bd"><span class="t"><b>${docName(x.name || "—")}</b><small>${x.visits || 0}&nbsp;${plural(x.visits || 0, "приём", "приёма", "приёмов")}</small>
       <span class="hb"><i style="width:${Math.round(((Number(x.sum) || 0) * 100) / mx)}%"></i></span></span><span class="n">${rub(x.sum)}</span></div>`).join("")}</div>` : empty("Расхода по врачам в этом месяце нет")}
     <div class="mnote">${ico("info")}<span>Подробно — в программе: «Склад» → «Расход по приёмам». Обновлено ${esc(when(b.at || ""))}.</span></div>`, { back: true });
 }

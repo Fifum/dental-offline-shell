@@ -612,6 +612,10 @@ a.tkc-done{text-decoration:none}
 .bud .bar i{display:block;height:100%;border-radius:6px;background:var(--ok)}
 .bud-f{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--ink2)}
 .row .hb{display:block;height:6px;margin-top:7px;border-radius:4px;background:var(--sunken);overflow:hidden}
+/* 3.30 «В клинике 9 из 11 человек» under the card «Моя смена» of the управляющий and the director */
+.inclinic{display:flex;align-items:center;gap:9px;margin:10px 6px 0;font-size:15px;color:var(--muted)}
+.inclinic .ico{width:19px;height:19px;flex:none;color:var(--ok)}
+.row.bd .t b{overflow:visible;text-overflow:clip}  /* the doctor's whole name: it wraps after the surname, never «…» */
 .row .hb i{display:block;height:100%;border-radius:4px;background:var(--info)}
 .nrm{margin:0;border-top:1px solid var(--line2)}
 .nrm:first-child{border-top:0}

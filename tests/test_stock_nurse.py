@@ -64,7 +64,9 @@ check("replicated", "stock_requests" in replica.BY_NAME and "stock_approvals" in
 for m in ("stock_home", "stock_use", "stock_approval_decide", "stock_request_save", "stock_photo_set", "equipment_amortization"):
     check(f"method has a right: {m}", m in auth.METHOD_PERMS and callable(getattr(a, m, None)))
 check("write-off itself still needs «приход, списание»", auth.METHOD_PERMS["stock_write_off"] == "stock_edit")
-check("approval needs «согласование»", auth.METHOD_PERMS["stock_approval_decide"] == "stock_approve")
+# 3.30: a purchase or a shortage is decided with «stock_control» / «stock_control_all»; which kind needs which right is
+# checked by stock_flow (test_chief_director_330)
+check("approval needs «согласование»", auth.METHOD_PERMS["stock_approval_decide"] == ("stock_approve", "stock_control", "stock_control_all"))
 
 # a clinic that made its own «Медсестра» before 3.10: that position gets the nurse's stock right, no second «Медсестра»
 d2 = dbm.DB(Path(tempfile.mkdtemp()) / "old.db")
