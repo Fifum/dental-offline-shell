@@ -15,7 +15,7 @@ over the clinic's network.
 
 One `.exe` that installs itself for the current user — no admin rights, no server to run.
 
-**Version 3.27** · 74 releases since 1.3 (December 2026) · 101 test scripts · Python, SQLite and plain HTML/CSS/JS
+**Version 3.28** · 75 releases since 1.3 (December 2026) · 102 test scripts · Python, SQLite and plain HTML/CSS/JS
 
 ![Schedule: doctors' columns, the next patient with an allergy flag, visit statuses as in Dentist Plus](docs/screenshots/01-schedule.png)
 
@@ -170,6 +170,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **Through the internet** | A PWA on Vercel and a small stock cloud (Supabase edge function): stock and equipment only, no patients; operations queue on the phone without the network and go by themselves |
 | **The nurse's phone (3.26)** | Her own home screen of big tiles and big buttons; «Я на месте» / «Ухожу» go into the timesheet of every clinic computer (each puts every mark in once, whatever road it came by); the doctor working in her cabinet's chair now and next, from the Dentist Plus schedule with no patients in it; «Записать расход» in two steps — the material by its picture, then how many |
 | **Tasks for employees (3.27)** | The director (or any position given «Задачи сотрудникам: ставить») sets a task — what, to whom, by when; a bell with the count on the computer opens one window «Задачи» (mine with «Сделано», the quick form and «Поставленные мной» with status pills and «Отменить»); on the phone the tab «Задачи» grouped Просрочено / Сегодня / Завтра / Позже / Без срока with a big «Сделано», the nurse sees her first task on her home screen; the tasks travel between computers, the stock cloud and the clinic's Wi-Fi, no patient data in them |
+| **The stock manager's phone (3.28)** | Her home screen «Плитки и решения»: the first write-off waiting for her in full with a big green «Согласовать» and «Отклонить» (the nurse sees the reason), six tiles with counts, «Все разделы»; «Заявки медсестёр» — a card per cabinet with the photos, the quantity and the stock on hand, one «Выдать всё · N позиций», and when the main stock is short «Выдать 1 из 2» (the rest stays in the request); the director's per-employee tick «Может утверждать списания» gives or takes the right to approve, on the computers and the phones alike |
 | **Through the clinic's Wi-Fi (3.19)** | No internet — the clinic computer serves the same app under `/s/` and answers its API itself; the camera scanner works over https with **the clinic's own certificate authority** (Android certificate / iPhone profile, the key never leaves the clinic computer, the fingerprint is shown on both sides) |
 
 ### CRM
@@ -245,6 +246,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **3.25** | The phone for every employee: sign in with their own PIN or the program's password, with every right of the position |
 | **3.26** | The nurse's own phone screen: «Я на месте» / «Ухожу» into the timesheet, the doctor of her chair, «Записать расход» in two steps |
 | **3.27** | Tasks for employees: the bell and the window «Задачи» on the computer, the tab «Задачи» on every phone, «Сделано» in one tap |
+| **3.28** | The stock manager's phone: write-offs to approve in one tap, the nurses' requests issued with «Выдать всё», the tick «Может утверждать списания» |
 
 ---
 
