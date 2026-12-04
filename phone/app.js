@@ -1065,7 +1065,7 @@ async function taskDone(t, btn) {
 /* the tab «Задачи»: mine grouped by the due, each with a big «Сделано»; with the right — «Поставить задачу» and the ones I set */
 function viewTasks() {
   const mt = myTasks(), me = myLogin(), wk = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
-  const item = (t) => `<div class="tki${t.st === "late" ? " late" : t.st === "today" ? " today" : ""}"><b>${esc(t.title)}</b>${t.details ? `<p>${esc(t.details)}</p>` : ""}
+  const item = (t) => `<div class="tki"><b>${esc(t.title)}</b>${t.details ? `<p>${esc(t.details)}</p>` : ""}
       <div class="tki-meta">${esc(fromLabel(t))} · <span class="tkd d-${t.st}">${nbsp(dueLabel(t.due))}</span></div>
       <button class="tki-done" data-done="${esc(t.id)}">${ico("check")}Сделано</button></div>`;
   let body = canAssign() ? `<a class="btn soft tk-add" href="#/tasks/add">${ico("plus")}Поставить задачу</a>` : "";
