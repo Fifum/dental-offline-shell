@@ -169,6 +169,10 @@ refuses("a break is a number", lambda: ts.save({"person": ira, "date": DAY, "cam
 refuses("a break of 0–600 min", lambda: ts.save({"person": ira, "date": DAY, "came": "08:50", "left": "18:04", "break_min": "700"}), "от 0 до 600")
 refuses("a break longer than the day", lambda: ts.save({"person": ira, "date": DAY, "came": "08:50", "left": "09:10", "break_min": "30"}),
         "длиннее рабочего дня")
+ts.save({"person": ira, "date": YDAY, "came": "09:00", "left": "18:00", "break_min": ""}, "Директор")
+check("an empty break in a correction stays empty (a break of the phone can still come)", tm(A, "ira", YDAY)[0]["break_min"] is None, tm(A, "ira", YDAY))
+with A.tx() as c:
+    c.execute('DELETE FROM time_marks WHERE id=?', ("login:ira|" + YDAY,))
 check("«Обычный перерыв»: 30 min unless set", timesheet.settings(A)["break_usual"] == 30)
 check("… saved as the other settings of the timesheet", timesheet.save_settings(A, {"break_usual": "45"})["break_usual"] == 45)
 refuses("… from 0 to 120 min", lambda: timesheet.save_settings(A, {"break_usual": "500"}), "120")
@@ -457,7 +461,8 @@ shj = (ROOT / "app" / "ui" / "shifts.js").read_text(encoding="utf-8")
 check("«Графики работы» → «Чек-лист смены» for those who keep the schedules or the staff",
       '<button data-k="list" data-perm-any="shifts_edit,staff"' in idx and 'if (S.shTab === "list") return loadShiftLists();' in shj
       and "async function loadShiftLists()" in fs and "function editShiftList(key)" in fs and "api.shift_list_save(key," in fs)
-check("the correction of a day has the break; the settings have the usual break", 'id="tmB"' in fs and "break_min: $(\"#tmB\").value" in fs
+check("the correction of a day has the break (empty is not 0); the settings have the usual break", 'id="tmB"' in fs
+      and 'break_min: $("#tmB").value, note' in fs
       and 'id="tgB"' in fs and 'break_usual: $("#tgB").value' in fs and "перерыв ${c.break} мин" in fs)
 vq = (ROOT / "tools" / "visual_qa.py").read_text(encoding="utf-8")
 check("the visual QA walks the new screens", all(x in vq for x in ('"#/shift"', '"#/shift/list"', '"#/shift/results"', '"#/shift/history"',

@@ -199,11 +199,11 @@ function editMark(key, day) {
   const box = modal(`<div class="m-h"><h3>${esc(p.name || "")}</h3><button class="x" data-close>×</button></div>
     <div class="m-b"><p class="muted">${esc(fmtDate(day))}${c.plan ? ` · по графику ${esc(c.plan[0])}–${esc(c.plan[1])}` : " · смены по графику нет"}</p>
       <div class="grid2"><label class="fl">Пришёл<input class="input" type="time" id="tmC" value="${esc(c.came || (c.plan ? c.plan[0] : ""))}" autofocus></label><label class="fl">Ушёл<input class="input" type="time" id="tmL" value="${esc(c.left || "")}"></label></div>
-      <label class="fl">Перерыв, мин<input class="input num" type="number" min="0" max="600" step="1" id="tmB" value="${c.break || ""}" placeholder="0"></label><p class="hint">Вычитается из отработанного. Перерывы, отмеченные в телефоне, считаются сами.</p>
+      <label class="fl">Перерыв, мин<input class="input num" type="number" min="0" max="600" step="1" id="tmB" value="${c.break || ""}" placeholder="—"></label><p class="hint">Вычитается из отработанного. Пусто — перерывы, отмеченные в телефоне, посчитаются сами; 0 — без перерыва.</p>
       <label class="fl">Заметка<input class="input" id="tmN" value="${esc(c.note || "")}" placeholder="Забыл отметиться, отпросился…"></label><div class="auth-err" id="tmErr"></div></div>
     <div class="m-f">${c.came ? `<button class="btn ghost small danger" id="tmDel">Убрать отметку</button>` : ""}<span class="muted">Исправление будет помечено</span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="tmOk">Сохранить</button></div>`);
   $("#tmOk", box).onclick = async () => {
-    try { await api.time_mark_save({person: key, date: day, came: $("#tmC").value, left: $("#tmL").value, break_min: $("#tmB").value || 0, note: $("#tmN").value}); closeModal(); loadTimesheet(); }
+    try { await api.time_mark_save({person: key, date: day, came: $("#tmC").value, left: $("#tmL").value, break_min: $("#tmB").value, note: $("#tmN").value}); closeModal(); loadTimesheet(); }
     catch (e) { $("#tmErr").textContent = errText(e); }
   };
   const del = $("#tmDel", box);
