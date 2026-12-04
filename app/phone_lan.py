@@ -59,6 +59,7 @@ SHIFT_T = "shift_marks"  # 3.26: «Я на месте» / «Ухожу» — eac
 TASK_T = "staff_tasks"   # 3.27: «Задачи» — given to the person or set by them; every task with «tasks_assign»
 OWN_T = {"shift_days", "shift_checks"}  # 3.29: «Моя смена» — each phone sees its own person's
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
+SR = "stock_request"  # 3.31: the doctor's right — requests and consumption of his cabinet
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
 LOCKED = "Слишком много неудачных попыток входа. Подождите {} мин."
@@ -139,27 +140,46 @@ def me(user: dict, perms: set, clinic: str) -> dict:
     return {"login": user["login"], "name": user["name"], "role_title": user["role_title"], "perms": sorted(p), "clinic": clinic,
             "local": True,
             "can": {"stock": bool(p & {"stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control",
-                                       "stock_control_all"}),
+                                       "stock_control_all", "stock_request"}),
                     "equipment": bool(p & {"equipment", "stock_view"}), "equipment_edit": "equipment" in p,
                     "money": "accounting" in p, "receive": bool(p & {"stock_edit", "stock_ops"}),
-                    "use": bool(p & {"stock_edit", "stock_ops"}), "direct": bool(p & {"stock_edit", "stock_approve"}),
-                    "approve": "stock_approve" in p, "request": bool(p & {"stock_edit", "stock_ops"}),
+                    "use": bool(p & {"stock_edit", "stock_ops", SR}), "direct": bool(p & {"stock_edit", "stock_approve"}),
+                    "approve": "stock_approve" in p, "request": bool(p & {"stock_edit", "stock_ops", SR}),  # 3.31: SR the doctor
                     "handle_requests": bool(p & {"stock_edit", "stock_approve"}), "transfer": bool(p & {"stock_edit", "stock_ops"}),
                     "barcode": "stock_edit" in p, "photo": "equipment" in p, "photo_mat": bool(p & {"stock_edit", "stock_ops"}),
                     # 3.30: purchases and shortages — the управляющий up to the limit, the director above it
                     "control": bool(p & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in p}}
 
 
+def setting_key(k) -> str:
+    try:
+        return str(json.loads(k)[0])
+    except (ValueError, TypeError, IndexError, KeyError):
+        return str(k)
+
+
 def boss_sees(perms, k) -> bool:
     """3.30: the settings «boss:*» (stock_cloud._publish_boss) — the month's money (`boss:month`) for the director only, the norms
-    for the управляющий too; every other setting of the stock for everyone of the stock — the same as the cloud's bossSees."""
-    try:
-        key = str(json.loads(k)[0])
-    except (ValueError, TypeError, IndexError, KeyError):
-        key = str(k)
+    for the управляющий too (3.31: and for the doctor, without the money — norms_no_money); every other setting of the stock for
+    everyone of the stock — the same as the cloud's bossSees."""
+    key = setting_key(k)
     if not key.startswith("boss:"):
         return True
-    return "stock_control_all" in perms if key == "boss:month" else bool(perms & {"stock_control", "stock_control_all"})
+    if key == "boss:month":
+        return "stock_control_all" in perms
+    return bool(perms & ({"stock_control", "stock_control_all", SR} if key == "boss:norms" else {"stock_control", "stock_control_all"}))
+
+
+def norms_no_money(row: dict) -> dict:
+    """3.31: «boss:norms» for someone without «accounting» (the doctor): the services without their cost (the cloud's normsNoMoney)."""
+    try:
+        v = json.loads(row.get("v") or "{}")
+        for s in v.get("services") or [] if isinstance(v, dict) else []:
+            if isinstance(s, dict):
+                s.pop("cost", None)
+        return {**row, "v": json.dumps(v, ensure_ascii=False)}
+    except (ValueError, TypeError, AttributeError):
+        return {**row, "v": "{}"}
 
 
 class PhoneLan:
@@ -373,6 +393,8 @@ class PhoneLan:
                 continue
             if t == "equipment" and row and not m["can"]["money"]:
                 row = {k: v for k, v in row.items() if k not in EQ_MONEY}
+            if t == "stock_settings" and row and not m["can"]["money"] and setting_key(r["k"]) == "boss:norms":
+                row = norms_no_money(row)  # 3.31: the doctor's copy
             out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
         nxt = rows[-1]["seq"] if rows else since
         return {"rows": out, "next": nxt, "more": len(rows) >= PULL_LIMIT, "user": m}
@@ -605,14 +627,14 @@ def decided(kind, action) -> str:
     return {"purchase": "Закупка согласована — заказ записан", "shortage": "Недостача утверждена и списана"}.get(kind, "Согласовано и списано")
 OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_PERMS apply too, how)
     "receive": ((SE, SO), "stock_receive", PhoneLan._receive),
-    "use": ((SE, SO), "stock_use", PhoneLan._use),
+    "use": ((SE, SO, SR), "stock_use", PhoneLan._use),  # 3.31: SR — the doctor's (a write-off of his waits, as the nurse's)
     "decide": ((SA, SC, SCA), "stock_approval_decide", PhoneLan._decide),  # 3.30: the kind decides who (stock_flow)
     "pass": ((SC, SCA), "stock_approval_pass", PhoneLan._pass),           # 3.30 «Передать директору»
-    "approval_cancel": ((SE, SO, SA), "stock_approval_cancel", PhoneLan._approval_cancel),
-    "request": ((SE, SO), "stock_request_save", PhoneLan._request),
+    "approval_cancel": ((SE, SO, SA, SR), "stock_approval_cancel", PhoneLan._approval_cancel),
+    "request": ((SE, SO, SR), "stock_request_save", PhoneLan._request),
     "request_accept": ((SE, SA), "stock_request_accept", PhoneLan._request_status),
     "request_reject": ((SE, SA), "stock_request_reject", PhoneLan._request_status),
-    "request_cancel": ((SE, SO, SA), "stock_request_cancel", PhoneLan._request_status),
+    "request_cancel": ((SE, SO, SA, SR), "stock_request_cancel", PhoneLan._request_status),
     "transfer": ((SE, SO), "stock_transfer", PhoneLan._transfer),
     "equipment_set": ((EQ,), "equipment_set", PhoneLan._equipment_set),
     "equipment_inventory": ((EQ,), "equipment_inventory", PhoneLan._equipment_inventory),

@@ -769,8 +769,9 @@ class Api:
     def stock_home(self, days=30):
         perms, login, _, direct, _ = self._stock_rights()
         out = self._sflow.home(perms, login, days)
+        own = {"stock_edit", "stock_ops", "stock_request"}  # 3.31: the doctor orders and records his cabinet's consumption
         out["can"] = {"receive": bool(perms & {"stock_edit", "stock_ops"}), "issue": bool(perms & {"stock_edit", "stock_ops"}),
-                      "use": bool(perms & {"stock_edit", "stock_ops"}), "request": bool(perms & {"stock_edit", "stock_ops"}),
+                      "use": bool(perms & own), "request": bool(perms & own),
                       "direct": direct, "approve": "stock_approve" in perms, "edit": "stock_edit" in perms,
                       # 3.30: purchases and shortages — the управляющий up to the limit («control»), the director above it («control_all»)
                       "control": bool(perms & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in perms,
@@ -2657,7 +2658,7 @@ class Api:
                 st["eq_due"] = len(due["items"])
                 st["eq_overdue"] = due["overdue"]
             sp = set(Auth.effective_perms(u)) if u else {"stock_approve", "stock_edit"}
-            if {"stock_approve", "stock_ops", "stock_edit"} & sp:  # 3.10: what waits for the manager, the storekeeper, the nurse
+            if {"stock_approve", "stock_ops", "stock_edit", "stock_request"} & sp:  # 3.10: the manager, the storekeeper, the nurse (3.31 the doctor)
                 c = self._sflow.counts((u or {}).get("login") or "", "stock_approve" in sp, "stock_edit" in sp)
                 st["stock_wait"] = c.get("to_approve", 0) + c.get("to_issue", 0) + c.get("my_rejected", 0)
         except Exception:  # noqa: BLE001

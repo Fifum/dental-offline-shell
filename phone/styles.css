@@ -626,6 +626,85 @@ a.tkc-done{text-decoration:none}
 .nrm summary small{display:block;margin-top:2px;font-size:13.5px;font-weight:400;color:var(--muted)}
 .nrm .nl{display:flex;justify-content:space-between;gap:12px;padding:8px 14px 8px 24px;border-top:1px solid var(--line2);font-size:14.5px}
 .nrm .nl b{white-space:nowrap}
+/* 3.31: the doctor — the card of the shift as one green line, «Заказать материалы», «Мои заявки» */
+.nhd .who2 small span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tkc.two .tkc-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-overflow:ellipsis}  /* the home on one screen: the rest in «Задачи» */
+.ms-card.dsh{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 0;background:var(--ok-soft)}
+.ms-card.dsh .hd{flex:1;min-width:0;padding:0 0 0 16px}
+.ms-card.dsh .hd .t{flex:1;min-width:0}
+.ms-card.dsh .hd b{display:block;font-size:19px;line-height:1.2}
+.ms-card.dsh .hd small{display:block;margin-top:2px;font-size:15px;font-weight:500;line-height:1.3;color:var(--ink2);white-space:normal}
+.ms-card.dsh>button{flex:none;min-height:60px;padding:0 18px;border-radius:15px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
+.where{display:flex;align-items:center;gap:8px;width:100%;min-height:60px;margin-top:8px;padding:0 14px 0 16px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);font:inherit;font-size:17px;color:var(--ink);text-align:left;cursor:pointer}
+.where span{color:var(--muted);flex:none}
+.where b{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.where .ico{width:22px;height:22px;color:var(--muted);flex:none;transform:rotate(90deg)}
+.olbl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:18px 4px 2px;font-size:15px;font-weight:700;color:var(--ink2)}
+.olbl span+span{font-size:14px;font-weight:600;color:var(--muted)}
+/* a row: the picture, the whole name over the full width (a long word is never broken), under it what the cabinet has and «−» / «+» */
+.orow{display:grid;grid-template-columns:62px minmax(0,1fr) auto;column-gap:12px;align-items:center;margin-top:9px;padding:10px 10px 2px 9px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.orow.on{border:2px solid var(--accent-line);padding:9px 9px 1px 8px}
+.orow .th{grid-row:1/span 2;grid-column:1;align-self:center;width:62px;height:56px;margin-bottom:8px;border-radius:12px;background:var(--panel2);border:1px solid var(--line2);display:grid;place-items:center;overflow:hidden}
+.orow .th img{max-width:84%;max-height:46px;object-fit:contain;display:block}
+.orow .nm{grid-row:1;grid-column:2/4;font-size:16px;font-weight:700;line-height:1.22;overflow-wrap:break-word}
+.orow small{grid-row:2;grid-column:2;font-size:14px;line-height:1.25;color:var(--muted)}
+.orow .ostep,.orow .oadd{grid-row:2;grid-column:3}
+.orow small.low{color:var(--bad);font-weight:600}
+.ostep{display:flex;align-items:center;gap:4px}
+/* the «−» / «+» look 46 px square; the finger gets the row's whole 60 px of height */
+.ostep button{position:relative;width:46px;height:60px;border:0;background:none;color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.ostep button::before,.oadd::before{content:"";position:absolute;inset:7px 0;border-radius:13px;background:var(--sunken)}
+.ostep button.plus{color:var(--accent-ink)}
+.ostep button.plus::before{background:var(--accent-soft)}
+.ostep .ico{position:relative;width:22px;height:22px;stroke-width:2.4}
+.ostep b{min-width:30px;text-align:center;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.oadd{position:relative;min-height:60px;padding:0 14px;border:0;background:none;color:var(--accent-ink);font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.oadd::before{background:var(--panel);border:1px solid var(--accent-line);box-shadow:var(--ghost-shadow)}
+.oadd span{position:relative;display:inline-flex;align-items:center;gap:6px}
+.oadd .ico{width:20px;height:20px;stroke-width:2.4}
+.myrq{margin-top:10px;padding:0 14px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.myrq[open]{padding-bottom:14px}
+.myrq summary{display:flex;align-items:center;gap:13px;padding:13px 0;list-style:none;cursor:pointer;color:var(--ink)}
+.myrq summary::-webkit-details-marker{display:none}
+.myrq summary .t{flex:1;min-width:0}
+.myrq summary b{display:block;font-size:17px;font-weight:700;line-height:1.2}
+.myrq summary small{display:block;margin-top:2px;font-size:14px;color:var(--muted)}
+.myrq summary .chip{margin-top:7px;padding:4px 10px;border-radius:9px;font-size:13.5px;font-weight:700}
+.myrq summary>.ico{width:22px;height:22px;color:var(--muted);flex:none;transition:transform .15s}
+.myrq[open] summary>.ico{transform:rotate(90deg)}
+.myrq .its{margin-top:0}
+.myrq .its .it:last-child{border-bottom:0}
+.myrq .btn{min-height:60px}
+/* 3.31 «Что сделать?» after a scan: what was found, one question, big rows (the first red) */
+.wfound{display:flex;align-items:center;gap:14px;margin-top:10px;padding:10px 14px 10px 10px;border-radius:20px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.wfound .pic{flex:none;width:96px;height:78px;border-radius:14px;background:var(--panel2);display:grid;place-items:center;overflow:hidden}
+.wfound .pic img{max-width:86%;max-height:66px;object-fit:contain;display:block}
+.wfound .pic.eq .ico{width:40px;height:40px;color:var(--ink2)}
+.wfound .t{flex:1;min-width:0}
+.wfound b{display:block;font-size:18px;font-weight:700;line-height:1.22;overflow-wrap:break-word}
+.wfound small{display:block;margin-top:3px;font-size:14px;color:var(--muted)}
+.wfound .left{display:inline-flex;align-items:center;gap:6px;margin-top:7px;min-height:28px;padding:3px 10px;border-radius:9px;font-size:14px;font-weight:700;line-height:1.25}
+.wfound .left.ok{background:var(--ok-soft);color:var(--ok)} .wfound .left.warn{background:var(--warn-soft);color:var(--warn)} .wfound .left.bad{background:var(--bad-soft);color:var(--bad)}
+.wfound .left .ico{width:16px;height:16px;flex:none}
+.wfound .chips{margin-top:8px!important}
+.wacts{display:flex;flex-direction:column;gap:9px}
+.wact{display:flex;align-items:center;gap:13px;width:100%;min-height:72px;padding:10px 16px 10px 11px;border-radius:19px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.wact:active{background:var(--panel2)}
+.wact .t{flex:1;min-width:0}
+.wact b{display:block;font-size:18px;font-weight:700;line-height:1.2}
+.wact small{display:block;margin-top:2px;font-size:14px;line-height:1.3;color:var(--muted)}
+.wact.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent);box-shadow:var(--btn-shadow)}
+.wact.main:active{background:var(--accent-hover)}
+.wact.main small{color:color-mix(in srgb,var(--on-accent) 86%,transparent)}
+.wact.main .sq{background:color-mix(in srgb,var(--on-accent) 18%,transparent);color:var(--on-accent)}
+.wact[disabled]{opacity:.55;pointer-events:none}
+.wacts+.mnote{margin-top:14px}
+@media (max-width:374px){
+  .orow{grid-template-columns:50px minmax(0,1fr) auto;column-gap:9px}.orow .th{width:50px;height:48px}.orow .th img{max-height:38px}.orow .nm{font-size:15px}
+  .ostep button{width:42px}.ostep b{min-width:24px;font-size:17px}.oadd{padding:0 10px;font-size:15px}
+  .wfound{gap:11px}.wfound .pic{width:62px;height:60px}.wfound b{font-size:16px}
+  .ms-card.dsh .hd b{font-size:18px}.ms-card.dsh>button{padding:0 14px}
+  #osend{font-size:16.5px}#osend .ico{display:none}}  /* «Отправить заявку · 2 позиции» on one line */
 @media (max-width:374px){.cn{padding:10px 9px 11px}.cn b{font-size:23px}.cn small{font-size:13px}.sr .v b{font-size:17px}}
 /* the narrowest phone (320 px): the quantity goes under the photo, so a long word of a material («светоотверждаемый») fits
    whole; the tabs and «Выдать всё · N позиций» a little smaller. Last: it overrides the rules above */

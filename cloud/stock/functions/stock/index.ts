@@ -36,6 +36,9 @@
 //          «purchase_limit», 30 000 ₽ by default), «stock_control_all» above it; an approved purchase becomes the row of
 //          stock_orders its payload names (the laptops take it from here; no phone pulls the orders), an approved shortage the
 //          moves of the count, «recount» a task «Пересчитать» to the one who counted. «pass» {id}: «Передать директору».
+// Doctor:  3.31 the right «stock_request» (the built-in «Врач»): requests and consumption of his cabinet as the nurse's
+//          («use», «request», «approval_cancel», «request_cancel»); a write-off of his waits for approval. The setting
+//          «boss:norms» reaches him too, without the money («cost») for anyone without «accounting».
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
 //          a laptop takes it: /v1/photos (the list, claimed for this laptop) · /v1/photo {id} · /v1/photo_done {ids}.
 import postgres from "npm:postgres@3.4.5";
@@ -667,11 +670,12 @@ async function newPin(ctx: Ctx, f: any) {
 function me(ctx: Ctx) {
   const p = ctx.perms;
   return { login: ctx.user.login, name: ctx.user.name, role_title: ctx.user.role_title, perms: [...p], clinic: ctx.tenant.name,
-    can: { stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all"].some((x) => p.has(x)),
+    can: { stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all", "stock_request"].some((x) => p.has(x)),
       equipment: p.has("equipment") || p.has("stock_view"), equipment_edit: p.has("equipment"), money: p.has("accounting"),
-      receive: p.has("stock_edit") || p.has("stock_ops"), use: p.has("stock_edit") || p.has("stock_ops"),
+      receive: p.has("stock_edit") || p.has("stock_ops"), use: p.has("stock_edit") || p.has("stock_ops") || p.has("stock_request"),
       direct: p.has("stock_edit") || p.has("stock_approve"), approve: p.has("stock_approve"),
-      request: p.has("stock_edit") || p.has("stock_ops"), handle_requests: p.has("stock_edit") || p.has("stock_approve"),
+      request: p.has("stock_edit") || p.has("stock_ops") || p.has("stock_request"),  // 3.31: the doctor's
+      handle_requests: p.has("stock_edit") || p.has("stock_approve"),
       transfer: p.has("stock_edit") || p.has("stock_ops"), barcode: p.has("stock_edit"), photo: p.has("equipment"),
       photo_mat: p.has("stock_edit") || p.has("stock_ops"),
       // 3.30: purchases and shortages — the управляющий up to the limit, the director above it
@@ -698,6 +702,7 @@ async function ppull(ctx: Ctx, f: any) {
     if (x.t === "stock_settings" && !bossSees(ctx, x.k)) continue;  // 3.30: the figures of the управляющий and the director
     if ((x.t === "stock_requests" || x.t === "stock_approvals") && !all && x.row && x.row.created_by !== ctx.user.login) continue;
     let row = x.row;
+    if (x.t === "stock_settings" && row && !m.can.money && settingKey(x.k) === "boss:norms") row = normsNoMoney(row);  // 3.31
     if (x.t === "equipment" && row && !m.can.money) { row = { ...row }; for (const c of EQ_MONEY) delete row[c]; }
     rows.push({ t: x.t, k: x.k, row, seq: x.seq });
   }
@@ -707,11 +712,24 @@ async function ppull(ctx: Ctx, f: any) {
 
 // 3.30: the settings «boss:*» a computer publishes (stock_cloud._publish_boss): the month's money for the director only, the
 // norms for the управляющий too; every other setting of the stock for everyone of the stock (phone_lan.boss_sees is the same)
+// 3.31: and the norms for the doctor («stock_request»), whose copy loses the money (normsNoMoney)
+function settingKey(k: string) {
+  try { return String(JSON.parse(k)[0]); } catch { return String(k); }
+}
 function bossSees(ctx: Ctx, k: string) {
-  let key = "";
-  try { key = String(JSON.parse(k)[0]); } catch { key = String(k); }
+  const key = settingKey(k);
   if (!key.startsWith("boss:")) return true;
-  return key === "boss:month" ? ctx.perms.has("stock_control_all") : ctx.perms.has("stock_control") || ctx.perms.has("stock_control_all");
+  if (key === "boss:month") return ctx.perms.has("stock_control_all");
+  return ["stock_control", "stock_control_all", ...(key === "boss:norms" ? ["stock_request"] : [])].some((x) => ctx.perms.has(x));
+}
+function normsNoMoney(row: any) {
+  try {
+    const v = JSON.parse(row.v || "{}");
+    for (const s of Array.isArray(v.services) ? v.services : []) if (s && typeof s === "object") delete s.cost;
+    return { ...row, v: JSON.stringify(v) };
+  } catch {
+    return { ...row, v: "{}" };
+  }
 }
 
 function taskSeen(ctx: Ctx, row: any) {
@@ -874,7 +892,7 @@ async function checkBalances(ctx: Ctx, form: any, mats: Map<string, Row>, placeN
 }
 
 async function opUse(ctx: Ctx, f: any) {
-  need(ctx, "stock_edit", "stock_ops");
+  need(ctx, "stock_edit", "stock_ops", "stock_request");
   const kind = f.what === "writeoff" ? "writeoff" : "consume";  // `kind` of the request is the operation («use»)
   const { want, mats } = await lines(ctx, f.lines);
   const loc = await place(ctx, f.location_id);
@@ -1023,7 +1041,7 @@ async function opPass(ctx: Ctx, f: any) {
 }
 
 async function opApprovalCancel(ctx: Ctx, f: any) {
-  need(ctx, "stock_edit", "stock_ops", "stock_approve");
+  need(ctx, "stock_edit", "stock_ops", "stock_approve", "stock_request");
   const a = await one(ctx, "stock_approvals", clean(f.id, 60));
   if (!a) throw new E("Запись не найдена", 404);
   if (a.data.created_by !== ctx.user.login && !(ctx.perms.has("stock_edit") || ctx.perms.has("stock_approve")))
@@ -1034,7 +1052,7 @@ async function opApprovalCancel(ctx: Ctx, f: any) {
 }
 
 async function opRequest(ctx: Ctx, f: any) {
-  need(ctx, "stock_edit", "stock_ops");
+  need(ctx, "stock_edit", "stock_ops", "stock_request");
   const { want } = await lines(ctx, f.lines);
   const loc = await place(ctx, f.location_id);
   const at = localNow(ctx);
@@ -1068,7 +1086,7 @@ async function opRequestStatus(ctx: Ctx, f: any) {
     if (!answer) throw new E("Напишите причину — медсестра увидит её в своих заявках");
     row = { ...r.data, status: "rejected", decided_by: ctx.user.login, decided_name: who(ctx), decided_at: at, answer, updated_at: at };
   } else {
-    need(ctx, "stock_edit", "stock_ops", "stock_approve");
+    need(ctx, "stock_edit", "stock_ops", "stock_approve", "stock_request");
     if (r.data.created_by !== ctx.user.login && !manager) throw new E("Отменить можно только свою заявку");
     if (!(manager ? ["draft", "new", "accepted"] : ["draft", "new"]).includes(s))
       throw new E(s === "accepted" ? "Заявка уже принята — попросите менеджера склада" : "Эту заявку уже нельзя отменить");

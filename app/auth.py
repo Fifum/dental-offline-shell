@@ -73,6 +73,8 @@ PERMS = [
     # limit the director sets, above it by the director
     ("stock_control", "Склад: согласование закупок и недостач (до порога, который задаёт директор)"),
     ("stock_control_all", "Склад: закупки и недостачи дороже порога"),
+    # 3.31: the doctor orders for his cabinet and records what he used; a write-off is only a request (as the nurse's)
+    ("stock_request", "Склад: заявки и расход своего кабинета (списание — после согласования)"),
 ]
 PERM_KEYS = [k for k, _ in PERMS]
 PERM_KEYS_2_13 = PERM_KEYS[:PERM_KEYS.index("expenses_day")]   # what a permission list saved before 2.14 knew about
@@ -82,8 +84,8 @@ PERM_GROUPS = [
     ("Медкарта и документы", ["medcard_view", "medcard_edit", "docs", "lab", "sterilization"]),
     ("Деньги", ["billing", "payments", "cash_report", "fiscal", "expenses_day", "cash_transfer", "cash_receive", "cash_control"]),
     ("Управление", ["reports", "accounting", "marketing", "shifts_edit", "export", "tasks_assign"]),
-    ("Склад", ["stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all", "equipment",
-              "equipment_approve"]),
+    ("Склад", ["stock_view", "stock_request", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all",
+              "equipment", "equipment_approve"]),
     ("Настройки", ["refs", "settings", "staff"]),
 ]
 
@@ -96,7 +98,7 @@ ROLES = {
         "cash_transfer", "cash_receive"]},  # 3.22: hands money over by an act; takes the drawer from another administrator
     "doctor": {"title": "Врач", "perms": [
         "schedule_view", "patients_view", "patients_edit", "medcard_view", "medcard_edit", "docs", "billing", "stock_view",
-        "sterilization", "lab", "export"]},
+        "sterilization", "lab", "export", "stock_request"]},  # 3.31: orders and consumption of his cabinet (the phone)
     "assistant": {"title": "Ассистент", "perms": ["schedule_view", "patients_view", "medcard_view", "stock_view", "sterilization", "export"]},
     # 3.10.1: the nurse's write-offs are approved by the administrator (and the director), not by the storekeeper
     "storekeeper": {"title": "Кладовщик", "perms": ["stock_view", "stock_edit", "equipment", "export"]},
@@ -370,14 +372,17 @@ METHOD_PERMS = {
     # 3.10: the nurse's stock — requests, consumption waiting for approval, photos, depreciation of equipment.
     # A write-off by someone without «Склад: приход, списание» or «согласование» is only a request (checked in Api)
     "stock_home": ("stock_view", "stock_edit", "stock_ops", "equipment"),
-    "stock_requests": ("stock_view", "stock_edit", "stock_ops", "stock_approve"),
-    "stock_request": ("stock_view", "stock_edit", "stock_ops", "stock_approve"),
-    "stock_request_save": ("stock_edit", "stock_ops"), "stock_request_cancel": ("stock_edit", "stock_ops", "stock_approve"),
+    # 3.31: «stock_request» — the doctor's requests and consumption, with the nurse's limits
+    "stock_requests": ("stock_view", "stock_edit", "stock_ops", "stock_approve", "stock_request"),
+    "stock_request": ("stock_view", "stock_edit", "stock_ops", "stock_approve", "stock_request"),
+    "stock_request_save": ("stock_edit", "stock_ops", "stock_request"),
+    "stock_request_cancel": ("stock_edit", "stock_ops", "stock_approve", "stock_request"),
     "stock_request_reject": ("stock_edit", "stock_approve"), "stock_request_accept": ("stock_edit", "stock_approve"),
-    "stock_use": ("stock_edit", "stock_ops"), "stock_use_options": ("stock_edit", "stock_ops"),
-    "stock_approvals": ("stock_edit", "stock_ops", "stock_approve"), "stock_approval": ("stock_edit", "stock_ops", "stock_approve"),
+    "stock_use": ("stock_edit", "stock_ops", "stock_request"), "stock_use_options": ("stock_edit", "stock_ops", "stock_request"),
+    "stock_approvals": ("stock_edit", "stock_ops", "stock_approve", "stock_request"),
+    "stock_approval": ("stock_edit", "stock_ops", "stock_approve", "stock_request"),
     "stock_approval_decide": ("stock_approve", "stock_control", "stock_control_all"),  # 3.30: the kind decides who (stock_flow)
-    "stock_approval_cancel": ("stock_edit", "stock_ops", "stock_approve"),
+    "stock_approval_cancel": ("stock_edit", "stock_ops", "stock_approve", "stock_request"),
     "stock_approval_pass": ("stock_control", "stock_control_all"),     # 3.30 «Передать директору»
     "stock_limits": ("stock_view", "stock_edit", "stock_ops", "stock_approve", "stock_control", "stock_control_all"),
     "stock_limits_save": "stock_control_all",                           # 3.30: the director sets the limit and the budget

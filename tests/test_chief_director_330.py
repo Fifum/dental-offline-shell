@@ -52,7 +52,8 @@ class W:
 EP = auth.Auth.effective_perms
 # ======================================================================== the rights and the position
 check("two new rights in «Склад», after every older one (the order of the saved lists)",
-      auth.PERM_KEYS[-2:] == ["stock_control", "stock_control_all"]
+      auth.PERM_KEYS[auth.PERM_KEYS.index("stock_control"):][:2] == ["stock_control", "stock_control_all"]  # 3.31 appends stock_request after them
+      and auth.PERM_KEYS.index("stock_control") > auth.PERM_KEYS.index("tasks_assign")
       and {"stock_control", "stock_control_all"} <= set(dict(auth.PERM_GROUPS)["Склад"]))
 check("the built-in «Управляющий»: the stock, the approvals up to the limit, the tasks, the reports — not above the limit",
       auth.ROLES["chief"]["title"] == "Управляющий"
@@ -300,7 +301,7 @@ check("index.ts: the messages are the Wi-Fi's", all(m in dc for m in ("Заку�
                                                                     "Отправлено на пересчёт", "Отклонено")))
 check("index.ts: «pass» is an op", "pass: opPass" in ts and 'form.passed = { by: ctx.user.login, name: who(ctx), at }' in fn(ts, "opPass"))
 check("index.ts: ppull — the control sees every approval, «boss:*» by bossSees", '"stock_control", "stock_control_all"].some((x) => ctx.perms.has(x))' in fn(ts, "ppull")
-      and 'if (x.t === "stock_settings" && !bossSees(ctx, x.k)) continue;' in fn(ts, "ppull") and 'key === "boss:month" ? ctx.perms.has("stock_control_all")' in fn(ts, "bossSees"))
+      and 'if (x.t === "stock_settings" && !bossSees(ctx, x.k)) continue;' in fn(ts, "ppull") and 'if (key === "boss:month") return ctx.perms.has("stock_control_all");' in fn(ts, "bossSees"))
 check("the Wi-Fi's messages are the cloud's", phone_lan.decided("purchase", "approve") == "Закупка согласована — заказ записан"
       and phone_lan.decided("shortage", "approve") == "Недостача утверждена и списана" and phone_lan.decided("shortage", "recount") == "Отправлено на пересчёт")
 
@@ -309,7 +310,7 @@ ph = (ROOT / "phone" / "app.js").read_text(encoding="utf-8")
 css = (ROOT / "phone" / "styles.css").read_text(encoding="utf-8")
 sw = (ROOT / "phone" / "sw.js").read_text(encoding="utf-8")
 check("the phone: the director and the управляющий come before the stock manager in the route",
-      "case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : viewHome();" in ph)
+      "case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : " in ph)
 check("… told by the rights", 'const director = () => myPerms().includes("stock_control_all");' in ph
       and 'const chief = () => myPerms().includes("stock_control") && !director();' in ph)
 check("the phone: the screens of the tiles", all(f'case "{k}": return' in ph for k in ("dec", "places", "cabs", "invs", "norms", "budget", "bydoc", "cost",
@@ -329,7 +330,7 @@ check("the phone: above the limit — «решает директор» and «П
 check("the phone: the ops «pass» and «decide recount»", 'kind: "pass"' in ph and 'action: "recount"' in ph)
 check("the phone: the stock manager's write-offs are write-offs only (3.28)", "!CTRL.has(a.kind)" in ph.split("const waitAps = () =>")[1][:160])
 check("the phone: «В клинике N из M» from «staff_now» of today", 'boss("staff_now")' in fn(ph, "staffNow") and "v.date === today()" in fn(ph, "staffNow"))
-check("the phone: the big buttons for them too", "const nu = nurse() || manager() || chief() || director();" in ph)
+check("the phone: the big buttons for them too", "const nu = nurse() || manager() || chief() || director()" in ph)
 check("the phone: the styles of the new pieces", all(x in css for x in (".cnts{", ".cn.hot", ".pass{", ".sum{", ".sr .v small.down", ".tkc-due.late", ".bud .bar")))
 check("the phone: a new cache for the new screens", int(re.search(r'const V = "dd-stock-(\d+)"', sw).group(1)) >= 13)
 check("the phone: every icon it draws is there", all(re.search(rf"\b{i}: '", ph) for i in ("store", "gauge", "pen", "rub", "wallet", "docu", "minusc",

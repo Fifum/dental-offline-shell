@@ -75,6 +75,10 @@ MGR = {"login": "vqa_manager", "name": "Коваленко-Остроградс�
 PHC = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
 PHD = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
 CHIEF = {"login": "vqa_chief", "name": "Ростиславский-Добровольский Вячеслав Константинович"}
+# 3.31: the doctor's phone («Крупные плитки»): his hours on the card of the shift, the nurse of his cabinet, «Заказать
+# материалы», «Мои заявки» (three of his), the norms without money; 390×844 (the home on one screen) and 320 px
+PHDOC = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+DOC = {"login": "vqa_doctor", "name": "Христорождественский Андрей Вячеславович"}
 LONG_SVC = "Лечение кариеса, пломба из светоотверждаемого композита Estelite Sigma Quick, II класс по Блэку"
 CAB = {"id": "LOC-vqa-cab1", "name": "Кабинет терапии № 1", "chair": "Кресло 1"}
 CAB2 = {"id": "LOC-vqa-cab2", "name": "Кабинет хирургии", "chair": "Кресло 2"}
@@ -172,7 +176,7 @@ def prep_db():
                           (mid, -1, "Белова И. А.", f"{day} 0{8 + d}:40:00", CAB["id"]))
     h = int(time.strftime("%H"))
     first = {"chair": CAB["chair"], "doctor": "Христорождественский А. В.", "from": f"{max(0, h - 1):02d}:00",
-             "to": f"{h + 1:02d}:00" if h < 23 else "23:59"}
+             "to": f"{h + 1:02d}:00" if h < 23 else "23:59", "login": DOC["login"]}  # 3.31: the doctor's own hours by his login
     hours = [first] + ([{"chair": CAB["chair"], "doctor": "Новосельцева-Константинопольская А. В.", "from": first["to"],
                          "to": f"{min(23, h + 5):02d}:59"}] if h < 23 else [])
     hours.append({"chair": CAB2["chair"], "doctor": "Белова И. А.", "from": "09:00", "to": "15:00"})
@@ -271,8 +275,29 @@ def prep_db():
                       {"title": "Удаление зуба сложное с разъединением корней", "made": 12, "price": 4800, "cost": 4100, "margin_pct": 14.6}]}
     for k, v in (("purchase_limit", "30000"), ("purchase_budget", "80000"), ("boss:norms", json.dumps(norms, ensure_ascii=False)),
                  ("boss:month", json.dumps(month, ensure_ascii=False)),
-                 ("staff_now", json.dumps({"date": day, "in": 9, "of": 11, "at": now}))):
+                 ("staff_now", json.dumps({"date": day, "in": 9, "of": 11, "at": now})),
+                 # 3.31: the nurse in the doctor's cabinet now («Медсестра: Анастасия Н.» on his card)
+                 ("cab_now", json.dumps({"date": day, "at": now, "locs": {CAB["id"]: [{"login": "vqa_nurse", "name": NAMES["nurse"],
+                                                                                        "title": "Медсестра"}]}}, ensure_ascii=False))):
         c.execute("INSERT OR REPLACE INTO stock_settings(k, v, updated_at) VALUES(?,?,datetime('now'))", (k, v))
+    # 3.31: the doctor — a phone of his own, his shift started 1.5 hours ago (no cabinet on the mark, as on his phone), three
+    # requests of his: waiting, given in full two days ago, refused with the stock's answer
+    c.execute("INSERT INTO users(login, name, role, position, status, created_at, pass_hash, perms) VALUES(?,?,'doctor',"
+              "'Врач','active',datetime('now'),?,NULL)", (DOC["login"], DOC["name"], auth.hash_password(secrets.token_hex(8))))
+    c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
+              "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
+              (PHDOC["id"], "Телефон", DOC["login"], auth.hash_password(PHDOC["pin"]), hashlib.sha256(PHDOC["token"].encode()).hexdigest()))
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='shift_marks'").fetchone():
+        c.execute("INSERT OR REPLACE INTO shift_marks(id, login, kind, at, date, location_id, source, created_at) VALUES(?,?,'in',?,?,'','phone',?)",
+                  ("SM-vqa-doc", DOC["login"], ago(90), day, ago(90)))
+    for rid, num, lines_, status, issued, answer, at in (
+            ("RQ-vqa-d1", "5", [{"material_id": pm[0], "qty": 2}, {"material_id": pm[2], "qty": 3}], "new", {}, None, ago(20)),
+            ("RQ-vqa-d2", "6", [{"material_id": pm[1], "qty": 1}, {"material_id": pm[3], "qty": 2}, {"material_id": pm[4], "qty": 1}], "done",
+             {pm[1]: 1, pm[3]: 2, pm[4]: 1}, None, ago(60 * 50)),
+            ("RQ-vqa-d3", "7", [{"material_id": pm[5], "qty": 4}], "rejected", {}, "Нет на складе — придёт с поставкой в пятницу", ago(60 * 120))):
+        c.execute("INSERT OR REPLACE INTO stock_requests(id, number, location_id, need_date, priority, comment, lines, issued, status, "
+                  "created_by, created_name, created_at, sent_at, updated_at, answer) VALUES(?,?,?,'','normal','',?,?,?,?,?,?,?,?,?)",
+                  (rid, num, CAB["id"], json.dumps(lines_), json.dumps(issued), status, DOC["login"], DOC["name"], at, at, at, answer))
     # 3.27 «Задачи», set by the director: three for the nurse (late, today by a time, tomorrow — the card «Д», the tab, the bell),
     # one for the administrator and one for «Техник» (the screen «скоро появится»); one done and one cancelled (the pills of
     # «Поставленные мной»); the longest title must wrap whole on the card of 320 px
@@ -323,7 +348,9 @@ def TASKS(dd, hh):  # noqa: N802 — 3.27: the tasks of prep_db
             ("ST-vqa-6", "vqa_admin", NAMES["admin"], "Пересчитать остатки в кабинете № 2", "", dd(-1), "done"),
             ("ST-vqa-7", "vqa_admin", NAMES["admin"], "Обновить прайс на гигиену", "", dd(-3), "cancelled"),
             ("ST-vqa-8", CHIEF["login"], CHIEF["name"], "Согласовать с менеджером склада заказ перчаток и масок на январь", "",
-             f"{dd(0)} {hh}", "open")]  # 3.30: the управляющий's card «Д»
+             f"{dd(0)} {hh}", "open"),  # 3.30: the управляющий's card «Д»
+            ("ST-vqa-9", DOC["login"], DOC["name"], "Посмотреть новые нормы на пломбу из композита и сказать управляющему, что поменять",
+             "", f"{dd(0)} {hh}", "open")]  # 3.31: the doctor's card «Д» (his home still on one screen)
 
 
 # --------------------------------------------------------------- results
@@ -933,7 +960,8 @@ async def nurse_track(browser, ids):
                       ("phone/nurse-cabinet", "#/n/cabinet"), ("phone/nurse-request", "#/n/request"),
                       ("phone/nurse-writeoff", "#/n/writeoff"), ("phone/nurse-return", "#/n/return"), ("phone/nurse-take", "#/n/take"),
                       ("phone/nurse-me", "#/me"), ("phone/nurse-tasks", "#/tasks"),  # 3.27
-                      ("phone/nurse-shift", "#/shift"), ("phone/nurse-shift-list", "#/shift/list")]  # 3.29
+                      ("phone/nurse-what", f"#/w/m/{ids['mat']}"),  # 3.31 «Что сделать?» after a scan
+                      ("phone/nurse-shift", "#/shift"), ("phone/nurse-shift-list", "#/shift/list")]  # 3.29 (the last: its items are ticked)
             for name, h in routes:
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(350)
@@ -1021,7 +1049,8 @@ async def manager_track(browser, ids):
 
             for name, h in (("phone/manager-home", "#/"), ("phone/manager-requests", "#/mreq"), ("phone/manager-approvals", "#/aps"),
                             ("phone/manager-all", "#/all"), ("phone/manager-log", "#/log"),
-                            ("phone/manager-shift", "#/shift")):  # 3.29: «Моя смена» of a position without a cabinet
+                            ("phone/manager-shift", "#/shift"),  # 3.29: «Моя смена» of a position without a cabinet
+                            ("phone/manager-what", f"#/w/m/{ids['mat']}")):  # 3.31 «Что сделать?» after a scan
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(400)
                 if name == "phone/manager-home" and not await page.locator(".dec").count():
@@ -1045,11 +1074,13 @@ async def boss_track(browser, ids):
     who = (("chief", PHC, CHIEF["login"], CHIEF["name"], "Управляющий",
             (("phone/chief-home", "#/"), ("phone/chief-decisions", "#/dec"), ("phone/chief-places", "#/places"),
              ("phone/chief-cabinets", "#/cabs"), ("phone/chief-inventory", "#/invs"), ("phone/chief-norms", "#/norms"),
-             ("phone/chief-control", "#/ctl"), ("phone/chief-all", "#/all"))),
+             ("phone/chief-control", "#/ctl"), ("phone/chief-all", "#/all"),
+             ("phone/chief-what", f"#/w/m/{ids['mat']}"), ("phone/chief-what-eq", f"#/w/e/{ids['eq']}"))),  # 3.31
            ("director", PHD, "director", NAMES["director"], "Директор",
             (("phone/director-home", "#/"), ("phone/director-decisions", "#/dec"), ("phone/director-finance", "#/fin"),
              ("phone/director-budget", "#/budget"), ("phone/director-by-doctor", "#/bydoc"), ("phone/director-losses", "#/losses"),
-             ("phone/director-cost", "#/cost"), ("phone/director-reports", "#/reports"), ("phone/director-all", "#/all"))))
+             ("phone/director-cost", "#/cost"), ("phone/director-reports", "#/reports"), ("phone/director-all", "#/all"),
+             ("phone/director-what", f"#/w/m/{ids['mat']}"))))  # 3.31
     for role, dev, login, name, title, routes in who:
         for size in NURSE_SIZES:
             for theme in THEMES:
@@ -1085,6 +1116,94 @@ async def boss_track(browser, ids):
                     if found:
                         await t.crops(found, size, theme)
                 await ctx.close()
+
+
+async def doctor_track(browser, ids):
+    """3.31: the doctor's phone (/s/): the home «Крупные плитки» (on one screen at 390×844; the card of the shift with his hours
+    and the nurse of his cabinet), «Заказать материалы» (two added: the steppers and «Отправить заявку · 2 позиции»), «Мои
+    заявки» (the first opened), «Нормы расхода», «Материалы кабинета», «Записать расход», «Испорчено или просрочено», «Моя
+    смена», «Что сделать?» after a scan of a material (equipment: straight to its card); 390×844 and 320×640, light and dark.
+    No price anywhere. Nothing is sent: the seeds stay for every pass."""
+    for size in NURSE_SIZES:
+        for theme in THEMES:
+            if ARGS.only and "doctor" not in ARGS.only and ARGS.only not in "phone/":
+                return
+            ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, is_mobile=True,
+                                            has_touch=True, color_scheme=theme, reduced_motion="reduce", locale="ru-RU")
+            await ctx.add_init_script(FETCHES)
+            page = await ctx.new_page()
+            t = Track("phone-doctor", ctx, page)
+            await page.goto(URL + "s/")
+            await page.evaluate("""([d, l, name]) => localStorage.setItem('dd.device', JSON.stringify({id: d.id, token: d.token, login: l,
+                name, role_title: 'Врач'}))""", [PHDOC, DOC["login"], DOC["name"]])
+            await page.goto(URL + "s/#/pin")
+            await page.reload()
+            await t.settle(400)
+            for ch in PHDOC["pin"]:
+                await page.get_by_role("button", name=ch, exact=True).first.click()
+                await page.wait_for_timeout(60)
+            await page.wait_for_timeout(1500)
+            await t.settle(400)
+
+            def bug(sel, info, screen):
+                ISSUES.append({"kind": "error", "sev": "bug", "sel": sel, "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                               "info": info, "track": t.name, "screen": screen, "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+
+            async def look(name, scroll=True):
+                if scroll:
+                    await page.evaluate("() => window.scrollTo(0, 0)")
+                await page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
+                if await page.evaluate("() => document.body.innerText.includes('₽')"):
+                    bug("body", "a price on the doctor's screen (he sees no prices anywhere)", name)
+                found = await t.check(name, size, theme)
+                for i in await page.evaluate(TARGETS):  # the big buttons of the design, as the nurse's
+                    i.update(track=t.name, screen=name, size=f"{size[0]}×{size[1]}", theme=theme)
+                    i["allowed"] = allowed(i)
+                    ISSUES.append(i)
+                    found.append(i)
+                await t.capture(name, size, theme, full=True)
+                if found:
+                    await t.crops(found, size, theme)
+
+            async def to(h):
+                await page.evaluate("(h) => { location.hash = h; }", h)
+                await t.settle(400)
+
+            await to("#/")
+            if not await page.locator(".ms-card.dsh").count():
+                bug(".ms-card.dsh", "no green line of the shift (his hours) on the doctor's home", "phone/doctor-home")
+            elif "Медсестра" not in await page.locator(".ms-card.dsh").inner_text():
+                bug(".ms-card.dsh", "no nurse of his cabinet on the card of the shift", "phone/doctor-home")
+            if size == (390, 844) and await page.evaluate("""() => { const t = [...document.querySelectorAll('.tl')].pop(), n = document.querySelector('.tabs');
+                    return !t || !n || t.getBoundingClientRect().bottom > n.getBoundingClientRect().top; }"""):
+                bug(".tl", "the doctor's six tiles do not fit one screen above the tabs at 390×844", "phone/doctor-home")
+            await look("phone/doctor-home")
+            await to("#/order")
+            await look("phone/doctor-order")
+            for _ in range(2):
+                if await page.locator(".oadd").count():
+                    await page.locator(".oadd").first.click()
+                    await page.wait_for_timeout(150)
+            if await page.locator(".ostep [data-inc]").count():
+                await page.locator(".ostep [data-inc]").first.click()
+                await page.wait_for_timeout(150)
+            if "2 позиции" not in (await page.locator("#osend").inner_text()).replace("\xa0", " "):
+                bug("#osend", "«Отправить заявку · 2 позиции» after two materials added", "phone/doctor-order-added")
+            await look("phone/doctor-order-added")
+            await to("#/myreqs")
+            if await page.locator(".myrq summary").count():
+                await page.locator(".myrq summary").first.click()
+                await page.wait_for_timeout(200)
+            await look("phone/doctor-requests")
+            for name, h in (("phone/doctor-norms", "#/norms"), ("phone/doctor-cabinet", "#/n/cabinet"), ("phone/doctor-use", "#/use"),
+                            ("phone/doctor-writeoff", "#/n/writeoff"), ("phone/doctor-shift", "#/shift"),
+                            ("phone/doctor-what", f"#/w/m/{ids['mat']}"), ("phone/doctor-tasks", "#/tasks")):
+                await to(h)
+                await look(name)
+            await to(f"#/w/e/{ids['eq']}")
+            if not (await page.evaluate("() => location.hash")).startswith("#/e/"):
+                bug("#app", "equipment found by a doctor: not its card (he can do nothing else with it)", "phone/doctor-what-eq")
+            await ctx.close()
 
 
 # --------------------------------------------------------------- the report
@@ -1163,7 +1282,7 @@ async def main():
         # list of phones has none of the phones written into the data here (PH, PHN, PH_FREE), so the sync disconnected them
         # in the middle of the phone tracks (the nurse's last pass ended on «Склад через Wi-Fi клиники»)
         res = await asyncio.gather(*[auth_track(browser, s) for s in DESK], print_track(browser, ids), phone_track(browser, ids),
-                                   nurse_track(browser, ids), manager_track(browser, ids), boss_track(browser, ids),
+                                   nurse_track(browser, ids), manager_track(browser, ids), boss_track(browser, ids), doctor_track(browser, ids),
                                    return_exceptions=True)
         jobs = [desk_track(browser, f"director {w}", (w, h), "director", ids, login_director) for w, h in DESK]
         jobs += [desk_track(browser, f"nurse-PIN {w}", (w, h), "nurse", ids, login_pin) for w, h in DESK]

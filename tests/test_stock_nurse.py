@@ -166,7 +166,9 @@ check("nurse: write-off waits too", code == 200 and r["status"] == "pending")
 code, r = call("api", "stock_use", {**f_use, "draft": True}, token=TN)
 check("nurse: a draft", code == 200 and r["status"] == "draft", r)
 DR = r["id"]
-check("doctor cannot record consumption", call("api", "stock_use", f_use, token=TDoc)[0] == 403)
+code, r = call("api", "stock_use", f_use, token=TDoc)  # 3.31: the doctor's right «stock_request» — his consumption waits as hers
+check("doctor's consumption waits for approval", code == 200 and r["status"] == "pending", r)
+check("… and he takes it back", call("api", "stock_approval_cancel", r["id"], token=TDoc)[0] == 200)
 
 code, mine = call("api", "stock_approvals", {}, token=TN)
 check("nurse sees her own", code == 200 and {AP1, AP2, DR} <= {x["id"] for x in mine}, mine)

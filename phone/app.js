@@ -22,7 +22,11 @@
    shift_days (the plan and the fact the computers work out) and shift_checks (the ticks), «break» / «back» marks.
    3.30: the управляющий's and the director's homes (variant 1 of each: «Плитки и решения», «Сводка и плитки») and «Ждут
    решения» — purchases, write-offs and shortages with their buttons; a purchase or a shortage dearer than the limit the director
-   sets is his («Передать директору»); the tiles of the stock's places, cabinets, counts, norms, budget, losses and reports. */
+   sets is his («Передать директору»); the tiles of the stock's places, cabinets, counts, norms, budget, losses and reports.
+   3.31: the doctor's home (variant 1 «Крупные плитки», as the nurse's): his hours of today and the nurse of his cabinet on the
+   card «Моя смена», «Заказать материалы» (the frequent ones with «−» / «+» in the row, one «Отправить заявку»), «Мои заявки»,
+   «Нормы расхода» without money, «Материалы кабинета», «Испорчено или просрочено»; no prices anywhere. «Что сделать?» after a
+   scan for everyone (#/w/<m|e>/<id>): what was found and the actions this person's rights allow, the likeliest one red. */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -89,7 +93,7 @@ const ICON = {
   wallet: '<path d="M4 7.5a2 2 0 0 1 2-2h11v2"/><rect x="4" y="7.5" width="16" height="12" rx="2"/><path d="M16 13.5h.01"/>',
   docu: '<circle cx="10" cy="8" r="3.5"/><path d="M4 20a6 6 0 0 1 12 0M18.5 8v6M15.5 11h6"/>', minusc: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
   tooth: '<path d="M7.5 4C5.5 4 4 5.6 4 8c0 3 1.4 4.4 2 7l1 4.5c.2.8 1.3.8 1.6 0L10 15c.3-.9 1.2-1.4 2-1.4s1.7.5 2 1.4l1.4 4.5c.3.8 1.4.8 1.6 0l1-4.5c.6-2.6 2-4 2-7 0-2.4-1.5-4-3.5-4-1.8 0-2.7 1-4.5 1S9.3 4 7.5 4z"/>',
-  fwd: '<path d="M13 5l7 7-7 7M20 12H4"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  fwd: '<path d="M13 5l7 7-7 7M20 12H4"/>', send: '<path d="M20.5 3.5L10.2 13.8"/><path d="M20.5 3.5l-6.6 17-3.7-7.7-7.7-3.7z"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -379,7 +383,7 @@ function page(title, body, opt = {}) {
   const t = (h, n, label, cls = "", x = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}${x}</a>`;
   const nt = myTasks().length, tk = t("#/tasks", "tasks", "Задачи", "", nt ? `<span class="badge">${nt}</span>` : "");  // 3.27
   // 3.26: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom. 3.28: the manager too
-  const nu = nurse() || manager() || chief() || director();  // 3.30: the управляющий and the director
+  const nu = nurse() || manager() || chief() || director() || doctor();  // 3.30: the управляющий and the director; 3.31 the doctor
   app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
   document.body.classList.toggle("nu", nu);  // the sheets (outside #app) get the nurse's big buttons too
   // 3.27: «Задачи» in place of «Профиль» (the profile is on the avatar); a position with no screens yet has no tab bar
@@ -826,8 +830,14 @@ const cabinets = () => places().filter((p) => p.id);
  *  has no cabinets (the main stock); null — not known yet (asked before what needs it). */
 function cab() {
   if (!cabinets().length) return "";
-  const c = LS.get(cabKey());
-  if (c && D.locs.has(c) && Number(D.locs.get(c).active ?? 1)) return c;
+  const c = LS.get(cabKey()), okLoc = (x) => x && D.locs.has(x) && Number(D.locs.get(x).active ?? 1);
+  // 3.31: the doctor's cabinet is the one with his chair of today's hours, unless he chose another today
+  if (doctor() && !(okLoc(c) && LS.get("cabday:" + myLogin()) === today())) {
+    const l = myHours(), hm = hmNow(), h = l.find((x) => x.from <= hm && hm < x.to) || l.find((x) => x.from > hm) || l[l.length - 1];
+    const p = h && cabinets().find((x) => x.chair && chairNorm(x.chair) === chairNorm(h.chair));
+    if (p) return p.id;
+  }
+  if (okLoc(c)) return c;
   const ok = (x) => x.kind === "in" && x.location_id && D.locs.has(x.location_id) && Number(D.locs.get(x.location_id).active ?? 1);
   const m = myMarks().filter(ok), withChair = m.filter((x) => (D.locs.get(x.location_id) || {}).chair);
   const last = (withChair.length ? withChair : m).slice(-1)[0];
@@ -838,7 +848,7 @@ function chooseCab(then) {
   sheet(`<h3>Где вы сегодня работаете?</h3><div class="list">${cabinets().map((p) => `<button class="row tall" data-c="${esc(p.id)}"><span class="t"><b>${esc(p.name)}</b>
       ${p.chair ? `<small>${esc(p.chair)}</small>` : ""}</span>${p.id === cur ? '<span class="chip acc">сейчас</span>' : ""}</button>`).join("")}</div>
     <button class="btn ghost mt10" data-close>Отмена</button>`, (el, close) => {
-    $$("[data-c]", el).forEach((b) => (b.onclick = () => { LS.set(cabKey(), b.dataset.c); close(); then ? then(b.dataset.c) : route(); }));
+    $$("[data-c]", el).forEach((b) => (b.onclick = () => { LS.set(cabKey(), b.dataset.c); LS.set("cabday:" + myLogin(), today()); close(); then ? then(b.dataset.c) : route(); }));
   });
 }
 const withCab = (fn) => { const c = cab(); if (c === null) chooseCab(fn); else fn(c); };
@@ -1003,8 +1013,8 @@ function shiftCard(c) {
   const s = shiftInfo(), plan = s.plan ? s.plan.join("–") : "";
   const hd = (title, sub) => `<a class="hd" href="#/shift"><span class="dot"></span><b>${title}</b><small>${sub}</small>${ico("chevr")}</a>`;
   if (s.state === "none") {
-    const first = (doctorsOf(c) || [])[0];
-    const line = [plan && `План: ${nb(plan)}`, first && `с&nbsp;${nb(first.from)} врач ${nb(first.doctor)}`].filter(Boolean).join(" · ");
+    const first = doctor() ? null : (doctorsOf(c) || [])[0], mh = doctor() ? myHours()[0] : null;  // 3.31: the doctor's own hours
+    const line = [plan && `План: ${nb(plan)}`, first && `с&nbsp;${nb(first.from)} врач ${nb(first.doctor)}`, mh && `приём с&nbsp;${nb(mh.from)}`].filter(Boolean).join(" · ");
     return `<div class="ms-card off" id="msCard">${hd("Моя смена", "не начата")}${line ? `<p class="plan">${line}</p>` : ""}
       <button class="start" id="msStart">${ico("play")}Начать смену</button></div>`;
   }
@@ -1018,6 +1028,7 @@ function shiftCard(c) {
       <div class="tm"><b class="ms-big">${dur(s.open / 60)}</b><span>обычно<b>${dur(s.usual)}</b></span></div>${bar(s.open / 60 / s.usual)}
       <div class="ms-acts one"><button class="b-red" id="msBack">${ico("play")}Закончить перерыв</button></div></div>`;
   }
+  if (doctor()) return docShiftCard(s);  // 3.31: one green line — his hours, the nurse, «Ухожу»
   const doc = doctorNow(c)[0];
   return `<div class="ms-card" id="msCard">${hd("Моя смена", "идёт")}
     <div class="tm"><b class="ms-big">${dur(s.worked / 60)}</b>${s.pE ? `<span>${s.pE > Date.now() ? `до конца<b>${dur((s.pE - Date.now()) / 6e4)}</b>` : `план до<b>${s.plan[1]}</b>`}</span>` : ""}</div>
@@ -1053,7 +1064,7 @@ function planChips(s, c, d) {
   else if (s.plan) out.push({ t: s.plan[0], b: s.plan[0], l: "Начало смены" });
   for (const x of s.breaks) out.push({ t: hmOf(x.from), b: hmOf(x.from), l: `Перерыв ${dur((x.to - x.from) / 6e4)}`, cls: "done" });
   if (s.from) out.push({ t: hmOf(s.from), b: hmOf(s.from), l: "Перерыв", cls: "brk" });
-  for (const x of doctorsOf(c) || []) out.push({ t: x.from, b: nb(`${x.from}–${x.to}`), l: nb(x.doctor), cls: x.from <= now && now < x.to ? "now" : x.to <= now ? "past" : "" });
+  for (const x of doctor() ? myHours(d) : doctorsOf(c) || []) out.push({ t: x.from, b: nb(`${x.from}–${x.to}`), l: doctor() ? "Приём" : nb(x.doctor), cls: x.from <= now && now < x.to ? "now" : x.to <= now ? "past" : "" });
   for (const t of myTasks()) if (String(t.due || "").slice(0, 10) === d && t.due.length > 10) out.push({ t: t.due.slice(11, 16), b: t.due.slice(11, 16), l: esc(short(t.title)), cls: t.st === "late" ? "late" : "" });
   if (s.state === "left") out.push({ t: hmOf(s.out), b: hmOf(s.out), l: "Ушли&nbsp;✓", cls: "done" });
   else if (s.plan) out.push({ t: s.plan[1], b: s.plan[1], l: "Конец смены" });
@@ -1091,9 +1102,9 @@ function viewShift() {
       <div class="s3"><b class="clk">${dur(s.worked / 60)}</b>${plan ? `<span>План<b>${nb(plan)}</b></span>` : ""}</div>${s.planMin ? bar(s.worked / 60 / s.planMin) : ""}</div>`;
     btns = `<div class="ms-btns one"><button class="b-soft" id="msAgain">${ico("play")}Я снова на месте</button></div>`;
   } else {
-    const first = (doctorsOf(c) || [])[0];
+    const first = doctor() ? null : (doctorsOf(c) || [])[0], mh = doctor() ? myHours()[0] : null;
     st = `<div class="ms-st off"><div class="s1"><span class="dot"></span>Смена не начата</div>
-      <div class="s2"><span>${plan ? `План: <b>${nb(plan)}</b>` : "План на сегодня не задан"}</span>${first ? `<span>Врач с&nbsp;${nb(first.from)}: <b>${nb(first.doctor)}</b></span>` : ""}</div></div>`;
+      <div class="s2"><span>${plan ? `План: <b>${nb(plan)}</b>` : "План на сегодня не задан"}</span>${first ? `<span>Врач с&nbsp;${nb(first.from)}: <b>${nb(first.doctor)}</b></span>` : ""}${mh ? `<span>Приём с&nbsp;<b>${nb(mh.from)}</b></span>` : ""}</div></div>`;
     btns = `<div class="ms-btns one"><button class="b-red" id="msStart">${ico("play")}Начать смену</button></div>`;
   }
   const now = t0 ? `<div class="ms-now"><div class="ms-lbl">${ico("target")}Текущая задача</div><b class="t">${esc(t0.title)}</b>
@@ -1793,11 +1804,251 @@ function viewInvs() {
 /* «Нормы расхода»: what a service takes, from the computer (the setting «boss:norms»); the services made this month first */
 function viewNorms() {
   const b = boss("boss:norms"), list = b && Array.isArray(b.services) ? b.services : null;
-  if (!list) return page("Нормы расхода", `${empty("Нормы ещё не пришли с компьютера клиники", "Они придут, когда компьютер клиники обновится до версии 3.30.")}`, { back: true });
+  if (!list) return page("Нормы расхода", `${empty("Нормы ещё не пришли с компьютера клиники", `Они придут, когда компьютер клиники обновится до версии ${doctor() ? "3.31" : "3.30"}.`)}`, { back: true });
   page("Нормы расхода", `${b.without ? `<div class="warnline">${ico("alert")}<span>У&nbsp;${b.without}&nbsp;${plural(b.without, "услуги", "услуг", "услуг")} нет норм — материалы по ним не списываются</span></div>` : ""}
     <div class="list">${list.map((s) => `<details class="more nrm"><summary><span class="t"><b>${esc(s.title)}</b><small>${s.lines.length}&nbsp;${plural(s.lines.length, "материал", "материала", "материалов")}${s.made ? ` · в&nbsp;${MON_P[mi(ym())]} ${qn(s.made, "раз")}` : ""}${can("money") && s.cost ? " · " + rub(s.cost) : ""}</small></span></summary>
       ${s.lines.map((l) => `<div class="nl"><span>${esc(l.name)}</span><b>${qn(l.qty, l.unit)}</b></div>`).join("")}</details>`).join("")}</div>
     <div class="mnote">${ico("info")}<span>Нормы меняют в программе: «Склад» → «Нормы списания». Обновлено ${esc(when(b.at || ""))}.</span></div>`, { back: true });
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.31: the doctor */
+/* The doctor (a position with «medcard_edit» and the right «stock_request», none of the stock's own work): the home of big
+   tiles as the nurse's (the design «Д», variant 1 «Крупные плитки») — all on one screen; the card «Моя смена» says his hours
+   of today (the setting «doc_hours»: his own by his login from a 3.31 computer, by the short name before) and the nurse of his
+   cabinet (the setting «cab_now»: the staff's names only); «Заказать материалы» — the cabinet's frequent materials with
+   «−» / «+» in the row and one «Отправить заявку»; «Мои заявки» by date. He sees no prices: the money is «accounting». */
+const doctor = () => myPerms().includes("medcard_edit") && can("request") && !can("direct") && !nurse() && !manager() && !chief() && !director();
+const fioKey = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я]/g, "");
+/** «Иванов Андрей Петрович» → «Иванов А. П.» (as stock_cloud.short_name) */
+const fioShort = (n) => { const w = String(n || "").trim().split(/\s+/).filter(Boolean); return w.length < 2 ? w[0] || "" : `${w[0]} ${w.slice(1, 3).map((x) => x[0].toUpperCase() + ".").join(" ")}`; };
+/** his own hours of a day from «doc_hours», the earliest first */
+function myHours(day = today()) {
+  const h = parse(D.set.get("doc_hours"), {}) || {}, me = myLogin(), fk = fioKey(fioShort((S.user || {}).name));
+  return (((h.days || {})[day]) || []).filter((x) => (x.login ? String(x.login).toLowerCase() === me : fk && fioKey(x.doctor) === fk))
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)));
+}
+/** «На приёме до 15:00» (the hours that go on one after another as one), «Приём с 14:00», «Приёмы на сегодня закончились»; "" — no hours */
+function docHoursLine() {
+  const l = myHours(), hm = hmNow(), now = l.find((x) => x.from <= hm && hm < x.to), next = l.find((x) => x.from > hm);
+  if (now) { let to = now.to; for (const x of l) if (x.from <= to && x.to > to) to = x.to; return `На&nbsp;приёме до&nbsp;${nb(to)}`; }
+  if (next) return `Приём с&nbsp;${nb(next.from)}`;
+  return l.length ? "Приёмы на&nbsp;сегодня закончились" : "";
+}
+/** «Медсестра: Ирина С.» — who started the shift in his cabinet today and has not left (the setting «cab_now»), not he himself */
+function cabMates(c) {
+  const v = boss("cab_now"), me = myLogin();
+  const l = v && v.date === today() && c ? ((v.locs || {})[c] || []).filter((x) => String(x.login || "").toLowerCase() !== me) : [];
+  if (!l.length) return "";
+  return `${esc(l[0].title || "В кабинете")}: ${l.slice(0, 2).map((x) => shortName(x.name)).join(", ")}${l.length > 2 ? ` и&nbsp;ещё&nbsp;${l.length - 2}` : ""}`;
+}
+/* the card on the doctor's home while the shift goes: one green line as the design — his hours, the nurse, «Ухожу» */
+function docShiftCard(s) {
+  const c = cab(), hrs = docHoursLine(), mates = cabMates(c);
+  const t = hrs || `На&nbsp;работе с&nbsp;${hmOf(s.came)}`;
+  const sub = [mates, hrs ? `с&nbsp;${hmOf(s.came)} · ${dur(s.worked / 60)}` : dur(s.worked / 60)].filter(Boolean)[0];
+  return `<div class="ms-card dsh" id="msCard"><a class="hd" href="#/shift"><span class="dot"></span><span class="t"><b>${t}</b><small>${sub}</small></span></a>
+    <button class="b-soft" id="msEnd">Ухожу</button></div>`;
+}
+function viewDoctor() {
+  const u = S.user || {}, c = cab(), mt = myTasks();
+  const open = D.reqs.filter((r) => mine(r) && ["new", "accepted", "partial"].includes(r.status)).length;
+  page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
+      <button class="who2" id="cab"><b>${esc(greetName(u.name) || u.name || "")}</b><small><span>${esc(u.role_title || "Врач")} · ${c === null ? "выберите кабинет" : esc(placeName(c))}</span>${cabinets().length ? ico("chevr") : ""}</small></button>
+      <span id="net" class="net" hidden></span>${bellHtml(mt)}</div><div id="down"></div>
+    ${shiftCard()}${taskCardHtml(mt).replace('class="tkc"', 'class="tkc two"')}
+    <div class="tgrid">
+      ${tile("#/order", "", "cart", "Заказать материалы")}${tile("#/use", "info", "drop", "Записать расход")}
+      ${tile("#/myreqs", "ok", "inbox", "Мои заявки", open)}${tile("#/norms", "mut", "gauge", "Нормы расхода")}
+      ${tile("#/n/cabinet", "mut", "box", "Материалы кабинета")}${tile("#/n/writeoff", "warn", "broken", "Испорчено или просрочено")}
+    </div>
+    ${updated()}`, { tab: "#/", bare: true });
+  if (cabinets().length) $("#cab").onclick = () => chooseCab();
+  bindTop(mt);  // the doctor's marks carry no cabinet (as the manager's): his cabinet comes from his hours
+  S.tick = setInterval(() => refreshCard(), 30000);
+}
+
+/* «Заказать материалы»: where (his cabinet), search and the scanner, «Часто заказываете» — what he ordered in 120 days, then what
+   the cabinet uses, then what lies there; each row with its picture and what the cabinet has («мало» in red: less than a week of
+   its use), «−» / «+» or «Добавить»; one button sends the request to the stock (a row of stock_requests, as the nurse's form). */
+const weekUse = (mid, c) => {
+  const since = new Date(Date.now() - 28 * DAY).toISOString().slice(0, 10);
+  return q3(D.moves.filter((x) => x.material_id === mid && (x.location_id || "") === (c || "") && Number(x.qty) < 0 && String(x.at || "") >= since)
+    .reduce((s, x) => s - Number(x.qty), 0) / 4);
+};
+function cabLeft(m, c) {
+  const h = at(m.id, c);
+  if (h <= 0) return ["в кабинете нет", "low"];
+  return h < Math.max(1, weekUse(m.id, c)) ? [`мало: ${qn(h, m.unit)}`, "low"] : [`есть ${qn(h, m.unit)}`, ""];
+}
+function orderFrequent(c) {
+  const since = new Date(Date.now() - 120 * DAY).toISOString().slice(0, 10), n = new Map(), put = (id, k) => n.set(id, (n.get(id) || 0) + k);
+  for (const r of D.reqs) if (mine(r) && String(r.created_at || "") >= since && r.status !== "draft") for (const l of parse(r.lines, [])) put(l.material_id, 3);
+  const use = new Date(Date.now() - 60 * DAY).toISOString().slice(0, 10);
+  for (const x of D.moves) if ((x.location_id || "") === (c || "") && Number(x.qty) < 0 && String(x.at || "") >= use) put(x.material_id, 1);
+  const out = [...n].sort((a, b) => b[1] - a[1]).map(([id]) => D.mats.get(id)).filter((m) => m && Number(m.active ?? 1));
+  for (const m of activeMats()) if (out.length < 8 && at(m.id, c) > 0 && !out.includes(m)) out.push(m);
+  return out.slice(0, 8);
+}
+function viewOrder(qs) {
+  if (!can("request")) return page("Нет доступа", empty("У вашей должности нет на это права"), { back: true });
+  const c = cab();
+  if (c === null) { page("Заказать материалы", empty("Выберите кабинет", "Заявка уходит на склад для вашего кабинета."), { back: true }); return chooseCab(() => viewOrder(qs)); }
+  const O = (S.order = S.order || { q: new Map() });
+  const m0 = qs.get("m");
+  if (m0 && D.mats.has(m0)) { O.q.set(m0, (O.q.get(m0) || 0) + 1); history.replaceState(null, "", "#/order"); }
+  const row = (m) => {
+    const n = O.q.get(m.id) || 0, [left, cls] = cabLeft(m, c);
+    return `<div class="orow${n ? " on" : ""}"><span class="th">${matPic(m)}</span><b class="nm">${mname(m)}</b><small class="${cls}">${left}</small>
+      ${n ? `<span class="ostep"><button data-dec="${esc(m.id)}" aria-label="Меньше">${ico("minus")}</button><b>${n}</b><button class="plus" data-inc="${esc(m.id)}" aria-label="Больше">${ico("plus")}</button></span>`
+      : `<button class="oadd" data-inc="${esc(m.id)}"><span>${ico("plus")}Добавить</span></button>`}</div>`;
+  };
+  page("", `${shTop("Заказать материалы", "")}
+    <button class="where" id="where"><span>Куда:</span><b>${esc(placeName(c))}</b>${cabinets().length ? ico("chevr") : ""}</button>
+    <div class="srch mt10"><input id="oq" class="inp" type="search" placeholder="Найти материал" value="${esc(S.oterm || "")}"><button class="sc" id="osc" aria-label="Сканировать">${ico("scan")}</button></div>
+    <div id="ol"></div>
+    <button class="bottombtn" id="osend"></button>`, { bare: true, notabs: true, flow: true });
+  const draw = () => {
+    const t = (S.oterm || "").toLowerCase().trim(), fr = orderFrequent(c);
+    const extra = [...O.q.keys()].map((id) => D.mats.get(id)).filter((m) => m && !fr.includes(m));  // added from the search or the scanner
+    let html;
+    if (t) {
+      const l = activeMats().filter((x) => [x.name, x.code, x.barcode, x.number].some((v) => String(v || "").toLowerCase().includes(t))).slice(0, 40);
+      html = l.length ? `<div class="olbl"><span>Найдено</span><span>в кабинете</span></div>${l.map(row).join("")}` : empty("Ничего не найдено", "Проверьте название или отсканируйте упаковку.");
+    } else {
+      html = (extra.length ? `<div class="olbl"><span>В заявке</span><span>в кабинете</span></div>${extra.map(row).join("")}` : "")
+        + (fr.length ? `<div class="olbl"><span>Часто заказываете</span><span>в кабинете</span></div>${fr.map(row).join("")}`
+          : extra.length ? "" : empty("Найдите материал", "По названию или отсканируйте упаковку — он появится здесь."));
+    }
+    $("#ol").innerHTML = html;
+    const k = [...O.q.values()].filter((x) => x > 0).length, b = $("#osend");
+    b.disabled = !k;
+    b.innerHTML = `${ico("send")}${k ? `Отправить заявку · ${k}&nbsp;${plural(k, "позиция", "позиции", "позиций")}` : "Отправить заявку"}`;
+    $$("[data-inc]").forEach((x) => (x.onclick = () => { O.q.set(x.dataset.inc, (O.q.get(x.dataset.inc) || 0) + 1); draw(); }));
+    $$("[data-dec]").forEach((x) => (x.onclick = () => { const v = (O.q.get(x.dataset.dec) || 0) - 1; if (v > 0) O.q.set(x.dataset.dec, v); else O.q.delete(x.dataset.dec); draw(); }));
+  };
+  draw();
+  if (cabinets().length) $("#where").onclick = () => chooseCab(() => viewOrder(new URLSearchParams()));
+  const q = $("#oq");
+  q.oninput = () => { S.oterm = q.value; draw(); };
+  $("#osc").onclick = () => sheet(`<h3>Наведите камеру на упаковку</h3>${camHtml()}<button class="btn ghost" data-close>Отмена</button>`, (el, close) =>
+    bindCam(el, (code) => {
+      const r = resolve(code);
+      if (!r || r.t !== "m") return toast(`Код ${code} не найден среди материалов`, true);
+      close(); O.q.set(r.id, (O.q.get(r.id) || 0) + 1); S.oterm = ""; q.value = ""; draw();
+      toast(`Добавлено: ${(D.mats.get(r.id) || {}).name || ""}`);
+    }));
+  $("#osend").onclick = async () => {
+    const b = $("#osend"), lines = [...O.q].filter(([, n]) => n > 0).map(([material_id, n]) => ({ material_id, qty: String(n) }));
+    if (!lines.length) return;
+    b.disabled = true; b.textContent = "Отправляю…";
+    try {
+      const r = await doOp({ kind: "request", lines, location_id: c, priority: "normal", need_date: "", comment: "" }, "Заявка на склад");
+      if (r) { S.order = null; S.oterm = ""; location.replace("#/myreqs"); }
+    } catch (e) { toast(e.message, true); draw(); }
+  };
+}
+
+/* «Мои заявки»: his requests, the newest first — the date, the cabinet and how many lines, where it is now; opened: what with
+   its picture and how much was given; a new one can be cancelled, a refused one says why */
+const MYRQ = { new: ["Ждёт склада", "warn", "clock"], accepted: ["Принята складом", "acc", "inbox"], partial: ["Выдано частично", "warn", "truck"],
+  done: ["Выдано в кабинет", "ok", "check"], rejected: ["Отклонена", "bad", "x"], cancelled: ["Отменена", "", "x"], draft: ["Черновик", "", "pen"] };
+function viewMyReqs() {
+  const my = D.reqs.filter((r) => mine(r) && r.status !== "draft").slice(0, 40);
+  const card = (r) => {
+    const rl = parse(r.lines, []), iss = parse(r.issued, {}) || {}, [st, cls, icon] = MYRQ[r.status] || [r.status, "", "inbox"];
+    const d = String(r.created_at || "").slice(0, 10);
+    return `<details class="myrq"><summary><span class="sq ${cls === "acc" ? "" : cls || "mut"}">${ico(icon)}</span><span class="t"><b>Заявка от&nbsp;${d ? nb(dayLong(d)) : "—"}</b>
+        <small>${cabName(r.location_id)} · ${rl.length}&nbsp;${plural(rl.length, "позиция", "позиции", "позиций")}</small><span class="chip ${cls}">${st}</span></span>${ico("chevr")}</summary>
+      <div class="its">${rl.map((l) => { const m = D.mats.get(l.material_id) || { name: "?", unit: "" }, g = Number(iss[l.material_id] || 0);
+        return `<div class="it"><span class="th">${m.id ? matPic(m) : ""}</span><span class="t"><b>${mname(m)}</b>${g ? `<small>выдано ${qn(g, m.unit)}</small>` : ""}</span><span class="q">${qn(l.qty, m.unit)}</span></div>`; }).join("")}</div>
+      ${r.answer ? `<p class="small mt10">Ответ склада: ${esc(r.answer)}</p>` : ""}
+      ${r.status === "new" ? `<button class="btn ghost mt10" data-can="${esc(r.id)}">Отменить заявку</button>` : ""}</details>`;
+  };
+  page("", `${shTop("Мои заявки", my.length ? `${my.length}&nbsp;${plural(my.length, "заявка", "заявки", "заявок")}` : "")}
+    <a class="mrow" href="#/order"><span class="sq">${ico("cart")}</span><span class="t"><b>Заказать материалы</b><small>менеджер склада соберёт</small></span>${ico("chevr")}</a>
+    ${my.length ? my.map(card).join("") : empty("Заявок пока нет", "Закажите материалы — заявка появится здесь.")}`, { bare: true, notabs: true });
+  $$("[data-can]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Отменить заявку?")) return;
+    b.disabled = true;
+    try { await doOp({ kind: "request_cancel", id: b.dataset.can }, "Отмена заявки"); } catch (e) { toast(e.message, true); b.disabled = false; }
+  }));
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.31: «Что сделать?» */
+/* After a scan (and a QR label opened from the camera of the phone): what was found and one question — the actions the rights of
+   this person allow for it, big rows, the most likely one red. Nothing to do but look → straight to the card, as before. */
+const WHAT_NOTE = `<div class="mnote">${ico("info")}<span>Не&nbsp;то нашлось? Нажмите «Назад» и&nbsp;отсканируйте ещё раз.</span></div>`;
+function whatActs(t, id) {
+  const A = [], add = (go, icon, b, s, sq = "", need) => A.push({ go, icon, b, s, sq, need });
+  const ref = `m=${encodeURIComponent(id)}`;
+  if (t === "e") {
+    const e = D.eq.get(id);
+    if (!e || e.status === "written_off") return A;
+    if (can("equipment_edit")) {
+      add("here", "check", "На месте", "отметить при инвентаризации");
+      add(`#/e/${encodeURIComponent(id)}?do=svc`, "tool", "Записать ТО или ремонт", "в историю оборудования", "info");
+      add(`#/e/${encodeURIComponent(id)}?do=state`, "swap", "Состояние и место", "исправно, в ремонте, где стоит", "warn");
+    }
+    if (can("photo") || can("equipment_edit")) add("photo", "cam", "Сфотографировать", "снимок уйдёт в карточку", "mut");
+    return A;
+  }
+  const cabUser = nurse() || doctor();
+  if (cabUser) {
+    if (can("use")) add(`#/use?${ref}`, "drop", "Использовали", "записать расход", "", 0);
+    if (can("request")) add(doctor() ? `#/order?${ref}` : `#/do/request?new=1&${ref}&loc=`, "cart", "Заказать ещё", doctor() ? "добавится в заявку кабинета" : "отправится менеджеру склада", "", 1);
+    if (can("use")) add(`#/do/writeoff?new=1&${ref}&loc=`, "broken", "Испорчено или просрочено", "спишет менеджер после проверки", "warn", 1);
+    if (nurse() && can("transfer")) add(`#/do/transfer?new=1&${ref}&to=&from=`, "undo", "Вернуть на склад", "лишнее, не пригодилось", "mut", 1);
+    return A;
+  }
+  const lead = chief() || director();  // they look first; the manager works the stock
+  if (lead) add(`#/m/${encodeURIComponent(id)}`, "box", "Открыть карточку", "остатки по местам, партии и сроки");
+  if (can("receive")) add(`#/do/receive?new=1&${ref}`, "down", "Принять поставку", "приход на склад", lead ? "ok" : "");
+  if (can("transfer")) add(`#/do/transfer?new=1&${ref}`, "up", "Выдать в кабинет", "со склада в кабинет", "info");
+  if (can("use") && !manager() && !lead) add(`#/do/use?${ref}`, "drop", "Расход", "использовали в лечении", "info");
+  if (can("request") && !manager() && !lead) add(`#/do/request?new=1&${ref}`, "cart", "В заявку", "попросить у склада", "");
+  if (can("use")) add(`#/do/writeoff?new=1&${ref}`, "broken", "Списать", "брак, истёк срок, повреждено", "warn");
+  return A;
+}
+function viewWhat(t, id) {
+  const card = t === "e" ? `#/e/${encodeURIComponent(id)}` : `#/m/${encodeURIComponent(id)}`;
+  const obj = t === "e" ? D.eq.get(id) : D.mats.get(id), acts = obj ? whatActs(t, id) : [];
+  if (!acts.length || (acts.length === 1 && acts[0].go === card)) return location.replace(card);
+  if (!acts.some((a) => a.go === card)) acts.push({ go: card, icon: t === "e" ? "tool" : "box", b: "Открыть карточку", s: t === "e" ? "история, ТО и документы" : "остатки по местам, партии и сроки", sq: "mut" });
+  let found;
+  if (t === "e") {
+    const e = obj;
+    found = `<div class="wfound"><span class="pic eq">${ico("tool")}</span><span class="t"><b>${esc(e.name)}</b><small>ИНВ.&nbsp;№&nbsp;${esc(e.inv_number || "—")}${e.location ? " · " + esc(e.location) : ""}</small>
+      <span class="chips">${chip(EQ_ST, e.status)}${chip(EQ_CO, e.condition || "ok")}</span></span></div>`;
+  } else {
+    const m = obj, cabUser = nurse() || doctor(), c = cabUser ? cab() : null;
+    let left, cls;
+    if (cabUser && c !== null) {
+      const h = at(m.id, c), lowq = h > 0 && h < Math.max(1, weekUse(m.id, c));
+      [left, cls] = h <= 0 ? ["В кабинете нет", "bad"] : [`В&nbsp;кабинете ${qn(h, m.unit)}${lowq ? " — мало" : ""}`, lowq ? "warn" : "ok"];
+    } else {
+      const tt = total(m.id), lowq = Number(m.min_qty) > 0 && tt < Number(m.min_qty);
+      [left, cls] = [`На&nbsp;складе ${qn(tt, m.unit)}${lowq ? " — ниже минимума" : ""}`, lowq ? "warn" : tt > 0 ? "ok" : "bad"];
+    }
+    found = `<div class="wfound"><span class="pic">${matPic(m)}</span><span class="t"><b>${mname(m)}</b><span class="left ${cls}">${cls === "ok" ? "" : ico("alert")}${left}</span></span></div>`;
+  }
+  page("", `${shTop(t === "e" ? "Нашли оборудование" : "Нашли материал", "")}${found}
+    <h2 class="q2">Что сделать?</h2>
+    <div class="wacts">${acts.map((a, i) => a.go === "photo"
+      ? `<label class="wact"><span class="sq ${a.sq}">${ico(a.icon)}</span><span class="t"><b>${a.b}</b><small>${a.s}</small></span><input type="file" accept="image/*" capture="environment" hidden data-ph></label>`
+      : `<button class="wact${i === 0 ? " main" : ""}" data-i="${i}"><span class="sq ${i === 0 ? "" : a.sq}">${ico(a.icon)}</span><span class="t"><b>${a.b}</b><small>${a.s}</small></span></button>`).join("")}</div>
+    ${WHAT_NOTE}`, { bare: true, notabs: true });
+  $$("[data-i]").forEach((b) => (b.onclick = () => {
+    const a = acts[Number(b.dataset.i)];
+    if (a.go === "here") {
+      b.disabled = true;
+      return doOp({ kind: "equipment_inventory", id, found: true }, "Инвентаризация").then((r) => { if (r) location.replace(card); }).catch((er) => { toast(er.message, true); b.disabled = false; });
+    }
+    if (a.need === 1) return withCab((cc) => go(a.go + encodeURIComponent(cc)));  // the cabinet's forms: the cabinet put in
+    if (a.need === 0) return withCab(() => go(a.go));
+    go(a.go);
+  }));
+  const ph = $("[data-ph]");
+  if (ph) ph.onchange = () => { const f = ph.files && ph.files[0]; ph.value = ""; if (f) { location.replace(card); sendPhoto(eqTarget(obj), f); } };
 }
 
 /* «Бюджет закупок»: the month's budget, what the approved purchases took, what waits; the limit of the управляющий */
@@ -2152,7 +2403,7 @@ function viewScan() {
 }
 function found(code) {
   const r = resolve(code);
-  if (r) return go(r.t === "e" ? `#/e/${encodeURIComponent(r.id)}` : `#/m/${encodeURIComponent(r.id)}`);
+  if (r) return go(`#/w/${r.t}/${encodeURIComponent(r.id)}`);  // 3.31 «Что сделать?» (it opens the card when there is nothing else)
   const own = `#/inv/${encodeURIComponent(code)}`;  // its own address, so a redraw after a sync keeps this screen
   if (location.hash !== own) return go(own);
   page("Код не найден", `<div class="tag"><div class="code">${esc(code)}</div><h2>Такого кода нет в справочнике</h2>
@@ -2178,7 +2429,7 @@ function viewStock(qs) {
   const seg = loc !== undefined ? `<p class="small muted my10">${esc(placeName(loc))} · что сейчас лежит здесь</p>`
     : `<div class="seg my10"><button data-f="" class="${f ? "" : "on"}">Все</button><button data-f="low" class="${f === "low" ? "on" : ""}">Ниже минимума</button>
       <button data-f="exp">Сроки</button></div>`;
-  page(loc === undefined ? "Склад" : nurse() ? "Материалы кабинета" : placeName(loc), `<input id="q" class="inp" type="search" placeholder="Название, код или штрихкод" value="${esc(S.term || "")}">
+  page(loc === undefined ? "Склад" : nurse() || doctor() ? "Материалы кабинета" : placeName(loc), `<input id="q" class="inp" type="search" placeholder="Название, код или штрихкод" value="${esc(S.term || "")}">
     ${seg}
     ${list.length ? `<div class="list">${list.slice(0, 300).map((m) => matRow(m, loc)).join("")}</div>` : empty(loc !== undefined && !term ? "Здесь пока ничего нет" : f === "low" ? "Всё выше минимума" : "Ничего не найдено", term ? "Проверьте название или отсканируйте штрихкод." : "")}`,
     loc !== undefined ? { back: true } : { tab: "#/stock" });
@@ -2199,8 +2450,8 @@ function viewMaterial(id) {
   page("Материал", `<div class="tag"><div class="code">${esc([m.code, m.barcode].filter(Boolean).join(" · ") || "без кода")}</div><h2>${mname(m)}</h2>
       <p>${esc([m.category, m.unit].filter(Boolean).join(" · "))}</p>
       <div class="big"><b class="${Number(m.min_qty) > 0 && t < Number(m.min_qty) ? "c-warn" : ""}">${qty(t)}</b><span>${esc(m.unit || "")} на складе${Number(m.min_qty) > 0 ? ` · минимум ${qty(m.min_qty)}` : ""}</span></div></div>
-    <div class="acts">${can("use") ? (nurse() ? act(`#/use?m=${encodeURIComponent(id)}`, "Записать расход") : act("#/do/use" + ref, "Расход")) : ""}${can("use") ? act("#/do/writeoff" + ref, "Списать") : ""}
-      ${can("receive") ? act("#/do/receive" + ref, "Приход") : ""}${can("request") ? act("#/do/request" + ref, "В заявку") : ""}
+    <div class="acts">${can("use") ? (nurse() || doctor() ? act(`#/use?m=${encodeURIComponent(id)}`, "Записать расход") : act("#/do/use" + ref, "Расход")) : ""}${can("use") ? act("#/do/writeoff" + ref, "Списать") : ""}
+      ${can("receive") ? act("#/do/receive" + ref, "Приход") : ""}${can("request") ? act((doctor() ? "#/order" : "#/do/request") + ref, "В заявку") : ""}
       ${can("transfer") ? act("#/do/transfer" + ref, "Выдать в кабинет") : ""}${can("barcode") ? `<button class="btn ghost" id="bar">${m.barcode ? "Заменить штрихкод" : "Привязать штрихкод"}</button>` : ""}</div>
     ${can("photo_mat") && Number(m.active ?? 1) ? photoBlock(S.photos.filter((p) => p.mid === id), "Фото материала") : ""}
     ${by.length > 1 || (by[0] && by[0].id) ? `<div class="sec">По местам</div><div class="list">${by.map((p) => `<div class="row"><span class="t"><b>${esc(p.name)}</b></span><span class="n">${qty(p.q)} <small>${esc(m.unit || "")}</small></span></div>`).join("")}</div>` : ""}
@@ -2278,7 +2529,7 @@ function viewForm(kind, qs) {
     if (kind === "transfer" && !F.to_id && !qs.has("to")) { const c = places().find((p) => p.id); F.to_id = c ? c.id : ""; }
   }
   // 3.26: the nurse's words for the same forms
-  const nt = nurse() ? { writeoff: ["Испорчено или просрочено", "Отправить на списание"], request: ["Заказать материалы", "Отправить заявку"],
+  const nt = nurse() || doctor() ? { writeoff: ["Испорчено или просрочено", "Отправить на списание"], request: ["Заказать материалы", "Отправить заявку"],
     use: ["Записать расход", "Записать"], transfer: F.to_id ? ["Взять со склада", "Взять в кабинет"] : ["Вернуть на склад", "Вернуть на склад"] }[kind] : null;
   const title = nt ? nt[0] : cfg.title, btnText = nt ? nt[1] : cfg.btn;
   const P = places(), src = kind === "transfer" ? F.from_id : F.location_id;
@@ -2478,7 +2729,7 @@ function viewSvc() {
     <small><span class="mono">${esc(e.inv_number || "")}</span> · ${esc(e.location || "")}</small></span><span class="chip ${d < 0 ? "bad" : "warn"}">${d < 0 ? "просрочено" : fmtDate(e.next_service)}</span></a>`; }).join("")}</div>`
     : empty("Всё обслужено", `ТО в ближайшие ${SOON} дней не нужно.`), { back: true });
 }
-function viewEq(id) {
+function viewEq(id, qs) {
   const e = D.eq.get(id);
   if (!e) return page("Оборудование", empty("Оборудование не найдено", "Обновите данные в профиле или проверьте этикетку."), { back: true });
   const ev = (D.ev.get(id) || []).slice(0, 20), live = e.status !== "written_off", ed = can("equipment_edit") && live;
@@ -2528,6 +2779,8 @@ function viewEq(id) {
       close(); run(b, "Событие оборудования");
     };
   });
+  const d = qs && qs.get("do");  // 3.31: from «Что сделать?» — the sheet opened at once (once: the address loses it)
+  if (d === "svc" || d === "state") { history.replaceState(null, "", `#/e/${encodeURIComponent(id)}`); $("#" + d).click(); }
 }
 
 /* ------------------------------------------------------------------------------------------------ profile */
@@ -2615,7 +2868,10 @@ function route() {
   if (!desk()) return p[0] === "tasks" ? (p[1] === "add" ? viewTaskAdd() : viewTasks()) : viewSoon();  // 3.25: no screens yet; 3.27: its tasks
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
-    case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : viewHome();
+    case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : doctor() ? viewDoctor() : viewHome();
+    case "order": return viewOrder(qs);             // 3.31: the doctor's «Заказать материалы»
+    case "myreqs": return viewMyReqs();             // 3.31: his «Мои заявки»
+    case "w": return viewWhat(p[1] === "e" ? "e" : "m", decodeURIComponent(p[2] || ""));  // 3.31 «Что сделать?» after a scan
     case "dec": return viewDec(qs);                 // 3.30: «Ждут решения» of the управляющий and the director
     case "places": return viewPlaces();
     case "cabs": return viewCabs();
@@ -2637,9 +2893,9 @@ function route() {
     case "scan": return viewScan();
     case "stock": return viewStock(qs);
     case "m": return viewMaterial(id);
-    case "e": return viewEq(id);
-    case "inv": { const e = D.inv.get(id); return e ? location.replace(`#/e/${encodeURIComponent(e)}`) : found(id); }
-    case "mat": { const m = D.num.get(id.toUpperCase()); return m ? location.replace(`#/m/${encodeURIComponent(m)}`) : found(id); }
+    case "e": return viewEq(id, qs);
+    case "inv": { const e = D.inv.get(id); return e ? location.replace(`#/w/e/${encodeURIComponent(e)}`) : found(id); }
+    case "mat": { const m = D.num.get(id.toUpperCase()); return m ? location.replace(`#/w/m/${encodeURIComponent(m)}`) : found(id); }
     case "eq": return viewEqList();
     case "svc": return viewSvc();
     case "exp": return viewExp();
@@ -2654,7 +2910,7 @@ function route() {
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

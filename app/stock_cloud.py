@@ -171,8 +171,10 @@ def short_name(name: str) -> str:
 
 
 def doctor_hours(db, today=None) -> dict:
-    """{"days": {date: [{"chair", "doctor", "from", "to"}]}} of today and tomorrow from dp_schedule: the chair by its title
-    in Dentist Plus (meta dp_chairs — as the cabinets name it, stock_locations.chair); a shift without a chair is left out."""
+    """{"days": {date: [{"chair", "doctor", "from", "to", "login"}]}} of today and tomorrow from dp_schedule: the chair by its
+    title in Dentist Plus (meta dp_chairs — as the cabinets name it, stock_locations.chair); a shift without a chair is left
+    out. 3.31: `login` — the doctor's own login in the program (users.doctor_id), so his phone finds his hours; hours only,
+    never a patient."""
     import datetime as _dt
     d0 = today or _dt.date.today()
     days = [d0.isoformat(), (d0 + _dt.timedelta(days=1)).isoformat()]
@@ -182,14 +184,24 @@ def doctor_hours(db, today=None) -> dict:
     except (ValueError, TypeError):
         chairs = {}
     names = {str(r["id"]): r["name"] or "" for r in db.q("SELECT id, name FROM doctors")}
+    logins = {}
+    try:
+        for u in db.q("SELECT login, doctor_id FROM users WHERE status='active' AND doctor_id IS NOT NULL AND doctor_id<>'' "
+                      "ORDER BY login"):
+            logins.setdefault(str(u["doctor_id"]), str(u["login"] or "").lower())
+    except Exception:  # noqa: BLE001 — no users table (old tests)
+        pass
     out = {d: [] for d in days}
     for r in db.q("SELECT doctor_id, day, chair_id, time_from, time_to FROM dp_schedule WHERE day IN (?, ?) "
                   "ORDER BY day, time_from, doctor_id", days):
         chair = chairs.get(str(r["chair_id"] or ""), "")
         if not chair or not names.get(str(r["doctor_id"])):
             continue
-        out[r["day"]].append({"chair": chair, "doctor": short_name(names[str(r["doctor_id"])]),
-                              "from": str(r["time_from"] or "")[:5], "to": str(r["time_to"] or "")[:5]})
+        e = {"chair": chair, "doctor": short_name(names[str(r["doctor_id"])]),
+             "from": str(r["time_from"] or "")[:5], "to": str(r["time_to"] or "")[:5]}
+        if logins.get(str(r["doctor_id"])):
+            e["login"] = logins[str(r["doctor_id"])]
+        out[r["day"]].append(e)
     return {"days": out}
 
 
@@ -217,6 +229,36 @@ def staff_now(db, today=None) -> dict | None:
         log.info("staff now: %s", e)
         return None
     return {"date": d, "in": len(inside), "of": len(plan | came)}
+
+
+def cab_now(db, today=None) -> dict | None:
+    """3.31: who works in which cabinet now — «Медсестра: Ирина С.» on the doctor's phone. From today's marks of the phones
+    (shift_marks): whoever has not left, in the cabinet of the last «Начать смену» made with one. Names and positions of the
+    staff only; None when there is no table of marks yet."""
+    import datetime as _dt
+    import auth
+    d = (today or _dt.date.today()).isoformat()
+    try:
+        marks = db.q("SELECT login, kind, location_id FROM shift_marks WHERE date=? ORDER BY at, id", (d,))
+        users = {str(u["login"] or "").lower(): u for u in db.q("SELECT login, name, role, position FROM users WHERE status='active'")}
+        titles = {k: v["title"] for k, v in auth.roles(db).items()}
+    except Exception as e:  # noqa: BLE001
+        log.info("cabinets now: %s", e)
+        return None
+    last, where = {}, {}
+    for m in marks:
+        who = str(m["login"] or "").lower()
+        last[who] = m["kind"]
+        if m["kind"] == "in" and m["location_id"]:
+            where[who] = m["location_id"]
+    locs = {}
+    for who, lid in sorted(where.items()):
+        u = users.get(who)
+        if not u or last.get(who) == "out":
+            continue
+        locs.setdefault(lid, []).append({"login": who, "name": u["name"] or who,
+                                         "title": titles.get(u["role"] or "", u["position"] or "")})
+    return {"date": d, "locs": locs}
 
 
 def clinic_secret(key: bytes) -> str:
@@ -768,6 +810,16 @@ class StockCloud:
             return False
         sn = staff_now(self.db, today)
         vals = {"staff_now": sn if sn and sn["of"] else None}  # nobody planned or come today: nothing to say (the phone shows today's only)
+        # 3.31: the doctor's «Медсестра: …» (for everyone of the stock: staff names only) — written when someone is in a cabinet,
+        # or to clear what was said before; nobody anywhere and nothing said yet: nothing to send
+        cn = cab_now(self.db, today)
+        if cn and not cn["locs"]:
+            try:
+                said = self.db.one("SELECT v FROM stock_settings WHERE k='cab_now'")
+                cn = cn if said and (json.loads(said["v"]) or {}).get("locs") else None
+            except Exception:  # noqa: BLE001 — no stock tables yet, or a broken value: say nothing
+                cn = None
+        vals["cab_now"] = cn
         if self.boss and (force or time.time() - self._boss_at > BOSS_EVERY):
             self._boss_at = time.time()
             try:
