@@ -1,0 +1,57 @@
+/* 3.27 «Задачи» (the design «В»): the bell at the top, one window — mine on the left, the quick form and the ones I set on the right */
+.tb-bell{position:relative;flex:none;width:38px;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;color:var(--ink2);cursor:pointer;padding:0}
+.tb-bell[hidden]{display:none}
+.tb-bell svg{width:19px;height:19px;stroke-width:1.8}
+.tb-bell:hover{background:var(--gray-soft)}
+.tb-bell.on{border-color:var(--accent);color:var(--accent-ink)}
+.tb-bell .badge{position:absolute;top:-6px;right:-7px;margin:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;line-height:18px;font-style:normal;font-weight:700;text-align:center;color:#fff;background:var(--accent);box-shadow:0 0 0 2px var(--panel)}
+
+.modal.wide.tk-win{width:1000px;height:auto;max-height:100%}
+.modal.wide.tk-win.solo{width:560px}
+.tk-cols{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.15fr}
+.tk-cols.one{grid-template-columns:1fr}
+.tk-cols>div{min-width:0;min-height:0;max-height:calc(100vh - 140px);overflow:auto;padding:14px 20px 18px}
+.tk-cols>div+div{border-left:1px solid var(--line);background:var(--panel2,var(--bg))}
+.tk-cols h4{margin:0 0 10px;font-size:13px;font-weight:700;color:var(--ink2)}
+.tk-cols h4:not(:first-child){margin-top:16px}
+
+.tk-card{padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-bottom:8px}
+.tk-card b{display:block;font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:break-word}
+.tk-meta{font-size:12.5px;color:var(--muted);margin-top:2px}
+.tk-det{margin:6px 0 0;font-size:12.5px;line-height:1.4;color:var(--ink2);white-space:pre-line;overflow-wrap:break-word}
+.tk-r{display:flex;align-items:center;gap:10px;margin-top:8px}
+.tk-grow{flex:1}
+.tk-due{font-size:12px;font-weight:600}
+.tk-due.late{color:var(--danger)} .tk-due.today{color:var(--accent-ink)} .tk-due.soon,.tk-due.none{color:var(--muted)}
+.tk-done{flex:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;white-space:nowrap}
+.tk-done:hover{border-color:var(--accent);background:var(--accent-soft)}
+.tk-done svg{width:15px;height:15px;stroke-width:2.2;color:var(--accent-ink)}
+.tk-done[disabled]{opacity:.55;pointer-events:none}
+.tk-empty{padding:18px 16px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;line-height:1.45}
+.tk-empty b{display:block;color:var(--ink2);font-size:14px;margin-bottom:2px}
+
+.tk-quick{display:grid;grid-template-columns:minmax(0,1fr) 170px auto;gap:8px;align-items:center}
+.tk-quick .input{width:100%;min-width:0}
+.tk-quick .btn{height:36px;white-space:nowrap}
+.tk-when{display:flex;align-items:center;gap:6px;grid-column:1 / 2;min-width:0}
+.tk-when span{font-size:12.5px;font-weight:600;color:var(--ink2)}
+.tk-when .input{flex:1;min-width:0}
+.tk-when .input[type=time]{flex:0 0 96px}
+.tk-quick .tk-dt{grid-column:2 / 4}
+.tk-note{margin:8px 0 0;font-size:12px;color:var(--muted)}
+.tk-none{font-size:13px;margin:0}
+
+.tk-tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tk-tbl td{padding:8px 6px;border-top:1px solid var(--line2);vertical-align:top}
+.tk-tbl td:first-child{padding-left:0;overflow-wrap:break-word}
+.tk-tbl td:last-child{padding-right:0;text-align:right}
+.tk-tbl b{font-weight:600}
+.tk-tbl td small{display:block;color:var(--muted);font-size:12px}
+.tk-tbl .tk-when2{width:118px}
+.tk-st{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap}
+.tk-st.open{background:var(--accent-soft);color:var(--accent-ink)} .tk-st.done{background:var(--ok-soft);color:var(--ok)}
+.tk-st.late{background:var(--danger-soft);color:var(--danger)} .tk-st.cancelled{background:var(--gray-soft);color:var(--muted)}
+.tk-x{border:0;background:none;padding:0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;white-space:nowrap}
+.tk-x:hover{color:var(--danger)}
+
+@media (max-width:1100px){.modal.wide.tk-win:not(.solo){width:100%}.tk-cols:not(.one){grid-template-columns:1fr 1fr}}

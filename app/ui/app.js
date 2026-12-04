@@ -469,6 +469,7 @@ async function refreshStatus() {
   if (typeof stockAutoStatus === "function") stockAutoStatus(st);  // 3.5: visits waiting for the write-off
   if (typeof planCallsStatus === "function") planCallsStatus(st);  // 3.6: abandoned plans to call about
   if (typeof ctStatus === "function") ctStatus(st);  // 3.22: «Передача наличных» to this employee, the badge of «Касса»
+  if (typeof tasksStatus === "function") tasksStatus(st);  // 3.27: «Задачи» — the bell at the top
   if (st.me_perms && ME && st.me_perms.join() !== ME.perms.join()) {  // 2.14: the director changed this person's position
     ME.perms = st.me_perms; applyPerms();
     toast("Директор изменил ваши права — меню обновлено");

@@ -173,9 +173,30 @@ def prep_db():
     c.execute("INSERT INTO users(login, name, role, position, status, created_at, pass_hash, perms) VALUES(?,?,'assistant','Техник','active',"
               "datetime('now'),?,?)", (SOON["login"], SOON["name"], auth.hash_password(SOON["pass"]),
                                      json.dumps({"perms": ["schedule_view", "lab"], "known": auth.PERM_KEYS})))
+    # 3.27 «Задачи», set by the director: three for the nurse (late, today by a time, tomorrow — the card «Д», the tab, the bell),
+    # one for the administrator and one for «Техник» (the screen «скоро появится»); one done and one cancelled (the pills of
+    # «Поставленные мной»); the longest title must wrap whole on the card of 320 px
+    dd = lambda n: time.strftime("%Y-%m-%d", time.localtime(time.time() + n * 86400))  # noqa: E731
+    at, hh = time.strftime("%Y-%m-%d %H:%M:%S"), f"{min(23, int(time.strftime('%H')) + 2):02d}:00"
+    for tid, who, name, title, details, due, status in TASKS(dd, hh):
+        c.execute("INSERT OR REPLACE INTO staff_tasks(id, created_by, created_name, created_pos, assignee, assignee_name, title, details, due, "
+                  "status, done_at, done_by, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (tid, "director", NAMES["director"], "Директор", who, name, title, details, due, status,
+                   at if status == "done" else None, who if status == "done" else None, at, at))
     c.commit()
     c.close()
     return {"eq": eq[0], "inv": eq[1], "mat": mat[0], "matnum": mat[1]}
+
+
+def TASKS(dd, hh):  # noqa: N802 — 3.27: the tasks of prep_db
+    return [("ST-vqa-1", "vqa_nurse", NAMES["nurse"], "Проверить сроки годности анестетиков в кабинете терапии и убрать на отдельную полку",
+             "Всё, что истекает до конца месяца, — на отдельную полку и сказать менеджеру склада.", f"{dd(0)} {hh}", "open"),
+            ("ST-vqa-2", "vqa_nurse", NAMES["nurse"], "Сдать журнал стерилизации за ноябрь", "", dd(-2), "open"),
+            ("ST-vqa-3", "vqa_nurse", NAMES["nurse"], "Заказать перчатки M на следующую неделю", "", dd(1), "open"),
+            ("ST-vqa-4", "vqa_admin", NAMES["admin"], "Обзвонить поставщиков по цене на композит", "", dd(5), "open"),
+            ("ST-vqa-5", SOON["login"], SOON["name"], "Подписать заказ-наряды за неделю", "", "", "open"),
+            ("ST-vqa-6", "vqa_admin", NAMES["admin"], "Пересчитать остатки в кабинете № 2", "", dd(-1), "done"),
+            ("ST-vqa-7", "vqa_admin", NAMES["admin"], "Обновить прайс на гигиену", "", dd(-3), "cancelled")]
 
 
 # --------------------------------------------------------------- results
@@ -391,6 +412,7 @@ async def screen_list(t, ids):
         out.append(("assistant", "async () => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); show('schedule'); aiToggle(true); }", None))
         if "settings" in views:
             out.append(("assistant/settings-ai", "async () => { closeModal(); show('settings'); settingsGo('ai', {flash: false}); }", None))
+    out.append(("tasks", "async () => { closeModal(); await openTasks(); }", None))  # 3.27: the bell's window «Задачи»
     if ARGS.only:
         out = [x for x in out if ARGS.only in x[0]]
     return out
@@ -592,17 +614,35 @@ async def phone_track(browser, ids):
                   ("phone/equipment", f"#/inv/{ids['inv']}"), ("phone/equipment-list", "#/eq"), ("phone/service", "#/svc"),
                   ("phone/expiring", "#/exp"), ("phone/approvals", "#/aps"), ("phone/requests", "#/reqs"), ("phone/me", "#/me"),
                   ("phone/receive", "#/do/receive"), ("phone/use", "#/do/use"), ("phone/transfer", "#/do/transfer"),
-                  ("phone/writeoff", "#/do/writeoff"), ("phone/request", "#/do/request")]
+                  ("phone/writeoff", "#/do/writeoff"), ("phone/request", "#/do/request"),
+                  ("phone/tasks", "#/tasks"), ("phone/tasks-add", "#/tasks/add")]  # 3.27
         for name, h in routes:
             if ARGS.only and ARGS.only not in name:
                 continue
             await page.evaluate("(h) => { location.hash = h; }", h)
             await t.settle(350)
+            if name == "phone/tasks-add":  # 3.27: a person chosen (the red frame), the date and the time open
+                await page.wait_for_selector(".tk-p", timeout=10000)
+                await page.locator(".tk-p").first.click()
+                await page.locator('[data-w="date"]').click()
+                await t.settle(150)
             await page.evaluate("() => window.scrollTo(0, 0)")
             found = await t.check(name, PHONE, theme)
             await t.capture(name, PHONE, theme)
             if found:
                 await t.crops(found, PHONE, theme)
+        # 3.27: «Задачи» and «Поставить задачу» on a narrow phone too
+        if not ARGS.only or "phone/tasks" in ARGS.only or ARGS.only in "phone/tasks":
+            await page.set_viewport_size({"width": 320, "height": 640})
+            for name, h in (("phone/tasks", "#/tasks"), ("phone/tasks-add", "#/tasks/add")):
+                await page.evaluate("(h) => { location.hash = h; }", h)
+                await t.settle(350)
+                await page.evaluate("() => window.scrollTo(0, 0)")
+                found = await t.check(name, (320, 640), theme)
+                await t.capture(name, (320, 640), theme)
+                if found:
+                    await t.crops(found, (320, 640), theme)
+            await page.set_viewport_size({"width": PHONE[0], "height": PHONE[1]})
         if not ARGS.only or ARGS.only in "phone/password-login" or ARGS.only in "phone/soon":
             # 3.25: a phone connected by the clinic code — «Вход по паролю» with the login, then an employee whose position
             # has nothing on the phone yet signs in by the login and the password of the program
@@ -622,6 +662,13 @@ async def phone_track(browser, ids):
             await t.settle(400)
             found = await t.check("phone/soon", PHONE, theme)
             await t.capture("phone/soon", PHONE, theme)
+            if found:
+                await t.crops(found, PHONE, theme)
+            # 3.27: a position with no screens yet has its tasks («Мои задачи» on «скоро появится»), without the tab bar
+            await page.evaluate("() => { location.hash = '#/tasks'; }")
+            await t.settle(400)
+            found = await t.check("phone/soon-tasks", PHONE, theme)
+            await t.capture("phone/soon-tasks", PHONE, theme)
             if found:
                 await t.crops(found, PHONE, theme)
         await ctx.close()
@@ -703,7 +750,7 @@ async def nurse_track(browser, ids):
             routes = [("phone/nurse-use", "#/use"), ("phone/nurse-use-qty", f"#/use?m={ids['mat']}"), ("phone/nurse-get", "#/get"),
                       ("phone/nurse-cabinet", "#/n/cabinet"), ("phone/nurse-request", "#/n/request"),
                       ("phone/nurse-writeoff", "#/n/writeoff"), ("phone/nurse-return", "#/n/return"), ("phone/nurse-take", "#/n/take"),
-                      ("phone/nurse-me", "#/me")]
+                      ("phone/nurse-me", "#/me"), ("phone/nurse-tasks", "#/tasks")]  # 3.27
             for name, h in routes:
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(350)

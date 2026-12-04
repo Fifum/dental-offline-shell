@@ -8,7 +8,10 @@
    /s/ of its address; its API is app/phone_lan.py): the app through the internet hands the phone over there by a link
    (#/link/<the device>), on http without the camera scanner, on https (the clinic's certificate) with it; photos of materials.
    3.25: every active employee signs in — by the PIN or by the login and password of the program (#/pw) — with every right
-   of their position (S.user.perms); a position the phone has no screens for yet gets «скоро появится» (viewSoon). */
+   of their position (S.user.perms); a position the phone has no screens for yet gets «скоро появится» (viewSoon).
+   3.27: «Задачи» — tasks set by an employee with the right «Задачи сотрудникам: ставить» (rows of staff_tasks): the bell and
+   the first task on the nurse's home (the design «Д»), the tab «Задачи» grouped by the due with a big «Сделано» for everyone
+   (also a position with no screens yet: everyone pulls, its own rows only), «Поставить задачу» with the right. */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -43,6 +46,9 @@ const ICON = {
   drop: '<path d="M12 3.5s6 6.3 6 10.6a6 6 0 0 1-12 0C6 9.8 12 3.5 12 3.5z"/><path d="M9.5 14.5a2.6 2.6 0 0 0 2.5 2.4"/>',
   broken: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M12 4l-1.5 4 3 2.5-2 3.5"/>', undo: '<path d="M4 5v5h5"/><path d="M4.6 10A8 8 0 1 1 6 16.5"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/><path d="M9.5 9.5l2 2 3.5-4"/>',
+  // 3.27: «Задачи»
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  tasks: '<path d="M4 6.5l1.7 1.7L9 5M4 12.5l1.7 1.7L9 11M4 18.5l1.7 1.7L9 17M12.5 7h7.5M12.5 13h7.5M12.5 19h7.5"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -124,7 +130,7 @@ function signedOut(e) {  // 401: the session is over → the PIN; the phone was 
 }
 
 async function forget() {
-  for (const k of ["device", "session", "user", "clinic", "staff", "since", "last", "owner", "pcode"]) LS.del(k);
+  for (const k of ["device", "session", "user", "clinic", "staff", "since", "last", "owner", "pcode", "scope"]) LS.del(k);
   Object.assign(S, { device: null, session: null, user: null, clinic: "", staff: [], since: 0, last: 0, rows: new Map(), queue: [], photos: [] });
   await idbClear("rows").catch(() => {}); await idbClear("queue").catch(() => {}); await idbClear("photos").catch(() => {});
   index();
@@ -135,8 +141,8 @@ async function sync(loud) {
   S.syncing = true; badge();
   try {
     await flush();
-    if (!desk()) await whoAmI();  // 3.25: nothing of the stock for this position: only who they are now (rights may come)
-    for (let more = desk(), n = 0; more && n < 60; n++) {
+    // 3.27: everyone pulls — a position without the stock gets only its own rows (the marks, the tasks)
+    for (let more = true, n = 0; more && n < 60; n++) {
       const r = await call("/p/pull", { since: S.since }, "session");
       if (r.rows.length) {
         const put = [], del = [];
@@ -149,6 +155,7 @@ async function sync(loud) {
       }
       S.since = r.next; S.user = r.user; more = r.more;
       LS.set("since", S.since); LS.set("user", S.user);
+      if (await scopeTo(S.user)) more = true;  // the rights changed meanwhile: the rows of the new scope, from the start
     }
     S.last = Date.now(); LS.set("last", S.last);
     index(); render();
@@ -162,9 +169,23 @@ async function sync(loud) {
 async function whoAmI() {
   const r = await call("/p/me", {}, "session");
   S.user = r.user; LS.set("user", S.user);
-  if (!desk() && S.rows.size) {  // what the stock gave before the rights were taken away does not stay on the phone
-    S.rows = new Map(); S.since = 0; LS.set("since", 0); await idbClear("rows").catch(() => {}); index();
+  if (await scopeTo(S.user)) index();
+}
+/* 3.27: what a phone pulls follows the rights — the stock and the person's own rows («desk»), or only the own ones («own»: the
+   marks and the tasks). A change pulls again from the start; what the stock gave before the rights were taken away does not stay. */
+const PERSONAL = new Set(["shift_marks", "staff_tasks"]);
+async function scopeTo(user) {
+  const sc = user && user.can && (user.can.stock || user.can.equipment) ? "desk" : "own";
+  const was = LS.get("scope") ?? ([...S.rows.values()].some((x) => !PERSONAL.has(x.t)) ? "desk" : "own");  // (a phone from before 3.27)
+  LS.set("scope", sc);
+  if (was === sc) return false;
+  S.since = 0; LS.set("since", 0);
+  if (sc === "own") {
+    const gone = [...S.rows.values()].filter((x) => !PERSONAL.has(x.t)).map((x) => x.id);
+    gone.forEach((id) => S.rows.delete(id));
+    if (gone.length) await idbDel("rows", gone).catch(() => {});
   }
+  return true;
 }
 
 const busy = new Set();  // ops on their way right now: a sync started meanwhile must not send them a second time
@@ -207,7 +228,8 @@ async function doOp(body, title) {
 const idOf = (k) => { try { return JSON.parse(k)[0]; } catch { return k; } };
 function index() {
   D = { mats: new Map(), bar: new Map(), num: new Map(), eq: new Map(), inv: new Map(), locs: new Map(), sups: new Map(), docs: new Map(),
-    moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set(), marks: [] };
+    moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set(), marks: [],
+    tasks: [] };
   for (const { t, k, row } of S.rows.values()) {
     const id = idOf(k);
     if (t === "materials") {
@@ -226,6 +248,7 @@ function index() {
     else if (t === "equipment_events") { if (!D.ev.has(row.equipment_id)) D.ev.set(row.equipment_id, []); D.ev.get(row.equipment_id).push(row); }
     else if (t === "stock_settings") D.set.set(id, row.v);
     else if (t === "shift_marks") D.marks.push(row);  // 3.26: «Я на месте» / «Ухожу» — only one's own come here
+    else if (t === "staff_tasks") D.tasks.push(row);  // 3.27: «Задачи» — given to this person or set by them
     else if (t === "equipment_docs" && !Number(row.deleted || 0)) D.edocs.add(id);  // 3.16: «EDP-<op>» — a photo of this phone is in the card
     else if (t === "material_docs" && !Number(row.deleted || 0)) D.mdocs.add(id);   // 3.19: «MDP-<op>» — the same for a material
   }
@@ -308,15 +331,17 @@ function downBanner() {
 function page(title, body, opt = {}) {
   stopCam();
   const tab = opt.tab;
-  const t = (h, n, label, cls = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}</a>`;
+  const t = (h, n, label, cls = "", x = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}${x}</a>`;
+  const nt = myTasks().length, tk = t("#/tasks", "tasks", "Задачи", "", nt ? `<span class="badge">${nt}</span>` : "");  // 3.27
   const nu = nurse();  // 3.26: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom
   app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
   document.body.classList.toggle("nu", nu);  // the sheets (outside #app) get the nurse's big buttons too
-  const nav = opt.flow ? "" : nu ? `<nav class="tabs n3">${t("#/", "home", "Главная")}${t("#/scan", "scan", "Сканер", "scan")}${t("#/me", "me", "Профиль")}</nav>`
+  // 3.27: «Задачи» in place of «Профиль» (the profile is on the avatar); a position with no screens yet has no tab bar
+  const nav = opt.flow || !desk() ? "" : nu ? `<nav class="tabs n3">${t("#/", "home", "Главная")}${t("#/scan", "scan", "Сканер", "scan")}${tk}</nav>`
     : `<nav class="tabs">${t("#/", "home", "Главная")}${can("stock") ? t("#/stock", "box", "Склад") : "<span></span>"}
-      ${t("#/scan", "scan", "Скан", "scan")}${can("equipment") ? t("#/eq", "tool", "Оборудование") : "<span></span>"}${t("#/me", "me", "Профиль")}</nav>`;
+      ${t("#/scan", "scan", "Скан", "scan")}${can("equipment") ? t("#/eq", "tool", "Оборудование") : "<span></span>"}${tk}</nav>`;
   app.innerHTML = (opt.bare ? "" : `<header class="top">${opt.back ? `<button class="back" data-back aria-label="Назад">${ico("back")}</button>` : ""}
-      <h1>${esc(title)}</h1><span id="net" class="net" hidden></span></header><div id="down"></div>`) + body + nav;
+      <h1>${esc(title)}</h1><span id="net" class="net" hidden></span>${opt.av ? `<a class="av" href="#/me" aria-label="Профиль">${esc(initials((S.user || {}).name || (S.user || {}).login))}</a>` : ""}</header><div id="down"></div>`) + body + nav;
   const b = $("[data-back]");
   if (b) b.onclick = () => (history.length > 1 ? history.back() : go("#/"));
   badge();
@@ -715,6 +740,7 @@ function viewHome() {
   const u = S.user || {};
   const rows = [];
   const item = (h, title, sub, n, cls) => rows.push(`<a class="row" href="${h}"><span class="t"><b>${title}</b><small>${sub}</small></span><span class="count ${n ? cls : ""}">${n}</span></a>`);
+  item("#/tasks", "Мои задачи", "Поставленные вам — отметьте, когда сделаете", myTasks().length, "hot");  // 3.27
   if (can("stock")) {
     item("#/aps", can("approve") ? "На согласовании" : "Мои списания на согласовании", can("approve") ? "Ждут вашего решения" : "Спишутся после проверки менеджера", pendingAps().length, "hot");
     item("#/reqs", can("handle_requests") ? "Заявки из кабинетов" : "Мои заявки", "Новые, принятые и выданные частично", openReqs().length, "hot");
@@ -731,7 +757,7 @@ function viewHome() {
     <button class="finder" id="hero"><i></i><em></em><b>Сканировать</b><small>Штрихкод материала или QR-этикетка оборудования — откроется его карточка</small></button>
     <div class="list">${rows.join("") || '<div class="empty"><b>Нет доступа к складу</b>У вашей должности нет прав склада и оборудования.</div>'}</div>
     ${quick.length ? `<div class="sec">Быстро</div><div class="acts">${quick.join("")}</div>` : ""}
-    <p class="small muted">${S.last ? "Обновлено " + new Date(S.last).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "Ещё не обновлялось"}</p>`, { tab: "#/" });
+    <p class="small muted">${S.last ? "Обновлено " + new Date(S.last).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "Ещё не обновлялось"}</p>`, { tab: "#/", av: true });
   $("#hero").onclick = () => go("#/scan");
 }
 
@@ -830,7 +856,11 @@ function viewNurse() {
   const u = S.user || {}, c = cab(), sh = shiftNow();
   const ready = D.reqs.filter((r) => mine(r) && ["accepted", "partial"].includes(r.status)).length;
   const tile = (h, sq, icon, label, n) => `<a class="tl" href="${h}" data-tile="${h}"><span class="sq ${sq}">${ico(icon)}</span><b>${label}</b>${n ? `<span class="badge">${n}</span>` : ""}</a>`;
-  const docs = doctorNow(c), plan = dayPlan(c);
+  const docs = doctorNow(c), plan = dayPlan(c), mt = myTasks(), t0 = mt[0];
+  // 3.27 (the card «Д»): the most urgent task with a big «Сделано», «Ещё N задачи» to the tab
+  const card = t0 ? `<div class="tkc"><div class="tkc-from">${ico("tasks")}<span>${esc(fromLabel(t0))} · <span class="tkd d-${t0.st}">${nbsp(dueShort(t0))}</span></span></div>
+      <b class="tkc-t">${esc(t0.title)}</b><div class="tkc-acts"><button class="tkc-done" id="tdone">${ico("check")}Сделано</button>
+      ${mt.length > 1 ? `<a class="tkc-more" href="#/tasks">Ещё ${mt.length - 1}&nbsp;${plural(mt.length - 1, "задача", "задачи", "задач")}${ico("chevr")}</a>` : ""}</div></div>` : "";
   const shift = sh.state === "in"
     ? `<div class="shift"><span class="dot"></span><div class="t"><b>На работе с&nbsp;${sh.hm}</b></div><button class="out" id="leave">Ухожу</button>
         ${docs.length ? `<p class="docs">${docs.map((x) => `<span>${x}</span>`).join("")}</p>` : ""}</div>`
@@ -839,8 +869,8 @@ function viewNurse() {
       : `<button class="came" id="came">${ico("check")}Я на месте</button>${plan ? `<p class="today">${plan}</p>` : ""}`;
   page("", `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
       <button class="who2" id="cab"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${c === null ? "Выберите кабинет" : esc(placeName(c))}${cabinets().length ? ico("chevr") : ""}</small></button>
-      <span id="net" class="net" hidden></span></div><div id="down"></div>
-    ${shift}
+      <span id="net" class="net" hidden></span><a class="nbell" href="#/tasks" aria-label="Задачи">${ico("bell")}${mt.length ? `<span class="badge">${mt.length}</span>` : ""}</a></div><div id="down"></div>
+    ${shift}${card}
     <div class="tgrid">
       ${tile("#/use", "info", "drop", "Записать расход")}${tile("#/n/request", "", "cart", "Заказать материалы")}
       ${tile("#/get", "ok", "truck", "Получить со склада", ready)}${tile("#/n/writeoff", "warn", "broken", "Испорчено или просрочено")}
@@ -851,6 +881,7 @@ function viewNurse() {
   const came = $("#came") || $("#again");
   if (came) came.onclick = () => withCab((cc) => { came.disabled = true; markShift("in", cc); });
   if ($("#leave")) $("#leave").onclick = () => { if (confirm("Отметить уход с работы?")) { $("#leave").disabled = true; markShift("out", c); } };
+  if (t0) $("#tdone").onclick = () => taskDone(t0, $("#tdone"));
 }
 
 /* the tiles that are the usual forms, with the nurse's cabinet put in */
@@ -966,6 +997,8 @@ function viewSoon() {
     <p>Экраны для вашей должности ещё готовятся. Пока всё нужное — в программе на компьютере.</p>
     <div class="who own full"><span class="av">${esc(initials(u.name || u.login))}</span><span class="t"><b>${esc(u.name || u.login || "")}</b>
       <small>${esc([u.role_title || "Сотрудник", S.clinic].filter(Boolean).join(" · "))}</small></span></div>
+    <div class="list tk-soon"><a class="row tall" href="#/tasks"><span class="t"><b>Мои задачи</b><small>Поставленные вам — отметьте, когда сделаете</small></span>
+      <span class="count ${myTasks().length ? "hot" : ""}">${myTasks().length}</span></a></div>
     <div class="acts one"><button class="btn soft" id="upd">Проверить снова</button><button class="btn ghost" id="out">Выйти</button></div>
     <p class="small muted center">${bound() ? "Это ваш телефон: он открывается вашим ПИН-кодом." : "Выйти — чтобы вошёл другой сотрудник."}
       ${LOCAL ? "" : `Не ваш телефон? <a href="#" id="leave">Отключить его</a>`}</p>`);
@@ -981,6 +1014,128 @@ function viewSoon() {
     e.preventDefault();
     if (!confirm("Отключить этот телефон от клиники? Подключить снова можно своим QR-кодом с компьютера.")) return;
     await call("/p/leave", {}, "device").catch(() => {}); await forget(); route();
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.27: «Задачи» */
+/* The due's state and label by this phone's clock — the rules of app/staff_tasks.py (due_state, due_label). */
+const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+function dueState(due) {
+  if (!due) return "none";
+  const d = String(due).slice(0, 10), t = today();
+  if (d < t || (d === t && due.length > 10 && due.slice(11, 16) < hmNow())) return "late";
+  return d === t ? "today" : days(d) === 1 ? "tomorrow" : "later";
+}
+function dueLabel(due) {
+  if (!due) return "без срока";
+  const d = String(due).slice(0, 10), n = days(d), hm = due.length > 10 ? ` до ${due.slice(11, 16)}` : "";
+  if (n < 0) return `просрочено на ${-n} ${plural(-n, "день", "дня", "дней")}`;
+  if (n === 0) return "сегодня" + hm;
+  if (n === 1) return "завтра" + hm;
+  const y = Number(d.slice(0, 4));
+  return `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}${y !== Number(today().slice(0, 4)) ? " " + y : ""}${hm}`;
+}
+const dueShort = (t) => (t.st === "today" && t.due.length > 10 ? `до ${t.due.slice(11, 16)}` : dueLabel(t.due));  // «От директора · до 12:00»
+const nbsp = (s) => esc(s).replace(/ (?=\d)|(?<=\d) /g, "&nbsp;");  // «до&nbsp;12:00», «на&nbsp;2&nbsp;дня»: a number keeps its words
+const FROM = { "директор": "директора", "управляющий": "управляющего", "администратор": "администратора", "менеджер склада": "менеджера склада",
+  "врач": "врача", "медсестра": "медсестры", "кладовщик": "кладовщика", "ассистент": "ассистента", "главный врач": "главного врача" };
+function fromLabel(t) {
+  const g = FROM[String(t.created_pos || "").trim().toLowerCase()];
+  if (g) return "От " + g;
+  const w = String(t.created_name || "").split(/\s+/).filter(Boolean);
+  return w.length > 1 ? `Задача от: ${w[0]} ${w[1][0]}.` : w.length ? "Задача от: " + w[0] : "Задача";
+}
+const canAssign = () => ((S.user && S.user.perms) || []).includes("tasks_assign");
+const ORDER = { late: 0, today: 1, tomorrow: 2, later: 3, none: 4 };
+/* my open tasks, the most urgent first; one marked «Сделано» while offline (in the queue) is not shown again */
+function myTasks() {
+  const me = myLogin(), dq = new Set(S.queue.filter((q) => q.body.kind === "task_done" && !q.error).map((q) => q.body.id));
+  return (D.tasks || []).filter((t) => t.status === "open" && String(t.assignee || "").toLowerCase() === me && !dq.has(t.id))
+    .map((t) => ({ ...t, st: dueState(t.due) }))
+    .sort((a, b) => ORDER[a.st] - ORDER[b.st] || String(a.due || "9").localeCompare(String(b.due || "9")) || String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function taskDone(t, btn) {
+  if (btn) btn.disabled = true;
+  const r = await doOp({ kind: "task_done", id: t.id }, "Сделано: " + t.title).catch((e) => { toast(e.message, true); return null; });
+  const x = r && !r.queued && S.rows.get("staff_tasks|" + JSON.stringify([t.id]));
+  if (x) { x.row = { ...x.row, status: "done", done_at: r.done_at || stamp(), done_by: myLogin() }; await idbPut("rows", [x]).catch(() => {}); index(); }
+  route();
+}
+
+/* the tab «Задачи»: mine grouped by the due, each with a big «Сделано»; with the right — «Поставить задачу» and the ones I set */
+function viewTasks() {
+  const mt = myTasks(), me = myLogin(), wk = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
+  const item = (t) => `<div class="tki${t.st === "late" ? " late" : t.st === "today" ? " today" : ""}"><b>${esc(t.title)}</b>${t.details ? `<p>${esc(t.details)}</p>` : ""}
+      <div class="tki-meta">${esc(fromLabel(t))} · <span class="tkd d-${t.st}">${nbsp(dueLabel(t.due))}</span></div>
+      <button class="tki-done" data-done="${esc(t.id)}">${ico("check")}Сделано</button></div>`;
+  let body = canAssign() ? `<a class="btn soft tk-add" href="#/tasks/add">${ico("plus")}Поставить задачу</a>` : "";
+  for (const [g, gl] of [["late", "Просрочено"], ["today", "Сегодня"], ["tomorrow", "Завтра"], ["later", "Позже"], ["none", "Без срока"]]) {
+    const l = mt.filter((t) => t.st === g);
+    if (l.length) body += `<div class="tkg ${g}">${gl}</div>${l.map(item).join("")}`;
+  }
+  if (!mt.length) body += `<div class="tk-none"><span class="sq ok">${ico("check")}</span><b>Задач нет</b><span>Когда вам поставят задачу, она появится здесь.</span></div>`;
+  const done = (D.tasks || []).filter((t) => t.status === "done" && String(t.assignee || "").toLowerCase() === me && String(t.done_at || "") >= wk)
+    .sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
+  if (done.length) body += `<details class="more tk-wk"><summary>Сделано за неделю · ${done.length}</summary><div class="list">${done.map((t) => `<div class="ev"><b>${esc(t.title)}</b>
+      <small>${esc(fromLabel(t))} · сделано ${esc(when(t.done_at))}</small></div>`).join("")}</div></details>`;
+  if (canAssign()) {
+    const mine = (D.tasks || []).filter((t) => String(t.created_by || "").toLowerCase() === me && (t.status === "open" || String(t.updated_at || "") >= wk))
+      .sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || String(b.created_at).localeCompare(String(a.created_at)));
+    const pill = (t) => (t.status === "done" ? '<span class="chip ok">сделано</span>' : t.status === "cancelled" ? '<span class="chip">отменена</span>'
+      : dueState(t.due) === "late" ? '<span class="chip bad">просрочено</span>' : '<span class="chip acc">в&nbsp;работе</span>');
+    if (mine.length) body += `<div class="sec">Поставленные мной · ${mine.length}</div><div class="list">${mine.map((t) => `<div class="ev tk-set"><b>${esc(t.title)}</b>
+        <small>${esc(t.assignee_name || t.assignee)} · ${nbsp(dueLabel(t.due))}</small>${pill(t)}</div>`).join("")}</div>`;
+  }
+  page("Задачи", body, { tab: "#/tasks", back: !desk() });
+  $$("[data-done]").forEach((b) => (b.onclick = () => { const t = mt.find((x) => x.id === b.dataset.done); if (t) taskDone(t, b); }));
+}
+
+/* «Поставить задачу» (the right «Задачи сотрудникам: ставить»): what, to whom (the active employees of /p/people), by when */
+const tomorrow = () => { const d = new Date(Date.now() + DAY); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е");
+async function viewTaskAdd() {
+  if (!canAssign()) return go("#/tasks");
+  const f = S.taskForm = S.taskForm || { title: "", details: "", who: "", when: "today", date: "", time: "", q: "" };
+  const WHEN = [["today", "Сегодня"], ["tomorrow", "Завтра"], ["none", "Без срока"], ["date", "Дата…"]];
+  page("Поставить задачу", `<label class="fld"><span>Что сделать</span><textarea class="inp" id="ttl" rows="2" maxlength="200">${esc(f.title)}</textarea></label>
+    <label class="fld"><span>Подробности — необязательно</span><textarea class="inp" id="tdt" rows="2" maxlength="1000">${esc(f.details)}</textarea></label>
+    <div class="fld"><span>Кому</span><input class="inp" id="tq" placeholder="Найти сотрудника" autocomplete="off" value="${esc(f.q)}"><div class="tk-pick" id="ppl"><p class="small muted">Загружаю список сотрудников…</p></div></div>
+    <div class="fld"><span>Срок</span><div class="tkw" id="when">${WHEN.map(([k, l]) => `<button type="button" data-w="${k}" class="${f.when === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="tkdt"><input class="inp" type="date" id="tdate" aria-label="Дата" value="${esc(f.date)}"${f.when === "date" ? "" : " hidden"}>
+        <label class="tktm"${f.when === "none" ? " hidden" : ""}><span>К&nbsp;какому времени</span><input class="inp" type="time" id="ttime" value="${esc(f.time)}"></label></div></div>
+    <p class="note">Не пишите данные пациентов — задача уходит в телефон сотрудника.</p>
+    <button class="bottombtn" id="tsend">${ico("check")}Поставить задачу</button>`, { back: true, flow: true });
+  const keep = () => Object.assign(f, { title: $("#ttl").value, details: $("#tdt").value, q: $("#tq").value, date: $("#tdate").value, time: $("#ttime").value });
+  ["#ttl", "#tdt", "#tdate", "#ttime"].forEach((x) => ($(x).oninput = keep));
+  $$("[data-w]").forEach((b) => (b.onclick = () => {  // in place: a redraw would jump to the top of the form
+    f.when = b.dataset.w;
+    $$("[data-w]").forEach((x) => x.classList.toggle("on", x === b));
+    $("#tdate").hidden = f.when !== "date"; $(".tktm").hidden = f.when === "none";
+    if (f.when === "date") $("#tdate").focus();
+  }));
+  const draw = () => {
+    const box = $("#ppl");
+    if (!box) return;
+    const q = fold(f.q), list = (S.people || []).filter((p) => p.login !== myLogin() && (!q || fold(p.name).includes(q) || fold(p.role_title).includes(q)));
+    box.innerHTML = list.length ? list.map((p) => `<button type="button" class="tk-p${p.login === f.who ? " on" : ""}" data-l="${esc(p.login)}"><span class="av">${esc(initials(p.name))}</span>
+        <span class="t"><b>${esc(p.name)}</b><small>${esc(p.role_title || "")}</small></span></button>`).join("")
+      : `<p class="small muted">${S.people ? "Никого не нашлось" : "Нет списка сотрудников — нужна связь"}</p>`;
+    $$("[data-l]", box).forEach((b) => (b.onclick = () => { f.who = b.dataset.l; draw(); }));
+  };
+  $("#tq").oninput = () => { keep(); draw(); };
+  if (S.people) draw();
+  call("/p/people", {}, "session").then((r) => { S.people = r.people || []; draw(); }, (e) => { if (!signedOut(e)) draw(); });
+  $("#tsend").onclick = async () => {
+    keep();
+    const title = f.title.replace(/\s+/g, " ").trim();
+    if (!title) return toast("Напишите, что сделать", true);
+    if (!f.who) return toast("Выберите, кому поставить задачу", true);
+    const day0 = { today: today(), tomorrow: tomorrow(), date: f.date, none: "" }[f.when];
+    if (f.when === "date" && !day0) return toast("Выберите дату срока", true);
+    const b = $("#tsend"); b.disabled = true;
+    const r = await doOp({ kind: "task_add", assignee: f.who, title, details: f.details.trim(), due: day0 ? day0 + (f.time ? " " + f.time : "") : "" },
+      "Задача: " + title).catch((e) => { toast(e.message, true); return null; });
+    if (r) { S.taskForm = null; go("#/tasks"); } else if (b.isConnected) b.disabled = false;
   };
 }
 
@@ -1518,7 +1673,7 @@ function route() {
     return viewPin();
   }
   if (p[0] === "pin") return viewPin();
-  if (!desk()) return viewSoon();  // 3.25: a position without screens in the phone yet
+  if (!desk()) return p[0] === "tasks" ? (p[1] === "add" ? viewTaskAdd() : viewTasks()) : viewSoon();  // 3.25: no screens yet; 3.27: its tasks
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
     case undefined: return nurse() ? viewNurse() : viewHome();
@@ -1538,12 +1693,13 @@ function route() {
     case "reqs": return viewReqs();
     case "do": return viewForm(p[1], qs);
     case "me": return viewMe();
+    case "tasks": return p[1] === "add" ? viewTaskAdd() : viewTasks();  // 3.27
   }
   return viewHome();
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|n\/)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

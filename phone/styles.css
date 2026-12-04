@@ -329,3 +329,56 @@ textarea.inp{min-height:84px;resize:vertical}
 .bottombtn{position:fixed;left:16px;right:16px;bottom:calc(16px + var(--safe-b));z-index:7;max-width:528px;margin:0 auto;min-height:62px;padding:0 16px;border:0;border-radius:19px;background:var(--accent);color:var(--on-accent);font-size:19px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:var(--btn-shadow);cursor:pointer}
 .bottombtn .ico{stroke-width:2.4}
 .bottombtn[disabled]{opacity:.45;pointer-events:none}
+
+/* 3.27 «Задачи»: the tab with its badge, the bell and the first task on the nurse's home (the card «Д»), the tab grouped by the due
+   with a big «Сделано», «Поставить задачу»; a number keeps its words (&nbsp; in the labels), names wrap whole */
+.tabs a{position:relative}
+.tabs a .badge{position:absolute;top:0;left:calc(50% + 4px);min-width:22px;height:22px;padding:0 6px;font-size:12.5px;box-shadow:0 0 0 2px var(--panel)}
+.top .av{flex:none;text-decoration:none}
+.nbell{flex:none;position:relative;width:52px;height:52px;border-radius:16px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;color:var(--ink);box-shadow:var(--shadow);text-decoration:none}
+.nbell .ico{width:25px;height:25px}
+.nbell .badge{position:absolute;top:-7px;right:-7px;box-shadow:0 0 0 2px var(--bg)}
+.tkd{font-weight:700}
+.tkd.d-late{color:var(--bad)} .tkd.d-today{color:var(--accent-ink)} .tkd.d-tomorrow,.tkd.d-later,.tkd.d-none{color:var(--muted)}
+.tkc{margin-top:12px;padding:14px 16px;border-radius:20px;background:var(--panel);border:2px solid var(--accent-line);box-shadow:var(--shadow)}
+.tkc-from{display:flex;align-items:flex-start;gap:8px;font-size:14.5px;font-weight:600;line-height:1.3;color:var(--accent-ink)}
+.tkc-from .ico{width:19px;height:19px;flex:none;margin-top:1px}
+.tkc-t{display:block;margin:6px 0 12px;font-size:19px;font-weight:700;line-height:1.25;letter-spacing:-.01em;overflow-wrap:break-word}
+.tkc-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.tkc-done{display:inline-flex;align-items:center;gap:8px;min-height:60px;padding:0 22px;border:0;border-radius:16px;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:700;box-shadow:var(--btn-shadow);cursor:pointer}
+.tkc-more{display:inline-flex;align-items:center;gap:3px;min-height:60px;font-size:16px;font-weight:700;color:var(--accent-ink);text-decoration:none}
+.tkc-more .ico{width:19px;height:19px}
+.tkc-done .ico,.tki-done .ico{stroke-width:2.5}
+.tkc-done:active,.tki-done:active{background:var(--accent-hover)}
+.tkc-done[disabled],.tki-done[disabled]{opacity:.55;pointer-events:none}
+.tkg{margin:18px 4px 8px;font-size:15px;font-weight:700;color:var(--muted)}
+.tkg.late{color:var(--bad)}
+.tki{margin-bottom:10px;padding:14px 16px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.tki b{display:block;font-size:18px;line-height:1.25;overflow-wrap:break-word}
+.tki p{margin:5px 0 0;font-size:15px;line-height:1.35;color:var(--ink2);white-space:pre-line;overflow-wrap:break-word}
+.tki-meta{margin-top:5px;font-size:14.5px;line-height:1.35;color:var(--muted)}
+.tki-done{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:60px;margin-top:12px;border:0;border-radius:15px;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:700;box-shadow:var(--btn-shadow);cursor:pointer}
+.tk-add{margin-top:4px}
+.tk-none{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:14px;padding:26px 16px;border-radius:18px;border:1px dashed var(--line);background:var(--panel);text-align:center;font-size:15px;color:var(--muted)}
+.tk-none b{font-size:18px;color:var(--ink)}
+.tk-wk{margin-top:16px}
+.tk-wk .list{margin-top:6px}
+.tk-set .chip{margin-top:6px}
+.tk-soon{margin-top:16px}
+.tk-pick{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.tk-p{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 14px;border-radius:16px;border:1px solid var(--line);background:var(--panel);text-align:left;cursor:pointer;box-shadow:var(--ghost-shadow)}
+.tk-p.on{padding:7px 13px;border:2px solid var(--accent);background:var(--accent-soft)}
+.tk-p .t{flex:1;min-width:0}
+.tk-p b{display:block;font-size:17px;font-weight:700}
+.tk-p small{display:block;font-size:14px;color:var(--muted)}
+.tkw{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tkw button{min-height:56px;padding:0 6px;border-radius:14px;border:1px solid var(--line);background:var(--panel);font-size:16px;font-weight:700;cursor:pointer;box-shadow:var(--ghost-shadow)}
+.tkw button:last-child{grid-column:1 / -1}
+.tkw button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.nurse .tkw button{min-height:60px}
+.tkdt{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.tkdt>.inp{flex:1 1 150px;min-width:0}
+.tktm{flex:1 1 170px;display:flex;align-items:center;gap:8px}
+.tktm span{font-size:14px;font-weight:600;color:var(--ink2)}
+.tktm .inp{flex:1;min-width:0}
+.tkdt>[hidden],.tktm[hidden]{display:none}

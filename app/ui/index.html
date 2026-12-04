@@ -38,6 +38,7 @@
 <link rel="stylesheet" href="styles-select.css?v=3.26.0">
 <link rel="stylesheet" href="styles-type.css?v=3.26.0">
 <link rel="stylesheet" href="styles-skin.css?v=3.26.0">
+<link rel="stylesheet" href="styles-tasks.css?v=3.26.0">
 </head>
 <body>
 <div class="app">
@@ -74,6 +75,7 @@
       </div>
       <button class="tb-btn" id="tbAddPatient" data-perm="patients_edit" title="Добавить пациента"><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 20c1-4 3.5-6 7-6 1.6 0 3 .4 4.1 1.2M18 14v6M15 17h6"/></svg><span class="tb-l">Добавить пациента</span></button>
       <button class="tb-btn" id="tbJournal" data-perm="transfer" title="Перенести изменения в Dentist Plus"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m15 17 2 2 4-4"/></svg><span class="tb-l">Перенести в DP</span><i class="badge sm" id="pendingBadge2" hidden></i></button>
+      <button class="tb-bell" id="tbTasks" title="Мои задачи" aria-label="Мои задачи" hidden><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 1.8H4.4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><i class="badge" id="tasksBadge" hidden></i></button>
       <div class="sync-pill" id="syncCard" title="">
         <span class="dot" id="syncDot"></span>
         <span class="sp-text"><b id="syncTitle">Загрузка…</b><small id="syncSub"></small></span>
@@ -542,5 +544,6 @@
 <script src="responsive.js?v=3.26.0"></script>
 <script src="lounge.js?v=3.26.0"></script>
 <script src="guide.js?v=3.26.0"></script>
+<script src="tasks.js?v=3.26.0"></script>
 </body>
 </html>
