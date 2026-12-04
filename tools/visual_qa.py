@@ -593,6 +593,11 @@ async def auth_track(browser, size):
     await page.wait_for_function("typeof authApi !== 'undefined'")
     await page.evaluate("(id) => localStorage.setItem('dd.lastUser', String(id))", USERS["nurse"])
     await page.reload()
+    # as login_pin: the start falls back to the password with «Вход по ПИН-коду» when its first list of PINs did not come
+    # (seen under the load of every track at once: the track waited 30 s for tiles that never came)
+    await page.wait_for_selector(".pin-tile, #toPin", timeout=20000)
+    if not await page.locator(".pin-tile").count():
+        await page.locator("#toPin").click()
     await page.wait_for_selector(".pin-tile")
     users = await page.evaluate("() => authApi.pin_users()")
     nurse = next(u for u in users if u["id"] == USERS["nurse"])
