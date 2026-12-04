@@ -368,6 +368,7 @@ textarea.inp{min-height:84px;resize:vertical}
 .tk-pick{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .tk-p{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:8px 14px;border-radius:16px;border:1px solid var(--line);background:var(--panel);text-align:left;cursor:pointer;box-shadow:var(--ghost-shadow)}
 .tk-p.on{padding:7px 13px;border:2px solid var(--accent);background:var(--accent-soft)}
+.tk-p.on .av{background:var(--panel)}
 .tk-p .t{flex:1;min-width:0}
 .tk-p b{display:block;font-size:17px;font-weight:700}
 .tk-p small{display:block;font-size:14px;color:var(--muted)}

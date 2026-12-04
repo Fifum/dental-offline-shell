@@ -178,7 +178,8 @@ def prep_db():
     # «Поставленные мной»); the longest title must wrap whole on the card of 320 px
     dd = lambda n: time.strftime("%Y-%m-%d", time.localtime(time.time() + n * 86400))  # noqa: E731
     at, hh = time.strftime("%Y-%m-%d %H:%M:%S"), f"{min(23, int(time.strftime('%H')) + 2):02d}:00"
-    for tid, who, name, title, details, due, status in TASKS(dd, hh):
+    has_tasks = c.execute("SELECT 1 FROM sqlite_master WHERE name='staff_tasks'").fetchone()  # a baseline before 3.27 has none
+    for tid, who, name, title, details, due, status in (TASKS(dd, hh) if has_tasks else []):
         c.execute("INSERT OR REPLACE INTO staff_tasks(id, created_by, created_name, created_pos, assignee, assignee_name, title, details, due, "
                   "status, done_at, done_by, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (tid, "director", NAMES["director"], "Директор", who, name, title, details, due, status,
@@ -303,8 +304,10 @@ class Track:
           const shown = el => el.checkVisibility({opacityProperty: true, visibilityProperty: true});
           const out = [];
           document.querySelectorAll('[data-vqa-t]').forEach(b => b.removeAttribute('data-vqa-t'));
+          const top = [...document.querySelectorAll('.modal-wrap:not([hidden])')].pop();  // an open window covers the screen
           for (const b of document.querySelectorAll('button,select')) {
             if (!shown(b) || b.disabled || b.closest('.modal-wrap[hidden],#authScreen[hidden]')) continue;
+            if (top && !top.contains(b)) continue;
             if (!(b.matches(T) || /^[⋮⋯…]$/.test(b.textContent.trim()))) continue;
             const sig = b.id || (b.tagName + '.' + [...b.classList].join('.') + ':' + b.textContent.trim().slice(0, 12));
             if (out.some(x => x.sig === sig)) continue;

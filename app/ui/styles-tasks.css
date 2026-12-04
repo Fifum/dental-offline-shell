@@ -33,11 +33,11 @@
 .tk-quick{display:grid;grid-template-columns:minmax(0,1fr) 170px auto;gap:8px;align-items:center}
 .tk-quick .input{width:100%;min-width:0}
 .tk-quick .btn{height:36px;white-space:nowrap}
-.tk-when{display:flex;align-items:center;gap:6px;grid-column:1 / 2;min-width:0}
-.tk-when span{font-size:12.5px;font-weight:600;color:var(--ink2)}
-.tk-when .input{flex:1;min-width:0}
-.tk-when .input[type=time]{flex:0 0 96px}
-.tk-quick .tk-dt{grid-column:2 / 4}
+.tk-when{display:flex;align-items:center;gap:8px;grid-column:1 / -1;min-width:0}
+.tk-when span{flex:none;font-size:12.5px;font-weight:600;color:var(--ink2)}
+.tk-when .input[type=date]{flex:0 0 142px;min-width:0}
+.tk-when .input[type=time]{flex:0 0 104px;min-width:0}
+.tk-when .tk-dt{flex:1 1 140px;min-width:0}
 .tk-note{margin:8px 0 0;font-size:12px;color:var(--muted)}
 .tk-none{font-size:13px;margin:0}
 

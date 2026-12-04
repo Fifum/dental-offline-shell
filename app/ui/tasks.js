@@ -7,7 +7,8 @@ const TK_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></s
 const TK_MON = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 const tkDueCls = s => ({late: "late", today: "today", tomorrow: "soon", later: "soon"}[s] || "none");
 const tkNb = s => esc(s).replace(/ (?=\d)|(?<=\d) /g, "&nbsp;");  // «до&nbsp;12:00», «8&nbsp;декабря»: a number keeps its word
-const tkFrom = t => [t.created_name, String(t.created_pos || "").toLowerCase()].filter(Boolean).join(", ");
+const tkShort = n => { const w = String(n || "").trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w.slice(1, 3).map(x => x[0] + ".").join(" ")}` : String(n || ""); };  // «Фамилия И.&nbsp;О.»
+const tkFrom = t => [tkShort(t.created_name), String(t.created_pos || "").toLowerCase()].filter(Boolean).join(", ");
 
 function tasksStatus(st) {
   const b = $("#tbTasks"), n = st.tasks_mine || 0;
@@ -48,12 +49,12 @@ async function openTasks() {
       <select class="input" id="tkWho" aria-label="Кому"><option value="">Кому…</option>${ppl.map(p =>
         `<option value="${esc(p.login)}">${esc(p.name)}${p.role_title ? " — " + esc(p.role_title) : ""}</option>`).join("")}</select>
       <button class="btn" id="tkAdd" type="submit">Поставить</button>
-      <label class="tk-when"><span>Срок</span><input class="input" id="tkDate" type="date" aria-label="Срок: дата"><input class="input" id="tkTime" type="time" aria-label="Срок: время"></label>
-      <input class="input tk-dt" id="tkDetails" maxlength="1000" placeholder="Подробности — необязательно" aria-label="Подробности">
+      <div class="tk-when"><span>Срок</span><input class="input" id="tkDate" type="date" aria-label="Срок: дата"><input class="input" id="tkTime" type="time" aria-label="Срок: время">
+        <input class="input tk-dt" id="tkDetails" maxlength="1000" placeholder="Подробности — необязательно" aria-label="Подробности"></div>
     </form>
     <p class="tk-note">Не пишите данные пациентов — задача уходит в телефон сотрудника.</p>
     <h4>Поставленные мной · ${set.length}</h4>
-    ${set.length ? `<table class="tk-tbl"><tbody>${set.map(t => `<tr><td><b>${esc(t.title)}</b><small>${esc(t.assignee_name || t.assignee)}</small></td>
+    ${set.length ? `<table class="tk-tbl"><tbody>${set.map(t => `<tr><td><b>${esc(t.title)}</b><small>${esc(tkShort(t.assignee_name || t.assignee))}</small></td>
       <td class="tk-when2"><small>${tkNb(t.due_label)}</small></td><td>${tkPill(t)}</td>
       <td>${t.status === "open" ? `<button class="tk-x" data-cancel="${esc(t.id)}">Отменить</button>` : ""}</td></tr>`).join("")}</tbody></table>`
       : '<p class="muted tk-none">Вы ещё не ставили задач.</p>'}</div>` : "";

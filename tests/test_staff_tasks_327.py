@@ -367,6 +367,40 @@ check("opTaskAdd: the right, an active employee, «ST-<op>», nothing of a patie
 check("the ops and the route /p/people", "task_done: opTaskDone, task_add: opTaskAdd" in fn and 'case "/p/people"' in fn
       and 'need(ctx, "tasks_assign");\n  return { people:' in fn)
 
+# ======================================================================== the screens (static: the harness draws them)
+ui = ROOT / "app" / "ui"
+idx = (ui / "index.html").read_text(encoding="utf-8")
+check("the computer: the bell in the top bar, hidden until a login is known", 'id="tbTasks"' in idx and 'id="tasksBadge"' in idx
+      and re.search(r'<button class="tb-bell" id="tbTasks"[^>]*hidden', idx))
+check("the computer: tasks.js and styles-tasks.css with the version tag",
+      re.search(r'styles-tasks\.css\?v=\d+\.\d+\.\d+', idx) and re.search(r'tasks\.js\?v=\d+\.\d+\.\d+', idx))
+tjs = (ui / "tasks.js").read_text(encoding="utf-8")
+check("the computer: the window «Задачи» — mine, the quick form, the ones I set, «Отменить» asks first",
+      "async function openTasks" in tjs and "api.task_done" in tjs and "api.task_add" in tjs and "api.task_cancel" in tjs
+      and "request_id: reqId()" in tjs and "await ask(" in tjs and "Не пишите данные пациентов" in tjs and "style=" not in tjs)
+check("the computer: the count comes with the status", "function tasksStatus(st)" in tjs and "st.tasks_mine" in tjs
+      and 'tasksStatus(st)' in (ui / "app.js").read_text(encoding="utf-8"))
+ph = (ROOT / "phone" / "app.js").read_text(encoding="utf-8")
+check("the phone: the tab «Задачи» with its badge in place of «Профиль» (the profile on the avatar)",
+      't("#/tasks", "tasks", "Задачи"' in ph and 't("#/me", "user", "Профиль")' not in ph and 'class="av" href="#/me"' in ph)
+check("the phone: the routes — a position with no screens has its tasks; the form is not redrawn under the finger",
+      'p[0] === "tasks" ? (p[1] === "add" ? viewTaskAdd() : viewTasks()) : viewSoon()' in ph and 'case "tasks":' in ph
+      and r"tasks\/add" in ph)
+check("the phone: the nurse's bell and the first task with a big «Сделано»", 'class="nbell" href="#/tasks"' in ph
+      and 'class="tkc-done" id="tdone"' in ph and "async function taskDone" in ph)
+check("the phone: its ops", 'kind: "task_done"' in ph and 'kind: "task_add"' in ph and '"/p/people"' in ph)
+check("the phone: everyone pulls, the scope (desk/own) resets the pull when it changes", "async function scopeTo(user)" in ph
+      and 't === "staff_tasks"' in ph)
+pcss = (ROOT / "phone" / "styles.css").read_text(encoding="utf-8")
+check("the phone: «Сделано» is 60 px (the nurse's gloves)", re.search(r"\.tkc-done\{[^}]*min-height:60px", pcss)
+      and re.search(r"\.tki-done\{[^}]*min-height:60px", pcss))
+check("the phone: a new cache for the new screens", re.search(r'const V = "dd-stock-(\d+)"', (ROOT / "phone" / "sw.js").read_text(encoding="utf-8"))
+      and int(re.search(r'const V = "dd-stock-(\d+)"', (ROOT / "phone" / "sw.js").read_text(encoding="utf-8")).group(1)) >= 10)
+vq = (ROOT / "tools" / "visual_qa.py").read_text(encoding="utf-8")
+check("visual QA: tasks seeded for the nurse, the window and the phone's screens",
+      '"ST-vqa-1", "vqa_nurse"' in vq and "await openTasks()" in vq and '("phone/tasks", "#/tasks")' in vq
+      and '("phone/tasks-add", "#/tasks/add")' in vq and '("phone/nurse-tasks", "#/tasks")' in vq and "phone/soon-tasks" in vq)
+
 print(f"{OK[0]} checks passed, {len(FAIL)} failed")
 for f in FAIL:
     print("FAIL:", f)
