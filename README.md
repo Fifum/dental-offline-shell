@@ -15,7 +15,7 @@ over the clinic's network.
 
 One `.exe` that installs itself for the current user — no admin rights, no server to run.
 
-**Version 3.30** · 77 releases since 1.3 (December 2026) · 105 test scripts · Python, SQLite and plain HTML/CSS/JS
+**Version 3.30** · 78 releases since 1.3 (December 2026) · 105 test scripts · Python, SQLite and plain HTML/CSS/JS
 
 ![Schedule: doctors' columns, the next patient with an allergy flag, visit statuses as in Dentist Plus](docs/screenshots/01-schedule.png)
 
