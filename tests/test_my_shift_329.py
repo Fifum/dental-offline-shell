@@ -435,8 +435,12 @@ check("the client's words on the phone", 'const MARK_T = { in: "Начать с�
       and "Я на месте" not in app.split("function shiftCard")[1].split("function nurseGo")[0] and "Я снова на месте" in app)
 vn = app[app.index("function viewNurse"):app.index("function nurseGo")]
 check("the home: the card «Моя смена» on top (four states), the task card and the tiles under it",
-      "${shiftCard(c)}${card}" in vn and all(x in vn for x in ('id="msStart"', 'id="msBreak"', 'id="msBack"', 'id="msAgain"', "не начата",
+      "${shiftCard(c)}${taskCardHtml(mt)}" in vn and all(x in vn for x in ('id="msStart"', 'id="msBreak"', 'id="msBack"', 'id="msAgain"', "не начата",
                                                                 "Смена завершена в&nbsp;", "Начать смену")))
+check("the stock manager's home (3.28) has the same card, her shift marked without a cabinet",
+      "${shiftCard()}${taskCardHtml(mt)}" in app and "const shiftCab = () => (nurse() ? cab() : undefined);" in app
+      and '(c === undefined ? (b.disabled = true, markShift("in", "")) : withCab(' in app and "const c = shiftCab(), d = today()" in app
+      and "function shiftHtml" not in app and 'id="came"' not in app)
 check("the screen: the timer, «Завершить смену» asked first, «Перерыв», the current task, the plan, the rows",
       all(x in vn for x in ('id="msClk"', 'id="msEnd"', "confirm(\"Завершить смену?", "Текущая задача", "Отметить выполнение",
                             "План смены", "Задачи на смену", "Поручения", "Результаты смены", "История смен")))
@@ -452,7 +456,7 @@ check("the styles of the card and the screen; big buttons (60 px and more)", all
                                                                                                    ".ms-acts>*{min-height:60px", ".ms-ck{", ".ms-mon button{flex:none;width:60px;height:60px",
                                                                                                    ".ms-card.brk{", ".ms-chip.now{")))
 check("the old green strip is gone", ".came{" not in css and ".shift{" not in css and "shiftNow" not in app and "dayPlan" not in app)
-check("the phone's files are cached anew", 'const V = "dd-stock-' in sw and 'const V = "dd-stock-10"' not in sw)
+check("the phone's files are cached anew (after 3.28's 11)", int(re.search(r'const V = "dd-stock-(\d+)"', sw).group(1)) >= 12)
 
 # ======================================================================== the program and the visual QA
 idx = (ROOT / "app" / "ui" / "index.html").read_text(encoding="utf-8")

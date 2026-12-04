@@ -392,8 +392,8 @@ check("routes: her home, «Записать расход», «Получить �
 ng = app[app.index("function nurseGo"):app.index("function viewGet")]
 check("the tiles put her cabinet into the usual forms", all(f"{k}:" in ng for k in ("request", "writeoff", "return", "take", "cabinet"))
       and "#/do/request?new=1&loc=" in ng and "#/do/transfer?new=1&from=" in ng and "#/stock?loc=" in ng)
-check("«Я на месте» / «Ухожу» send the op «shift»", 'kind: "shift", what, location_id: c || ""' in app and 'markShift("in", cc)' in app
-      and 'markShift("out", c || "")' in app)  # 3.28: the top «Д» is shared with the manager (no cabinet)
+check("«Начать смену» / «Завершить смену» send the op «shift»", 'kind: "shift", what, location_id: c || ""' in app and 'markShift("in", cc)' in app
+      and 'markShift("out", c)' in app)  # 3.28: the top «Д» is shared with the manager (no cabinet); 3.29: the card «Моя смена»
 check("the doctor of her chair from «doc_hours»", 'D.set.get("doc_hours")' in app and "chairNorm(x.chair) === ch" in app)
 _keep = re.search(r"function render\(\) \{[^\n]*\n[^\n]*/\^#\\/\(([^)]*)\)/", app)  # 3.25 added «pw»: the routes, not one line
 check("a form or a step being filled is not redrawn by new data",
