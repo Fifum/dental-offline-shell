@@ -464,11 +464,17 @@ async function invMaterials() {
   const ip = $("#invPlace"); if (ip) ip.onchange = () => { S.invLoc = ip.value; invMaterials(); };
   $("#invSheet").onclick = () => printInventorySheet(mats.filter(m => { const tr = $(`[data-im="${m.id}"]`, body); return !tr || !tr.closest("tr").hidden; }), place);
   $("#invOk").onclick = async () => {
-    try { const r = await invConduct(body, place); toast(r.diffs.length ? `Проведено. Расхождений: ${r.diffs.length}` : "Проведено. Расхождений нет"); loadStock(); }
+    try { const r = await invConduct(body, place); toast(invDone(r)); loadStock(); }
     catch (e) { $("#invErr").textContent = errText(e); }
   };
 }
 
+/** 3.30: a shortage the one counting may not approve waits for the управляющий (up to the limit) or the director */
+function invDone(r) {
+  const held = r.held || [], n = r.diffs.length + held.length, sum = held.reduce((s, l) => s + l.qty * (l.price || 0), 0);
+  return held.length ? `Проведено. Расхождений: ${n}; недостача на ${money(sum)} ждёт решения управляющего или директора`
+    : n ? `Проведено. Расхождений: ${n}` : "Проведено. Расхождений нет";
+}
 /** A count of some materials in a dialog (the material card's «Провести инвентаризацию»). */
 async function openInventory(place, onlyIds) {
   if (place === undefined) place = hasPlaces() ? (S.stockLoc ?? "") : null;  // 3.5: a count of one place
@@ -485,7 +491,7 @@ async function openInventory(place, onlyIds) {
   $$("[data-im]", box).forEach(i => i.oninput = () => invRecount(box));
   const ip = $("#invPlace", box); if (ip) ip.onchange = () => { closeModal(); openInventory(ip.value, onlyIds); };
   $("#invOk", box).onclick = async () => {
-    try { const r = await invConduct(box, place); closeModal(); toast(r.diffs.length ? `Проведено. Расхождений: ${r.diffs.length}` : "Проведено. Расхождений нет"); loadStock(); }
+    try { const r = await invConduct(box, place); closeModal(); toast(invDone(r)); loadStock(); }
     catch (e) { $("#invErr", box).textContent = errText(e); }
   };
 }

@@ -349,9 +349,9 @@ async function mtOrder(m) {
   $("#oQty", box).oninput = sum; $("#oPrice", box).oninput = sum; sum();
   $("#oSup", box).onchange = e => { const p = offer(e.target.value); if (p) { $("#oPrice", box).value = p; sum(); } };
   $("#oOk", box).onclick = async () => {
-    try { await api.stock_order_save({supplier_id: $("#oSup", box).value, expected: $("#oExp", box).value, comment: $("#oCom", box).value,
+    try { const res = await api.stock_order_save({supplier_id: $("#oSup", box).value, expected: $("#oExp", box).value, comment: $("#oCom", box).value,
       lines: [{material_id: m.id, qty: $("#oQty", box).value, price: $("#oPrice", box).value}]});
-      closeModal(); toast("Заказ записан"); MT.tab = "buy"; mtCard(); } catch (x) { $("#oErr", box).textContent = errText(x); }
+      closeModal(); orderSaved(res); MT.tab = "buy"; mtCard(); } catch (x) { $("#oErr", box).textContent = errText(x); }
   };
 }
 

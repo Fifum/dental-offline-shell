@@ -34,8 +34,13 @@ CREATE INDEX IF NOT EXISTS ix_sappr_status ON stock_approvals(status);
 PRIORITY = {"normal": "Обычный", "urgent": "Срочный", "critical": "Критический"}
 REQ_STATUS = {"draft": "Черновик", "new": "Новая", "accepted": "Принята", "partial": "Выдана частично", "done": "Выдана", "rejected": "Отклонена",
               "cancelled": "Отменена"}
-USE_KIND = {"consume": "Расход в лечении", "writeoff": "Списание"}
-APPR_STATUS = {"draft": "Черновик", "pending": "На согласовании", "approved": "Согласовано", "rejected": "Отклонено",
+USE_KIND = {"consume": "Расход в лечении", "writeoff": "Списание", "purchase": "Закупка", "shortage": "Недостача"}
+# 3.30: what the управляющий and the director decide — a purchase (an order to a supplier) and a shortage (an inventory found
+# less than the book); up to the limit the director sets (`purchase_limit`, ₽) the управляющий («stock_control»), above it the
+# director («stock_control_all»). A write-off of a nurse stays «stock_approve» (3.28: the manager's tick or the управляющий).
+CONTROL = ("purchase", "shortage")
+LIMIT_DEFAULT = 30000.0
+APPR_STATUS = {"draft": "Черновик", "pending": "На согласовании", "approved": "Согласовано", "rejected": "Отклонено", "recount": "На пересчёт",
                "cancelled": "Отменено", "done": "Списано"}
 OPEN = ("new", "accepted", "partial")   # requests still to be issued (3.13: «Принята» — the manager took it into work)
 CONSUME_REASON = "Расход в лечении"
@@ -107,7 +112,8 @@ class StockFlow:
         for ln in lines or []:
             m = mats.get(ln.get("material_id")) or {}
             row = {**ln, "name": m.get("name") or "удалённый материал", "unit": m.get("unit") or "", "code": m.get("code") or "",
-                   "photo_id": m.get("photo_id") or "", "price": m.get("price") or 0}
+                   "photo_id": m.get("photo_id") or "",
+                   "price": ln.get("price") if ln.get("price") not in (None, "") else (m.get("price") or 0)}  # 3.30: a purchase's own price
             if place is not None:
                 row["balance"] = round(bal.get(ln.get("material_id"), {}).get(place or "", 0), 3)
             out.append(row)
@@ -375,6 +381,10 @@ class StockFlow:
         r["patient_name"] = form.get("patient_name") or ""
         r["service_title"] = form.get("service_title") or ""
         r["positions"] = len(form.get("lines") or [])
+        if r["kind"] in CONTROL:  # 3.30
+            r["over"] = float(r.get("total") or 0) > self.limits()["limit"] + 1e-9
+            r["passed"] = form.get("passed") or None
+            r["supplier_name"] = form.get("supplier_name") or ""
         return r
 
     def approvals(self, status=None, mine_login=None, limit=200):
@@ -397,13 +407,19 @@ class StockFlow:
             raise ValueError("Запись не найдена")
         return self._appr_row(r)
 
-    def decide(self, aid, action, answer="", login="", name=""):
-        """A manager approves (the write-off is made now) or rejects (with a reason) what waits for approval."""
+    def decide(self, aid, action, answer="", login="", name="", perms=None):
+        """A manager approves (the write-off is made now) or rejects (with a reason) what waits for approval. 3.30: a purchase or
+        a shortage — the управляющий up to the limit, the director above it (`perms` of the one deciding: None — checked by the
+        caller); a shortage may also go back «На пересчёт» (`recount`)."""
         r = self.db.one("SELECT * FROM stock_approvals WHERE id=?", (str(aid or ""),))
         if not r:
             raise ValueError("Запись не найдена")
         if r["status"] != "pending":
             raise ValueError(f"Уже {APPR_STATUS.get(r['status'], r['status']).lower()}")
+        if r["kind"] in CONTROL:
+            return self._decide_control(r, action, answer, login, name, perms)
+        if perms is not None and "stock_approve" not in set(perms):
+            raise ValueError("Согласовывать списания может менеджер или директор")
         now = _now()
         if action == "reject":
             answer = _clean(answer, 300)
@@ -438,7 +454,151 @@ class StockFlow:
             c.execute("UPDATE stock_approvals SET status='cancelled', updated_at=? WHERE id=?", (_now(), r["id"]))
         return self.approval(r["id"])
 
-    def counts(self, login=None, approver=False, issuer=False):
+    # ============================================== 3.30: purchases and shortages --
+    def limits(self) -> dict:
+        """The limit above which only the director decides a purchase or a shortage, and the month's budget of purchases (0 —
+        none). The director sets both; they are rows of stock_settings, so the other computers and the phones (the cloud of the
+        stock, the clinic's Wi-Fi) have them too."""
+        out = {"limit": LIMIT_DEFAULT, "budget": 0.0}
+        for k, key in (("limit", "purchase_limit"), ("budget", "purchase_budget")):
+            r = self.db.one("SELECT v FROM stock_settings WHERE k=?", (key,))
+            try:
+                v = float(str((r or {}).get("v") or "").replace(",", ".").replace(" ", ""))
+            except ValueError:
+                continue
+            if v >= 0:
+                out[k] = v
+        m = _now()[:7]  # what the approved purchases of this month took of the budget
+        r = self.db.one("""SELECT COALESCE(SUM(total), 0) AS s FROM stock_approvals WHERE kind='purchase' AND status='approved'
+                           AND substr(COALESCE(decided_at, created_at), 1, 7)=?""", (m,))
+        out.update(month=m, spent=round(float((r or {}).get("s") or 0), 2))
+        return out
+
+    def save_limits(self, f) -> dict:
+        import stock
+        f = f if isinstance(f, dict) else {}
+        vals = {}
+        for k, key in (("limit", "purchase_limit"), ("budget", "purchase_budget")):
+            if k in f:
+                v = stock._num(f.get(k), "Сумма")
+                if not 0 <= v <= 1e9:
+                    raise ValueError("Сумма — от 0 до 1 000 000 000 ₽")
+                vals[key] = ("%.2f" % v).rstrip("0").rstrip(".")
+        now = _now()
+        with self.db.tx() as c:
+            for key, v in vals.items():
+                c.execute("INSERT INTO stock_settings(k, v, updated_at) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, "
+                          "updated_at=excluded.updated_at", (key, v, now))
+        return self.limits()
+
+    def may_decide(self, perms, kind, total, limit=None) -> bool:
+        """Who decides: a write-off — «stock_approve»; a purchase or a shortage — «stock_control» up to the limit, above it
+        «stock_control_all» (the director)."""
+        perms = set(perms or ())
+        if kind not in CONTROL:
+            return "stock_approve" in perms
+        if "stock_control_all" in perms:
+            return True
+        lim = self.limits()["limit"] if limit is None else limit
+        return "stock_control" in perms and float(total or 0) <= lim + 1e-9
+
+    def _not_yours(self, kind, perms) -> str:
+        if "stock_control" in set(perms or ()):
+            lim = ("%.2f" % self.limits()["limit"]).rstrip("0").rstrip(".")
+            return f"{'Закупку' if kind == 'purchase' else 'Недостачу'} дороже {int(float(lim)):,} ₽ решает директор".replace(",", " ")
+        return "Закупки и недостачи решают управляющий и директор"
+
+    def _names(self, lines, n=3):
+        mats = self._mats()
+        names = [(mats.get(ln["material_id"]) or {}).get("name") or "?" for ln in lines]
+        return (", ".join(names[:n]) + (f" и ещё {len(names) - n}" if len(names) > n else ""))[:500]
+
+    def purchase(self, f, perms, login="", name=""):
+        """«Сформировать закупку»: the order waits as a purchase for the управляющий (up to the limit) or the director. Someone who
+        may approve it orders at once; the purchase is kept anyway («Согласовано»): the phones count the month's purchases (the
+        budget) by these rows. The order's id is fixed in the payload («PO-…»): approved twice it is one order."""
+        form = self.stock.order_form(f if isinstance(f, dict) else {})
+        aid = "AP-" + uuid.uuid4().hex[:10]
+        form["order_id"] = "PO-" + aid[3:]
+        direct = self.may_decide(perms, "purchase", form["total"])
+        now = _now()
+        if direct:
+            self.stock.insert_order(form, name or login, form["order_id"])
+        with self.db.tx() as c:
+            c.execute("""INSERT INTO stock_approvals(id, kind, status, payload, total, location_id, patient_id, summary, created_by,
+                         created_name, created_at, sent_at, updated_at, decided_by, decided_name, decided_at, answer, doc_id)
+                         VALUES(?,?,?,?,?,'','',?,?,?,?,?,?,?,?,?,NULL,?)""",
+                      (aid, "purchase", "approved" if direct else "pending", json.dumps(form, ensure_ascii=False), form["total"],
+                       self._names(form["lines"]), login, name, now, now, now, login if direct else None, name if direct else None,
+                       now if direct else None, form["order_id"] if direct else ""))
+        return {"status": "approved" if direct else "pending", "id": aid, "order_id": form["order_id"] if direct else "",
+                "item": self.approval(aid)}
+
+    def shortage(self, inv, login="", name="", comment=""):
+        """The shortage an inventory held (stock.inventory `held`): one row for the управляющий or the director."""
+        lines = (inv or {}).get("held") or []
+        if not lines:
+            return None
+        aid = "AP-" + uuid.uuid4().hex[:10]
+        form = {"location_id": inv.get("location_id") or "", "doc_id": inv["id"], "date": inv.get("date") or _now()[:10],
+                "lines": lines, "comment": _clean(comment, 500)}
+        total = round(sum(float(ln["qty"]) * float(ln.get("price") or 0) for ln in lines), 2)
+        now = _now()
+        with self.db.tx() as c:
+            c.execute("""INSERT INTO stock_approvals(id, kind, status, payload, total, location_id, patient_id, summary, created_by,
+                         created_name, created_at, sent_at, updated_at, doc_id) VALUES(?,?,?,?,?,?,'',?,?,?,?,?,?,'')""",
+                      (aid, "shortage", "pending", json.dumps(form, ensure_ascii=False), total, form["location_id"], self._summary(form),
+                       login, name, now, now, now))
+        return aid
+
+    def _decide_control(self, r, action, answer, login, name, perms):
+        if perms is not None and not self.may_decide(perms, r["kind"], r["total"]):
+            raise ValueError(self._not_yours(r["kind"], perms))
+        now, form, answer = _now(), _loads(r["payload"], {}), _clean(answer, 300)
+        if action == "reject" or (action == "recount" and r["kind"] == "shortage"):
+            if action == "reject" and not answer:
+                raise ValueError("Напишите причину отказа — сотрудник увидит её")
+            with self.db.tx() as c:
+                c.execute("""UPDATE stock_approvals SET status=?, decided_by=?, decided_name=?, decided_at=?, answer=?, updated_at=?
+                             WHERE id=? AND status='pending'""", ("rejected" if action == "reject" else "recount", login, name, now, answer,
+                                                                  now, r["id"]))
+            return self.approval(r["id"])
+        if action != "approve":
+            raise ValueError("Неизвестное действие")
+        if r["kind"] == "purchase":
+            oid = form.get("order_id") or "PO-" + r["id"][3:]
+            day = now[:10]
+            if form.get("expected") and form.get("date"):  # ordered today, not on the day it was asked: the delivery moves too
+                try:
+                    shift = date.fromisoformat(day) - date.fromisoformat(form["date"])
+                    form["expected"] = (date.fromisoformat(form["expected"]) + shift).isoformat()
+                except ValueError:
+                    pass
+            doc = self.stock.insert_order({**form, "date": day}, f"{r['created_name'] or r['created_by']} (согласовал(а) {name or login})"[:100], oid)
+        else:
+            doc = self.stock.write_shortage(form, f"{r['created_name'] or r['created_by']} (утвердил(а) {name or login})", r["id"])
+        with self.db.tx() as c:
+            c.execute("""UPDATE stock_approvals SET status='approved', decided_by=?, decided_name=?, decided_at=?, answer=?, doc_id=?,
+                         updated_at=? WHERE id=?""", (login, name, now, answer, doc, now, r["id"]))
+        return self.approval(r["id"])
+
+    def pass_up(self, aid, login="", name="", perms=None):
+        """«Передать директору»: a purchase or a shortage above the limit — the director's card says who passed it and when."""
+        r = self.db.one("SELECT * FROM stock_approvals WHERE id=?", (str(aid or ""),))
+        if not r or r["kind"] not in CONTROL:
+            raise ValueError("Запись не найдена")
+        if r["status"] != "pending":
+            raise ValueError(f"Уже {APPR_STATUS.get(r['status'], r['status']).lower()}")
+        if perms is not None and not set(perms) & {"stock_control", "stock_control_all"}:
+            raise ValueError("Передать директору может управляющий")
+        form = _loads(r["payload"], {})
+        if not form.get("passed"):
+            form["passed"] = {"by": login, "name": name, "at": _now()}
+            with self.db.tx() as c:
+                c.execute("UPDATE stock_approvals SET payload=?, updated_at=? WHERE id=?", (json.dumps(form, ensure_ascii=False), _now(), r["id"]))
+        return self.approval(r["id"])
+
+    def counts(self, login=None, approver=False, issuer=False, control=False):
         """Numbers for the badges: what waits for this person — approvals for a manager, requests for whoever issues."""
         one = lambda sql, *a: self.db.one(sql, a)["n"]  # noqa: E731
         out = {"my_requests": one("SELECT COUNT(*) AS n FROM stock_requests WHERE created_by=? AND status IN ('new','accepted','partial')", login or ""),
@@ -447,8 +607,10 @@ class StockFlow:
                + one("SELECT COUNT(*) AS n FROM stock_approvals WHERE created_by=? AND status='draft'", login or ""),
                "my_rejected": one("""SELECT COUNT(*) AS n FROM stock_approvals WHERE created_by=? AND status='rejected'
                                      AND decided_at >= ?""", login or "", (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d"))}
-        if approver:
-            out["to_approve"] = one("SELECT COUNT(*) AS n FROM stock_approvals WHERE status='pending'")
+        if approver:  # 3.30: a write-off (a purchase or a shortage is «to_control»)
+            out["to_approve"] = one("SELECT COUNT(*) AS n FROM stock_approvals WHERE status='pending' AND kind NOT IN ('purchase','shortage')")
+        if control:
+            out["to_control"] = one("SELECT COUNT(*) AS n FROM stock_approvals WHERE status='pending' AND kind IN ('purchase','shortage')")
         if approver or issuer:
             out["to_issue"] = one("SELECT COUNT(*) AS n FROM stock_requests WHERE status IN ('new','accepted','partial')")
             out["to_accept"] = one("SELECT COUNT(*) AS n FROM stock_requests WHERE status='new'")
@@ -473,7 +635,8 @@ class StockFlow:
         mats = self.stock.materials()
         approver = bool(perms & {"stock_approve"})
         ops = bool(perms & {"stock_edit", "stock_ops"})
-        cnt = self.counts(login, approver, "stock_edit" in perms)
+        control = bool(perms & {"stock_control", "stock_control_all"})
+        cnt = self.counts(login, approver, "stock_edit" in perms, control)
         critical = sorted((m for m in mats if m["low"] or m["balance"] < 0),
                           key=lambda m: (m["balance"] / m["min_qty"]) if m["min_qty"] else -1)
         lots = []
@@ -496,6 +659,9 @@ class StockFlow:
             if places:
                 where[mid] = [{"id": k, "name": names.get(k, names.get("", "")), "qty": round(v, 3)} for k, v in places]
         tasks = []
+        if cnt.get("to_control"):  # 3.30
+            tasks.append({"key": "approve", "title": "Решить закупки и недостачи", "sub": f"ждут решения: {cnt['to_control']}",
+                          "count": cnt["to_control"]})
         if cnt.get("to_approve"):
             tasks.append({"key": "approve", "title": "Согласовать списания", "sub": f"ждут решения: {cnt['to_approve']}", "count": cnt["to_approve"]})
         if cnt.get("to_issue"):
@@ -516,7 +682,7 @@ class StockFlow:
         if due and perms & {"equipment", "stock_edit", "stock_ops"}:
             tasks.append({"key": "service", "title": "Техобслуживание оборудования", "sub": f"пора на ТО: {len(due)}", "count": len(due)})
         cats = sorted({m["category"] for m in mats if m["category"]})
-        return {"counts": cnt, "tasks": tasks, "approver": approver,
+        return {"counts": cnt, "tasks": tasks, "approver": approver, "control": control, "limits": self.limits(),
                 "critical": [{"id": m["id"], "name": m["name"], "unit": m["unit"], "balance": m["balance"], "min_qty": m["min_qty"]}
                              for m in critical[:8]], "critical_count": len(critical),
                 "expiring": soon[:8], "expiring_count": len(soon), "lots": lots[:400], "where": where, "stats": self.stats(days), "categories": cats,

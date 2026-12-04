@@ -184,7 +184,7 @@ check("the phone: the manager is told by the rights (not the director, the admin
       all(x in ph.split("const manager = () =>")[1][:300] for x in ('"stock_edit"', '"stock_approve"', "!nurse()", '"staff"', '"schedule_edit"',
                                                                   '"medcard_edit"')))
 check("the phone: her home, «Заявки медсестёр», «Все разделы», the journal",
-      "nurse() ? viewNurse() : manager() ? viewManager() : viewHome()" in ph and 'case "mreq": return viewMreq();' in ph
+      "nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : viewHome()" in ph and 'case "mreq": return viewMreq();' in ph
       and 'case "all": return viewAll();' in ph and 'case "log": return viewLog();' in ph)
 check("the phone: «Ждут вашего решения» with «Согласовать» / «Отклонить»", "Ждут вашего решения" in ph and "Согласовать</button>" in ph
       and 'kind: "decide"' in ph and "data-no=" in ph)

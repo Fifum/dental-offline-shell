@@ -229,7 +229,9 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.29"  # 3.29: shift_days, shift_checks and time_marks.break_min of «Моя смена» on the phone;
+CATCHUP = "3.30"  # 3.30: stock_orders from the cloud of the stock — the order of a purchase approved on a phone, which a
+                  # computer still on 3.29 skipped (it did not take that table from the cloud);
+                  # 3.29: shift_days, shift_checks and time_marks.break_min of «Моя смена» on the phone;
                   # 3.28: users.writeoff_approve — «Может утверждать списания» a computer still on 3.27 dropped;
                   # 3.27: staff_tasks — the tasks a computer still on 3.26 skipped;
                   # 3.26: shift_marks — the marks of the phones a computer still on 3.25 skipped;

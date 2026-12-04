@@ -340,7 +340,13 @@ class Api:
         return self._stock.order(oid)
 
     def stock_order_save(self, f):
-        return self._stock.save_order(f if isinstance(f, dict) else {}, self._who())
+        """3.30: an order goes out as a purchase for the управляющий (up to the director's limit) or the director; someone who may
+        approve it orders at once. Returns the order's id when ordered, else {status: pending, id, message}."""
+        perms, login, name, _, _ = self._stock_rights()
+        r = self._sflow.purchase(f if isinstance(f, dict) else {}, perms, login, name)
+        if r["status"] == "approved":
+            return r["order_id"]
+        return {"status": "pending", "id": r["id"], "message": "Закупка отправлена на согласование — заказ появится, когда её согласуют"}
 
     def stock_order_cancel(self, oid):
         return self._stock.cancel_order(oid)
@@ -390,7 +396,13 @@ class Api:
         return self._stock.write_off(f, self._who())
 
     def stock_inventory(self, f):
-        return self._stock.inventory(f, self._who())
+        """3.30: what the count found less than the book waits for the управляющий (up to the limit) or the director, unless the
+        one counting may approve it; the surplus is written at once."""
+        perms, login, name, _, _ = self._stock_rights()
+        r = self._stock.inventory(f, self._who(), hold=lambda total: not self._sflow.may_decide(perms, "shortage", total))
+        if r.get("held"):
+            r["shortage"] = self._sflow.shortage(r, login, name, (f or {}).get("comment") if isinstance(f, dict) else "")
+        return r
 
     def stock_docs(self, kind=None):
         return self._stock.docs(kind)
@@ -760,6 +772,8 @@ class Api:
         out["can"] = {"receive": bool(perms & {"stock_edit", "stock_ops"}), "issue": bool(perms & {"stock_edit", "stock_ops"}),
                       "use": bool(perms & {"stock_edit", "stock_ops"}), "request": bool(perms & {"stock_edit", "stock_ops"}),
                       "direct": direct, "approve": "stock_approve" in perms, "edit": "stock_edit" in perms,
+                      # 3.30: purchases and shortages — the управляющий up to the limit («control»), the director above it («control_all»)
+                      "control": bool(perms & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in perms,
                       "patients": bool(perms & {"patients_view", "schedule_edit"})}
         return out
 
@@ -828,10 +842,80 @@ class Api:
         return r
 
     def stock_approval_decide(self, aid, action, answer=""):
+        """A write-off — «stock_approve»; 3.30: a purchase or a shortage — the управляющий up to the limit, the director above it
+        (stock_flow checks by the kind); «На пересчёт» of a shortage gives the one who counted a task to count again."""
         perms, login, name, _, _ = self._stock_rights()
-        if "stock_approve" not in perms:  # М: the method map says so too; never by a screen alone
+        if not perms & {"stock_approve", "stock_control", "stock_control_all"}:  # М: the method map says so too; never by a screen alone
             raise ValueError("Согласовывать списания может менеджер или директор")
-        return self._sflow.decide(aid, action, answer, login, name)
+        r = self._sflow.decide(aid, action, answer, login, name, perms)
+        if action == "recount" and r.get("status") == "recount":
+            self._recount_task(r)
+        return r
+
+    def _recount_task(self, r):
+        """3.30 «Пересчитать»: a task «Пересчитать: …» to the one who counted (if they still sign in), due today."""
+        import staff_tasks
+        _, u = self._my_perms()
+        try:
+            staff_tasks.StaffTasks(self._db).add(u or {"login": r.get("decided_by") or "", "name": r.get("decided_name") or ""}, {
+                "id": "ST-rc-" + r["id"], "assignee": r.get("created_by") or "", "due": date.today().isoformat(),
+                "title": f"Пересчитать: {r.get('summary') or ''}"[:190] + (f" — {r['location_name']}" if r.get("location_name") else ""),
+                "details": f"Недостача по инвентаризации не утверждена{': ' + r['answer'] if r.get('answer') else ''}. Пересчитайте и проведите "
+                           "инвентаризацию заново."})
+        except ValueError as e:  # the one who counted no longer signs in: the shortage shows «На пересчёт» anyway
+            log.info("recount task: %s", e)
+
+    def stock_approval_pass(self, aid):
+        """3.30 «Передать директору»: a purchase or a shortage above the limit."""
+        perms, login, name, _, _ = self._stock_rights()
+        return self._sflow.pass_up(aid, login, name, perms)
+
+    def stock_limits(self):
+        return self._sflow.limits()
+
+    def stock_limits_save(self, f):
+        """3.30: the limit above which only the director decides a purchase or a shortage, and the month's budget of purchases."""
+        perms, _, _, _, _ = self._stock_rights()
+        if "stock_control_all" not in perms:
+            raise ValueError("Порог и бюджет закупок задаёт директор")
+        return self._sflow.save_limits(f)
+
+    def _boss_data(self):
+        """3.30: the month's figures for the управляющий's and the director's phones (stock_cloud._publish_boss): the cost of the
+        services made this month (StockAuto.costs), the materials by doctor (the norms of what each doctor made: the invoices of
+        the program and the visits of Dentist Plus the stock wrote off) and what each service takes. No patients, no visits."""
+        from stock_cloud import short_name
+        c = self._sauto.costs()
+        a = date.fromisoformat(c["month"] + "-01")
+        b = (a.replace(day=28) + timedelta(days=4)).replace(day=1)
+        mats = {r["service_id"]: r["materials"] for r in c["rows"]}
+        names = {str(d["id"]): d["name"] or "" for d in self._db.q("SELECT id, name FROM doctors")}
+        by = {}
+
+        def add(doctor, amount):
+            g = by.setdefault(str(doctor or ""), {"sum": 0.0, "visits": 0})
+            g["sum"] += amount
+            g["visits"] += 1
+        for r in self._db.q("""SELECT doctor_id, items FROM invoices WHERE COALESCE(kind,'invoice')='invoice'
+                               AND created_at >= ? AND created_at < ?""", (a.isoformat(), b.isoformat())):
+            try:
+                items = json.loads(r["items"] or "[]")
+            except ValueError:
+                items = []
+            add(r["doctor_id"], sum(mats.get(it.get("service_id"), 0) * float(it.get("qty") or 1) for it in items if isinstance(it, dict)))
+        for r in self._db.q("SELECT doctor_id, total FROM stock_visit_use WHERE status='done' AND start >= ? AND start < ?",
+                            (a.isoformat(), b.isoformat())):
+            add(r["doctor_id"], float(r["total"] or 0))
+        by_doctor = sorted(({"name": short_name(names.get(k) or "") or "Без врача", "sum": round(g["sum"], 2), "visits": g["visits"]}
+                            for k, g in by.items() if g["sum"] > 0.005), key=lambda x: -x["sum"])[:30]
+        made = sorted((r for r in c["rows"] if r["made"]), key=lambda r: -r["made_revenue"])[:25]
+        month = {"month": c["month"], "by_doctor": by_doctor, "revenue": c["revenue"], "cost_total": c["cost"], "margin": c["margin"],
+                 "margin_pct": c["margin_pct"], "cost": [{"title": r["title"], "made": r["made"], "price": r["price"], "cost": r["cost"],
+                                                          "margin_pct": r["margin_pct"]} for r in made]}
+        normed = sorted((r for r in c["rows"] if r["lines"]), key=lambda r: (-r["made"], r["title"]))[:60]
+        norms = {"without": c["no_norms"], "services": [{"title": r["title"], "made": r["made"], "cost": r["materials"],
+                 "lines": [{"name": x["name"], "qty": x["qty"], "unit": x["unit"] or ""} for x in r["lines"][:12]]} for r in normed]}
+        return {"boss:month": month, "boss:norms": norms}
 
     def stock_approval_cancel(self, aid):
         """Only its author or someone who approves (3.10.1: not the storekeeper — cancelling is a refusal without a reason)."""
@@ -3196,6 +3280,7 @@ class Api:
         if self._stock_cloud is None:
             from stock_cloud import StockCloud
             self._stock_cloud = StockCloud(self._db, files=self._files, stock=self._stock)
+            self._stock_cloud.boss = self._boss_data  # 3.30
         return self._stock_cloud
 
     @staticmethod
@@ -3806,6 +3891,7 @@ def start_platform(api, db, holder=None):
     from stock_cloud import StockCloudWorker  # 3.13: the cloud of the stock for the phones of the staff
     sw = StockCloudWorker(db, files=api._files, stock=api._stock)  # 3.16: photos of equipment from the phones
     api._stock_cloud, api._stock_cloud_worker = sw.cloud, sw
+    sw.cloud.boss = api._boss_data  # 3.30: the figures of the month for the управляющий's and the director's phones
     sw.start()
     updates.UPDATER.db = db  # 3.21: the clinic's «Устанавливать обновления сами»
     updates.UpdateWorker().start()

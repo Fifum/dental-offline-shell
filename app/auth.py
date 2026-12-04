@@ -69,6 +69,10 @@ PERMS = [
     ("cash_control", "Касса: контроль передач денег — все передачи, отчёт по получателям, журнал"),
     # 3.27: «Задачи» — set a task for an employee (everyone with a login gets tasks and marks their own done)
     ("tasks_assign", "Задачи сотрудникам: ставить"),
+    # 3.30: purchases (orders to suppliers) and shortages (an inventory found less) are decided by the управляющий up to the
+    # limit the director sets, above it by the director
+    ("stock_control", "Склад: согласование закупок и недостач (до порога, который задаёт директор)"),
+    ("stock_control_all", "Склад: закупки и недостачи дороже порога"),
 ]
 PERM_KEYS = [k for k, _ in PERMS]
 PERM_KEYS_2_13 = PERM_KEYS[:PERM_KEYS.index("expenses_day")]   # what a permission list saved before 2.14 knew about
@@ -78,7 +82,8 @@ PERM_GROUPS = [
     ("Медкарта и документы", ["medcard_view", "medcard_edit", "docs", "lab", "sterilization"]),
     ("Деньги", ["billing", "payments", "cash_report", "fiscal", "expenses_day", "cash_transfer", "cash_receive", "cash_control"]),
     ("Управление", ["reports", "accounting", "marketing", "shifts_edit", "export", "tasks_assign"]),
-    ("Склад", ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "equipment_approve"]),
+    ("Склад", ["stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all", "equipment",
+              "equipment_approve"]),
     ("Настройки", ["refs", "settings", "staff"]),
 ]
 
@@ -99,6 +104,10 @@ ROLES = {
     "stock_manager": {"title": "Менеджер склада", "perms": ["stock_view", "stock_edit", "stock_approve", "export"]},
     # 3.10: the nurse takes deliveries, issues to the cabinets and records what was used; a write-off waits for approval
     "nurse": {"title": "Медсестра", "perms": ["schedule_view", "patients_view", "stock_view", "stock_ops", "sterilization", "export"]},
+    # 3.30: the управляющий controls the stock and the staff — the stock in full, the approvals of write-offs, purchases and
+    # shortages up to the director's limit, the reports, the work schedules and the tasks
+    "chief": {"title": "Управляющий", "perms": ["schedule_view", "reports", "shifts_edit", "export", "tasks_assign", "stock_view",
+                                               "stock_edit", "stock_approve", "stock_control", "equipment"]},
 }
 BASE_ROLES = [k for k in ROLES if k != "director"]   # a position the director makes is built on one of these
 _DB = {"db": None}   # the clinic database, for positions the director changed (set by Auth)
@@ -130,7 +139,8 @@ def roles(db=None) -> dict:
         except Exception:  # noqa: BLE001 — a database without the table (old tests)
             rows = []
     nurse_title = ROLES["nurse"]["title"].casefold()
-    own_nurse = False
+    chief_title = ROLES["chief"]["title"].casefold()
+    own_nurse = own_chief = False
     for r in rows:
         key = r["key"]
         if key == "director":
@@ -143,16 +153,26 @@ def roles(db=None) -> dict:
             # nurse's stock right once (as a right added later), and the built-in one is not shown twice
             default = list(dict.fromkeys(default + NURSE_STOCK))
             own_nurse = True
+        if key not in ROLES and title.casefold() == chief_title:
+            # 3.30: the same for the clinic's own «Управляющий» made before the built-in one: it decides the purchases and
+            # shortages up to the limit (a right added later), and the built-in one is not shown twice
+            default = list(dict.fromkeys(default + ["stock_control"]))
+            own_chief = True
         known = _loads(r["known"], PERM_KEYS_2_13)
         perms = _merge(_loads(r["perms"], []), known, default)
         if "equipment_approve" not in known and "accounting" in perms and "equipment_approve" not in perms:
             perms = _merge(perms + ["equipment_approve"], PERM_KEYS, [])  # 3.15: the founder's own position agrees purchases
         if "cash_control" not in known and "accounting" in perms:
             perms = _merge(perms + ["cash_receive", "cash_control"], PERM_KEYS, [])  # 3.22: and sees the transfers of cash
+        if "stock_control_all" not in known and "equipment_approve" in perms:
+            # 3.30: whoever agrees the purchases of equipment (the founder's own position) agrees those of materials too
+            perms = _merge(perms + ["stock_control", "stock_control_all"], PERM_KEYS, [])
         out[key] = {"title": title, "base": base, "perms": perms,
                     "builtin": key in ROLES, "edited": True, "sort": (r["sort"] or 0) + (0 if key in ROLES else 100)}
     if own_nurse and "nurse" in out and not out["nurse"]["edited"] and not _anyone_is(db, "nurse"):
         out.pop("nurse")
+    if own_chief and "chief" in out and not out["chief"]["edited"] and not _anyone_is(db, "chief"):
+        out.pop("chief")
     return dict(sorted(out.items(), key=lambda kv: (kv[1]["sort"], kv[1]["title"])))
 
 
@@ -356,7 +376,11 @@ METHOD_PERMS = {
     "stock_request_reject": ("stock_edit", "stock_approve"), "stock_request_accept": ("stock_edit", "stock_approve"),
     "stock_use": ("stock_edit", "stock_ops"), "stock_use_options": ("stock_edit", "stock_ops"),
     "stock_approvals": ("stock_edit", "stock_ops", "stock_approve"), "stock_approval": ("stock_edit", "stock_ops", "stock_approve"),
-    "stock_approval_decide": "stock_approve", "stock_approval_cancel": ("stock_edit", "stock_ops", "stock_approve"),
+    "stock_approval_decide": ("stock_approve", "stock_control", "stock_control_all"),  # 3.30: the kind decides who (stock_flow)
+    "stock_approval_cancel": ("stock_edit", "stock_ops", "stock_approve"),
+    "stock_approval_pass": ("stock_control", "stock_control_all"),     # 3.30 «Передать директору»
+    "stock_limits": ("stock_view", "stock_edit", "stock_ops", "stock_approve", "stock_control", "stock_control_all"),
+    "stock_limits_save": "stock_control_all",                           # 3.30: the director sets the limit and the budget
     "stock_photos": ("stock_view", "stock_edit", "stock_ops", "equipment"), "stock_photo": ("stock_view", "stock_edit", "stock_ops", "equipment"),
     "stock_photo_set": ("stock_edit", "stock_ops", "equipment"), "stock_photo_clear": ("stock_edit", "stock_ops", "equipment"),
     "equipment_amortization": "accounting", "amort_settings_save": "accounting",
@@ -538,6 +562,7 @@ AUDITED = {
     "stock_request_save": "Заявка на выдачу материалов", "stock_request_cancel": "Заявка на материалы отменена",
     "stock_request_reject": "Заявка на материалы отклонена", "stock_request_accept": "Заявка на материалы принята", "stock_use": "Расход материалов (медсестра — на согласование)",
     "stock_approval_decide": "Согласование списания материалов", "stock_approval_cancel": "Отмена списания на согласовании",
+    "stock_approval_pass": "Закупка или недостача передана директору", "stock_limits_save": "Порог закупок и бюджет закупок",
     "stock_cloud_join": "Склад подключён к облаку (телефоны)", "stock_cloud_leave": "Склад отключён от облака",
     "stock_cloud_invite": "Код подключения другого компьютера к облаку склада",
     "stock_photo_set": "Фото материала или оборудования", "stock_photo_clear": "Фото материала или оборудования убрано",

@@ -138,13 +138,28 @@ def me(user: dict, perms: set, clinic: str) -> dict:
     p = perms
     return {"login": user["login"], "name": user["name"], "role_title": user["role_title"], "perms": sorted(p), "clinic": clinic,
             "local": True,
-            "can": {"stock": bool(p & {"stock_view", "stock_ops", "stock_edit", "stock_approve"}),
+            "can": {"stock": bool(p & {"stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control",
+                                       "stock_control_all"}),
                     "equipment": bool(p & {"equipment", "stock_view"}), "equipment_edit": "equipment" in p,
                     "money": "accounting" in p, "receive": bool(p & {"stock_edit", "stock_ops"}),
                     "use": bool(p & {"stock_edit", "stock_ops"}), "direct": bool(p & {"stock_edit", "stock_approve"}),
                     "approve": "stock_approve" in p, "request": bool(p & {"stock_edit", "stock_ops"}),
                     "handle_requests": bool(p & {"stock_edit", "stock_approve"}), "transfer": bool(p & {"stock_edit", "stock_ops"}),
-                    "barcode": "stock_edit" in p, "photo": "equipment" in p, "photo_mat": bool(p & {"stock_edit", "stock_ops"})}}
+                    "barcode": "stock_edit" in p, "photo": "equipment" in p, "photo_mat": bool(p & {"stock_edit", "stock_ops"}),
+                    # 3.30: purchases and shortages — the управляющий up to the limit, the director above it
+                    "control": bool(p & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in p}}
+
+
+def boss_sees(perms, k) -> bool:
+    """3.30: the settings «boss:*» (stock_cloud._publish_boss) — the month's money (`boss:month`) for the director only, the norms
+    for the управляющий too; every other setting of the stock for everyone of the stock — the same as the cloud's bossSees."""
+    try:
+        key = str(json.loads(k)[0])
+    except (ValueError, TypeError, IndexError, KeyError):
+        key = str(k)
+    if not key.startswith("boss:"):
+        return True
+    return "stock_control_all" in perms if key == "boss:month" else bool(perms & {"stock_control", "stock_control_all"})
 
 
 class PhoneLan:
@@ -333,7 +348,7 @@ class PhoneLan:
         q = ",".join("?" * len(TABLES))
         rows = self.db.q(f"SELECT tbl, k, seq, base FROM sync_rows WHERE seq>? AND tbl IN ({q}) ORDER BY seq LIMIT ?",
                          (since, *TABLES, PULL_LIMIT))
-        all_ = bool(perms & {"stock_edit", "stock_approve"})
+        all_ = bool(perms & {"stock_edit", "stock_approve", "stock_control", "stock_control_all"})  # 3.30: + control
         out = []
         for r in rows:
             t = r["tbl"]
@@ -350,6 +365,8 @@ class PhoneLan:
                     out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
                 continue
             if not ((m["can"]["stock"] and t in STOCK_T) or (m["can"]["equipment"] and t in EQUIP_T)):
+                continue
+            if t == "stock_settings" and not boss_sees(perms, r["k"]):  # 3.30: the figures of the управляющий and the director
                 continue
             row = replica.hide(t, json.loads(r["base"])) if r["base"] else None
             if t in ("stock_requests", "stock_approvals") and not all_ and row and row.get("created_by") != u["login"]:
@@ -468,8 +485,11 @@ class PhoneLan:
 
     def _decide(self, f, oid, u):
         r = self.api.stock_approval_decide(f.get("id"), f.get("action"), f.get("answer") or "")
-        return {"id": (r or {}).get("id") or f.get("id"),
-                "message": "Отклонено" if f.get("action") == "reject" else "Согласовано и списано"}
+        return {"id": (r or {}).get("id") or f.get("id"), "message": decided((r or {}).get("kind"), f.get("action"))}
+
+    def _pass(self, f, oid, u):
+        r = self.api.stock_approval_pass(f.get("id"))
+        return {"id": (r or {}).get("id") or f.get("id"), "message": "Передано директору"}
 
     def _approval_cancel(self, f, oid, u):
         self.api.stock_approval_cancel(f.get("id"))
@@ -573,10 +593,21 @@ class PhoneLan:
 
 SE, SO, SA, EQ = "stock_edit", "stock_ops", "stock_approve", "equipment"
 MARK_MSG = {"in": "Смена начата в ", "out": "Смена завершена в ", "break": "Перерыв с ", "back": "Перерыв закончен в "}  # as the cloud
+SC, SCA = "stock_control", "stock_control_all"
+
+
+def decided(kind, action) -> str:
+    """The answer of «decide» — the same words as the cloud's (cloud/stock/functions/stock/index.ts opDecide)."""
+    if action == "reject":
+        return "Отклонено"
+    if action == "recount":
+        return "Отправлено на пересчёт"
+    return {"purchase": "Закупка согласована — заказ записан", "shortage": "Недостача утверждена и списана"}.get(kind, "Согласовано и списано")
 OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_PERMS apply too, how)
     "receive": ((SE, SO), "stock_receive", PhoneLan._receive),
     "use": ((SE, SO), "stock_use", PhoneLan._use),
-    "decide": ((SA,), "stock_approval_decide", PhoneLan._decide),
+    "decide": ((SA, SC, SCA), "stock_approval_decide", PhoneLan._decide),  # 3.30: the kind decides who (stock_flow)
+    "pass": ((SC, SCA), "stock_approval_pass", PhoneLan._pass),           # 3.30 «Передать директору»
     "approval_cancel": ((SE, SO, SA), "stock_approval_cancel", PhoneLan._approval_cancel),
     "request": ((SE, SO), "stock_request_save", PhoneLan._request),
     "request_accept": ((SE, SA), "stock_request_accept", PhoneLan._request_status),

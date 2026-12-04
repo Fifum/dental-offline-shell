@@ -274,7 +274,18 @@ async function snLotsSub(el) {
 
 /* ------------------------------------------- requests and approvals */
 const REQ_PILL = {draft: "", new: "st-new", accepted: "st-come", partial: "st-come", done: "st-ok", rejected: "st-cancel", cancelled: "st-done"};
-const APPR_PILL = {draft: "", pending: "st-come", approved: "st-ok", done: "st-ok", rejected: "st-cancel", cancelled: "st-done"};
+const APPR_PILL = {draft: "", pending: "st-come", approved: "st-ok", done: "st-ok", rejected: "st-cancel", cancelled: "st-done", recount: "st-done"};
+/* 3.30: a purchase or a shortage — the управляющий decides up to the limit the director sets, the director above it */
+const CTRL_KINDS = ["purchase", "shortage"];
+const apMay = (x, c) => CTRL_KINDS.includes(x.kind) ? !!(c.control_all || (c.control && !x.over)) : !!c.approve;
+function apButtons(x, c) {
+  if (x.status !== "pending") return "";
+  if (CTRL_KINDS.includes(x.kind) && c.control && !c.control_all && x.over)
+    return x.passed ? `<span class="muted small">передано директору</span>` : `<button class="btn ghost small" data-pass="${esc(x.id)}">Передать директору</button>`;
+  if (!apMay(x, c)) return "";
+  return x.kind === "shortage" ? `<button class="btn small" data-ok="${esc(x.id)}" data-k="shortage">Утвердить</button><button class="btn ghost small" data-rc="${esc(x.id)}">Пересчитать</button>`
+    : `<button class="btn small" data-ok="${esc(x.id)}" data-k="${esc(x.kind)}">Согласовать</button><button class="btn ghost small" data-no="${esc(x.id)}" data-k="${esc(x.kind)}">Отклонить</button>`;
+}
 async function snRequestsSub(el) {
   const c = snCan(), all = c.approve || c.edit;
   const [aps, reqs, drafts] = await Promise.all([api.stock_approvals({}), api.stock_requests({}), all ? api.stock_approvals({mine: true, status: "draft"}) : Promise.resolve([])]);
@@ -282,13 +293,13 @@ async function snRequestsSub(el) {
   const pend = aps.filter(x => x.status === "pending");
   el.innerHTML = `<div class="sn-panel">
     ${all ? "" : `<div class="note-box">Расход и списание материалов уходят на согласование менеджеру склада или директору — остатки изменятся только после согласования. Заявку менеджер сначала принимает («Принята»), потом выдаёт в кабинет.</div>`}
-    <h4 class="sn-h">${all ? "Списания на согласовании" : "Мои расходы и списания"}${pend.length ? ` <i class="cnt">${pend.length}</i>` : ""}</h4>
-    ${aps.length ? `<table class="tbl sn-tbl compact"><thead><tr><th>Когда</th><th>Что и где</th><th>Материалы</th><th class="num">Сумма</th><th>Статус</th>${c.approve ? "<th></th>" : ""}</tr></thead><tbody>${aps.slice(0, 60).map(x => `<tr data-ap="${esc(x.id)}">
+    <h4 class="sn-h">${all ? (c.control ? "На согласовании: закупки, списания, недостачи" : "Списания на согласовании") : "Мои расходы и списания"}${pend.length ? ` <i class="cnt">${pend.length}</i>` : ""}</h4>
+    ${aps.length ? `<table class="tbl sn-tbl compact"><thead><tr><th>Когда</th><th>Что и где</th><th>Материалы</th><th class="num">Сумма</th><th>Статус</th>${c.approve || c.control ? "<th></th>" : ""}</tr></thead><tbody>${aps.slice(0, 60).map(x => `<tr data-ap="${esc(x.id)}">
         <td class="nowrap">${fmtDT(x.sent_at || x.created_at)}${all ? `<small class="muted" style="display:block">${esc(x.created_name || x.created_by)}</small>` : ""}</td>
-        <td><b>${esc(x.kind_title)}</b><small class="muted" style="display:block">${esc([x.location_name, x.patient_name].filter(Boolean).join(" · "))}</small></td>
+        <td><b>${esc(x.kind_title)}</b><small class="muted" style="display:block">${esc(x.kind === "purchase" ? x.supplier_name || "поставщик не выбран" : [x.location_name, x.patient_name].filter(Boolean).join(" · "))}</small>${x.over && x.status === "pending" ? `<small class="warn-t" style="display:block">дороже порога — решает директор</small>` : ""}</td>
         <td class="muted sn-sum">${esc(x.summary)}</td><td class="num nowrap">${money(x.total)}</td>
         <td><span class="pill ${APPR_PILL[x.status] || ""}">${esc(x.status_title)}</span>${x.answer && x.status === "rejected" ? `<small class="bad-t" style="display:block">${esc(x.answer)}</small>` : ""}</td>
-        ${c.approve ? `<td class="sn-actcol">${x.status === "pending" ? `<button class="btn small" data-ok="${esc(x.id)}">Согласовать</button><button class="btn ghost small" data-no="${esc(x.id)}">Отклонить</button>` : ""}</td>` : ""}</tr>`).join("")}</tbody></table>`
+        ${c.approve || c.control ? `<td class="sn-actcol">${apButtons(x, c)}</td>` : ""}</tr>`).join("")}</tbody></table>`
       : `<div class="empty"><b>${all ? "Нет списаний на согласовании" : "Вы ещё ничего не списывали"}</b></div>`}
     <h4 class="sn-h">${all ? "Заявки из кабинетов" : "Мои заявки"}</h4>
     ${reqs.length ? `<table class="tbl sn-tbl compact"><thead><tr><th>№</th><th>Кабинет</th><th>Нужно к</th><th>Приоритет</th><th class="num">Позиций</th>${all ? "<th>Кто</th>" : ""}<th>Статус</th><th></th></tr></thead><tbody>${reqs.slice(0, 60).map(x => `<tr data-rq="${esc(x.id)}">
@@ -301,8 +312,10 @@ async function snRequestsSub(el) {
   </div>`;
   $$("tr[data-ap]", el).forEach(tr => tr.onclick = e => { if (!e.target.closest("button")) openApproval(tr.dataset.ap); });
   $$("tr[data-rq]", el).forEach(tr => tr.onclick = e => { if (!e.target.closest("button")) openRequestView(tr.dataset.rq); });
-  $$("[data-ok]", el).forEach(b => b.onclick = () => busy(b, () => decideApproval(b.dataset.ok, "approve")));
-  $$("[data-no]", el).forEach(b => b.onclick = () => busy(b, () => decideApproval(b.dataset.no, "reject")));
+  $$("[data-ok]", el).forEach(b => b.onclick = () => busy(b, () => decideApproval(b.dataset.ok, "approve", b.dataset.k)));
+  $$("[data-no]", el).forEach(b => b.onclick = () => busy(b, () => decideApproval(b.dataset.no, "reject", b.dataset.k)));
+  $$("[data-rc]", el).forEach(b => b.onclick = () => busy(b, () => decideApproval(b.dataset.rc, "recount", "shortage")));
+  $$("[data-pass]", el).forEach(b => b.onclick = () => busy(b, () => passApproval(b.dataset.pass)));
   $$("[data-iss]", el).forEach(b => b.onclick = () => openIssueScreen({requests: [b.dataset.iss]}));
   $$("[data-acc]", el).forEach(b => b.onclick = () => busy(b, () => acceptRequest(b.dataset.acc)));
   $$("[data-draft]", el).forEach(b => b.onclick = async () => b.dataset.dk === "use" ? openUseScreen({draft: await api.stock_approval(b.dataset.draft)}) : openRequestScreen({draft: await api.stock_request(b.dataset.draft)}));
@@ -316,20 +329,31 @@ async function acceptRequest(id) {
   try { const r = await api.stock_request_accept(id); toast(`Заявка${r.number ? " № " + r.number : ""} принята`); closeModal(); refreshStatus(); if (S.stockTab === "home") stockHome(); }
   catch (e) { toast(errText(e), true); }
 }
-async function decideApproval(id, action) {
+async function decideApproval(id, action, kind = "") {
   let answer = "";
   if (action === "reject") {
-    const v = await askInput("Отклонить списание", [{label: "Причина — сотрудник увидит её", value: ""}], {ok: "Отклонить", danger: true});
+    const v = await askInput(kind === "purchase" ? "Отклонить закупку" : "Отклонить списание", [{label: "Причина — сотрудник увидит её", value: ""}], {ok: "Отклонить", danger: true});
+    if (!v) return; answer = v[0];
+  }
+  if (action === "recount") {
+    const v = await askInput("Пересчитать недостачу", [{label: "Что проверить — увидит тот, кто считал (можно не писать)", value: ""}], {ok: "Отправить на пересчёт"});
     if (!v) return; answer = v[0];
   }
   try {
     await api.stock_approval_decide(id, action, answer);
-    toast(action === "approve" ? "Согласовано — материалы списаны" : "Отклонено");
+    toast(action === "reject" ? "Отклонено" : action === "recount" ? "Отправлено на пересчёт — тому, кто считал, поставлена задача"
+      : kind === "purchase" ? "Закупка согласована — заказ записан" : kind === "shortage" ? "Недостача утверждена и списана" : "Согласовано — материалы списаны");
     closeModal(); refreshStatus(); if (S.stockTab === "home") stockHome();
   } catch (e) { toast(errText(e), true); }
 }
+/** 3.30 «Передать директору»: a purchase or a shortage dearer than the limit — the director sees who passed it and when */
+async function passApproval(id) {
+  try { await api.stock_approval_pass(id); toast("Передано директору"); closeModal(); refreshStatus(); if (S.stockTab === "home") stockHome(); }
+  catch (e) { toast(errText(e), true); }
+}
 async function openApproval(id) {
   const x = await api.stock_approval(id), f = x.form || {}, c = snCan();
+  if (CTRL_KINDS.includes(x.kind)) return openControl(x, f, c);
   const box = modal(`<div class="m-h"><h3>${esc(x.kind_title)} · ${esc(x.status_title)}</h3><button class="x" data-close>×</button></div>
     <div class="m-b">
       <dl class="kv eq-kv">${[["Дата и время", `${fmtDateShort(f.date)} ${esc(f.time || "")}`], ["Кабинет", esc(x.location_name)], ["Пациент", esc(f.patient_name)], ["Услуга", esc(f.service_title)],
@@ -347,6 +371,30 @@ async function openApproval(id) {
   on("#apOk", () => decideApproval(id, "approve")); on("#apNo", () => decideApproval(id, "reject"));
   on("#apPrint", () => printStockDoc(x.doc_id));
   on("#apCancel", async () => { if (!(await ask("Отменить это списание?", {danger: true, ok: "Отменить", cancel: "Не отменять"}))) return; await api.stock_approval_cancel(id); closeModal(); toast("Отменено"); stockHome(); });
+}
+/* 3.30: a purchase (the order it will become) or a shortage (what the count found less than the book) */
+function openControl(x, f, c) {
+  const pur = x.kind === "purchase", lim = ((SN.home && SN.home.limits) || {}).limit;
+  const box = modal(`<div class="m-h"><h3>${esc(x.kind_title)}${pur && x.supplier_name ? " · " + esc(x.supplier_name) : pur ? "" : " · " + esc(x.location_name)} · ${esc(x.status_title)}</h3><button class="x" data-close>×</button></div>
+    <div class="m-b">
+      <dl class="kv eq-kv">${[["Поставщик", pur ? esc(x.supplier_name || "не выбран") : ""], ["Номер заказа", pur ? esc(f.number) : ""], ["Ожидается", pur && f.expected ? fmtDateShort(f.expected) : ""],
+        ["Место", pur ? "" : esc(x.location_name)], ["Пересчёт", pur ? "" : fmtDateShort(f.date)], ["Комментарий", esc(f.comment)], ["Сотрудник", esc(x.created_name || x.created_by)],
+        ["Отправлено", fmtDT(x.sent_at || x.created_at)], ["Передано директору", x.passed ? `${esc(x.passed.name || x.passed.by)}, ${fmtDT(x.passed.at)}` : ""],
+        ["Решение", x.decided_at ? `${esc(x.decided_name || x.decided_by)}, ${fmtDT(x.decided_at)}` : ""], ["Ответ", esc(x.answer)]].filter(r => r[1] && String(r[1]).trim()).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join("")}</dl>
+      <table class="tbl sn-tbl compact"><thead><tr><th>Материал</th>${pur ? '<th class="num">Количество</th><th class="num">Цена</th>' : '<th class="num">По учёту</th><th class="num">Фактически</th><th class="num">Недостача</th>'}<th class="num">Сумма</th></tr></thead><tbody>${(f.lines || []).map(l => `<tr>
+        <td><div class="sn-mat">${phHtml(l.photo_id, "", matPic(l.name, l.category))}<span><b>${esc(l.name)}</b><small>${l.code ? "Арт. " + esc(l.code) : ""}</small></span></div></td>
+        ${pur ? `<td class="num"><b>${qtyFmt(l.qty, l.unit)}</b></td><td class="num">${money(l.price || 0)}</td>`
+          : `<td class="num">${qtyFmt(l.book, l.unit)}</td><td class="num">${qtyFmt(l.actual, l.unit)}</td><td class="num bad-t"><b>${qtyFmt(l.qty, l.unit)}</b></td>`}<td class="num">${money(l.qty * (l.price || 0))}</td></tr>`).join("")}</tbody></table>
+      ${x.status === "pending" && x.over ? `<div class="note-box">Дороже порога ${lim != null ? money(lim) : ""} — решает директор.${c.control && !c.control_all && !x.passed ? " Передайте ему — он увидит это в телефоне и в программе." : ""}</div>` : ""}
+      ${x.doc_id ? `<div class="muted">${pur ? "Заказ" : "Инвентаризация"}: ${esc(x.doc_id)}</div>` : ""}</div>
+    <div class="m-f"><span class="muted">Итого ${money(x.total)}</span><button class="btn ghost" data-close>Закрыть</button>
+      ${x.status !== "pending" ? "" : c.control && !c.control_all && x.over ? (x.passed ? "" : `<button class="btn" id="apPass">Передать директору</button>`)
+        : !apMay(x, c) ? "" : pur ? `<button class="btn ghost" id="apNo">Отклонить</button><button class="btn" id="apOk">Согласовать и записать заказ</button>`
+        : `<button class="btn ghost" id="apRc">Пересчитать</button><button class="btn" id="apOk">Утвердить и списать</button>`}</div>`, {wide: true});
+  loadThumbs(box);
+  const on = (s, fn) => { const b = $(s, box); if (b) b.onclick = () => busy(b, fn); };
+  on("#apOk", () => decideApproval(x.id, "approve", x.kind)); on("#apNo", () => decideApproval(x.id, "reject", x.kind));
+  on("#apRc", () => decideApproval(x.id, "recount", x.kind)); on("#apPass", () => passApproval(x.id));
 }
 async function openRequestView(id) {
   const x = await api.stock_request(id), c = snCan(), all = c.approve || c.edit;

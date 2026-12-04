@@ -615,7 +615,8 @@ check("index.ts: no more «rights of the stock» to sign in or to bind a phone",
       and "and active order by name" in fn(ts, "staffList"))
 mtxt = fn(ts, "me")
 check("index.ts: me() gives every right and keeps `can` on the rights of the stock", "perms: [...p]" in mtxt
-      and 'stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve"].some' in mtxt and "pass" not in mtxt and "hash" not in mtxt)
+      and 'stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all"].some' in mtxt  # 3.30
+      and "pass" not in mtxt and "hash" not in mtxt)
 pp = fn(ts, "ppull")
 check("index.ts: ppull — the tables by the stock's rights (3.27: no 403 without them, only one's own marks and tasks)",
       "throw" not in pp and "(m.can.stock && STOCK_T.has(x.t)) || (m.can.equipment && EQUIP_T.has(x.t))" in pp

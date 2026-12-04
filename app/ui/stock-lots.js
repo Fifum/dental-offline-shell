@@ -69,8 +69,8 @@ async function openPurchase(cover) {
   $$("[data-po-print]", box).forEach(b => b.onclick = () => printPurchase([r.groups[+b.dataset.poPrint]]));
   const pa = $("#poPrintAll", box); if (pa) pa.onclick = () => printPurchase(r.groups);
   $$("[data-po-save]", box).forEach(b => b.onclick = async () => { const g = r.groups[+b.dataset.poSave];
-    try { await api.stock_order_save({supplier_id: g.supplier_id || "", lines: g.lines.map(l => ({material_id: l.material_id, qty: l.qty, price: l.price}))});
-      toast(`Заказ записан${g.supplier_id ? ": " + g.supplier_name : ""}`); closeModal(); if (S.matOpen) mtCard(); else stockGo("stock", "orders"); } catch (x) { toast(errText(x), true); } });
+    try { const res = await api.stock_order_save({supplier_id: g.supplier_id || "", lines: g.lines.map(l => ({material_id: l.material_id, qty: l.qty, price: l.price}))});
+      orderSaved(res, g.supplier_id ? g.supplier_name : ""); closeModal(); if (S.matOpen) mtCard(); else stockGo("stock", "orders"); } catch (x) { toast(errText(x), true); } });
   $$("[data-po-in]", box).forEach(b => b.onclick = () => { const g = r.groups[+b.dataset.poIn];
     openStockDoc("receipt", g.lines.map(l => ({material_id: l.material_id, qty: l.qty, price: l.price})),
       {supplier_id: g.supplier_id || "", comment: `По заказу от ${fmtDate(iso(new Date()))}`}); });
@@ -93,13 +93,17 @@ async function printPurchase(groups) {
 /* ------------------------------------------------ 3.14 «Закупки»: orders to suppliers and what is on its way */
 async function stockOrders() {
   const body = $("#stockBody");
-  const r = await api.stock_orders({status: S.ordStatus || ""});
+  const [r, lim] = await Promise.all([api.stock_orders({status: S.ordStatus || ""}), api.stock_limits().catch(() => null)]);
   const edit = can("stock_edit"), list = r.orders, open = list.filter(o => ["ordered", "partial"].includes(o.status));
   body.innerHTML = `<div class="stat-row"><div class="stat"><span>Открытых заказов</span><b>${open.length}</b></div>
       <div class="stat ${open.some(o => o.late) ? "warn" : ""}"><span>Опаздывают</span><b>${open.filter(o => o.late).length}</b></div>
-      <div class="stat"><span>В пути на сумму</span><b>${money(open.reduce((s, o) => s + o.lines.reduce((t, l) => t + l.left * (+l.price || 0), 0), 0))}</b></div></div>
+      <div class="stat"><span>В пути на сумму</span><b>${money(open.reduce((s, o) => s + o.lines.reduce((t, l) => t + l.left * (+l.price || 0), 0), 0))}</b></div>
+      ${lim ? `<div class="stat"><span>Порог согласования</span><b>${money(lim.limit)}</b><small class="muted">дороже — решает директор</small></div>
+      <div class="stat ${lim.budget && lim.spent > lim.budget ? "warn" : ""}"><span>Бюджет закупок на месяц</span><b>${lim.budget ? `${money(lim.spent)} из ${money(lim.budget)}` : "не задан"}</b>
+        <small class="muted">${lim.budget ? (lim.spent > lim.budget ? `превышен на ${money(lim.spent - lim.budget)}` : `осталось ${money(lim.budget - lim.spent)}`) : `согласовано ${money(lim.spent)}`}</small></div>` : ""}</div>
     <div class="tab-tools"><select class="input sm-sel" id="ordSt"><option value="">Все заказы</option>${Object.entries(r.statuses).map(([k, t]) => `<option value="${k}" ${k === S.ordStatus ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
-      <span class="grow"></span><button class="btn" id="ordNew" title="Что и сколько заказать, у кого дешевле">Заказ поставщикам</button></div>
+      <span class="grow"></span>${lim && can("stock_control_all") ? `<button class="btn ghost" id="ordLim" title="Дороже порога закупку и недостачу решает только директор; бюджет — сколько можно потратить на закупки за месяц">Порог и бюджет</button>` : ""}
+      <button class="btn" id="ordNew" title="Что и сколько заказать, у кого дешевле">Заказ поставщикам</button></div>
     <div class="pbody" style="margin-top:8px">${list.length ? list.map(o => `<section class="po-group ord-card ${o.status}">
         <div class="po-gh"><div><b>${esc(o.number)} · ${o.supplier_name ? esc(o.supplier_name) : "поставщик не выбран"}</b><small class="muted">от ${fmtDate(o.date)}${o.expected ? ` · ожидается ${fmtDate(o.expected)}` : ""}${o.user_name ? " · " + esc(o.user_name) : ""}${o.comment ? " · " + esc(o.comment) : ""}</small></div>
           <span class="grow"></span>${o.late ? `<span class="pill st-cancel">опаздывает</span>` : ""}<span class="pill ${o.status === "received" ? "st-ok" : o.status === "cancelled" ? "st-cancel" : o.status === "partial" ? "st-done" : "st-come"}">${esc(o.status_title)}</span><b>${money(o.total)}</b>
@@ -109,10 +113,21 @@ async function stockOrders() {
       : `<div class="empty"><b>Заказов нет</b><span>«Заказ поставщикам» подберёт, что заказать, и запишет заказ — заказанное будет «в пути» до прихода</span></div>`}</div>`;
   $("#ordSt").onchange = e => { S.ordStatus = e.target.value; stockOrders(); };
   $("#ordNew").onclick = () => openPurchase();
+  const ol = $("#ordLim"); if (ol) ol.onclick = () => editLimits(lim);
   $$("tr[data-m]", body).forEach(tr => tr.onclick = () => openMaterial(tr.dataset.m, "buy"));
   $$("[data-in]", body).forEach(b => b.onclick = () => receiveByOrder(list.find(o => o.id === b.dataset.in)));
   $$("[data-x]", body).forEach(b => b.onclick = () => cancelOrder(list.find(o => o.id === b.dataset.x), stockOrders));
 }
+/** 3.30 «Порог и бюджет» (the director): above the limit only the director decides a purchase or a shortage — the управляющий up
+ *  to it; the budget is what the purchases of a month may take (0 — no budget). Both reach the phones through the cloud. */
+async function editLimits(lim) {
+  const v = await askInput("Порог и бюджет закупок", [{label: "Порог, ₽ — закупку и недостачу дороже решает только директор", value: String(lim.limit), type: "number"},
+    {label: "Бюджет закупок на месяц, ₽ (0 — без бюджета)", value: String(lim.budget || 0), type: "number"}]);
+  if (!v) return;
+  try { await api.stock_limits_save({limit: v[0], budget: v[1]}); toast("Порог и бюджет сохранены"); stockOrders(); } catch (x) { toast(errText(x), true); }
+}
+/** 3.30: a purchase the one ordering may not approve waits for the управляющий or the director — the order is written then */
+const orderSaved = (r, sup) => toast(r && r.status === "pending" ? r.message : `Заказ записан${sup ? ": " + sup : ""}`);
 /** The usual receipt form, filled with what is still on its way by the order; the receipt counts against it. */
 function receiveByOrder(o) {
   const lines = o.lines.filter(l => l.left > 0).map(l => ({material_id: l.material_id, qty: l.left, price: l.price}));

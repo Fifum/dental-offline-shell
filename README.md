@@ -15,7 +15,7 @@ over the clinic's network.
 
 One `.exe` that installs itself for the current user — no admin rights, no server to run.
 
-**Version 3.29** · 76 releases since 1.3 (December 2026) · 103 test scripts · Python, SQLite and plain HTML/CSS/JS
+**Version 3.30** · 77 releases since 1.3 (December 2026) · 105 test scripts · Python, SQLite and plain HTML/CSS/JS
 
 ![Schedule: doctors' columns, the next patient with an allergy flag, visit statuses as in Dentist Plus](docs/screenshots/01-schedule.png)
 
@@ -172,6 +172,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **Tasks for employees (3.27)** | The director (or any position given «Задачи сотрудникам: ставить») sets a task — what, to whom, by when; a bell with the count on the computer opens one window «Задачи» (mine with «Сделано», the quick form and «Поставленные мной» with status pills and «Отменить»); on the phone the tab «Задачи» grouped Просрочено / Сегодня / Завтра / Позже / Без срока with a big «Сделано», the nurse sees her first task on her home screen; the tasks travel between computers, the stock cloud and the clinic's Wi-Fi, no patient data in them |
 | **The stock manager's phone (3.28)** | Her home screen «Плитки и решения»: the first write-off waiting for her in full with a big green «Согласовать» and «Отклонить» (the nurse sees the reason), six tiles with counts, «Все разделы»; «Заявки медсестёр» — a card per cabinet with the photos, the quantity and the stock on hand, one «Выдать всё · N позиций», and when the main stock is short «Выдать 1 из 2» (the rest stays in the request); the director's per-employee tick «Может утверждать списания» gives or takes the right to approve, on the computers and the phones alike |
 | **My shift on the phone (3.29)** | The nurse's card «Моя смена» on top of her home: «Начать смену», the time worked and to the end of the planned shift, «Перерыв» / «Закончить перерыв», «Завершить смену»; the screen of the shift with a ticking timer, the current task, the day's plan (her chair's doctors, today's tasks), «Задачи на смену» — a checklist per position the director keeps in «Графики работы» → «Чек-лист смены», ticked with big boxes — the shift's results and her timesheet by month; breaks come off the timesheet's hours; every computer works the days out the same and writes them only when they change, so two computers never conflict |
+| **The управляющий's and the director's phones (3.30)** | A new built-in position «Управляющий» (Manager of the clinic): the stock in full, the reports, the work schedules, the tasks, and the approval of purchases and inventory shortages up to a limit the director sets (30 000 ₽ by default) together with the month's purchase budget; above the limit only the director decides, and «Передать директору» passes a purchase on with who and when. A stock manager's order and a shortage found by a count wait for that decision instead of changing the stock. On the phone: the управляющий's home of three counts (Закупки, Списания, Недостачи), the first decision in full and six tiles (all the stocks, the cabinets, expiry, inventory, the norms, a task); the director's home of his orders, the month's summary and «Ждут вашего решения» over the limit first, with tiles for the finances, the budget, the materials by doctor, the losses, the cost of treatment and the reports — the figures the phone cannot count itself come from the clinic computer, with no patient in them |
 | **Through the clinic's Wi-Fi (3.19)** | No internet — the clinic computer serves the same app under `/s/` and answers its API itself; the camera scanner works over https with **the clinic's own certificate authority** (Android certificate / iPhone profile, the key never leaves the clinic computer, the fingerprint is shown on both sides) |
 
 ### CRM
@@ -249,6 +250,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 | **3.27** | Tasks for employees: the bell and the window «Задачи» on the computer, the tab «Задачи» on every phone, «Сделано» in one tap |
 | **3.28** | The stock manager's phone: write-offs to approve in one tap, the nurses' requests issued with «Выдать всё», the tick «Может утверждать списания» |
 | **3.29** | «Моя смена» on the nurse's phone: start, break and end of the shift, the plan, the shift's checklist, results and history; breaks in the timesheet |
+| **3.30** | The position «Управляющий» and the director on the phone: purchases and shortages approved up to the director's limit, the month's budget, the summary and the tiles |
 
 ---
 

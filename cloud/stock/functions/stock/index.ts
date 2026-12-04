@@ -30,6 +30,12 @@
 //          done} (a tick of the shift's checklist: a row of shift_checks «login|date|item», only an item of the person's
 //          list of today). The laptops write shift_days (each employee's plan, fact and checklist by day); a phone pulls only
 //          its own person's shift_days and shift_checks.
+// Control: 3.30 the управляющий and the director — stock_approvals of the kinds «purchase» (an order to a supplier waiting for
+//          approval, its payload the order's form) and «shortage» (an inventory found less than the book). /p/op «decide»
+//          {id, action: approve|reject|recount}: «stock_control» up to the limit the director sets (stock_settings
+//          «purchase_limit», 30 000 ₽ by default), «stock_control_all» above it; an approved purchase becomes the row of
+//          stock_orders its payload names (the laptops take it from here; no phone pulls the orders), an approved shortage the
+//          moves of the count, «recount» a task «Пересчитать» to the one who counted. «pass» {id}: «Передать директору».
 // Photos:  a phone sends a photo of equipment (/p/op kind «equipment_photo»); it waits in the private bucket «dd-photos» until
 //          a laptop takes it: /v1/photos (the list, claimed for this laptop) · /v1/photo {id} · /v1/photo_done {ids}.
 import postgres from "npm:postgres@3.4.5";
@@ -39,7 +45,7 @@ const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3,
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks",
-  "staff_tasks", "shift_days", "shift_checks"];
+  "staff_tasks", "shift_days", "shift_checks", "stock_orders"];  // 3.30: stock_orders — written here when a phone approves a purchase; phones never get them
 const SHIFT_T = "shift_marks";  // 3.26: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
 const TASK_T = "staff_tasks";  // 3.27: «Задачи» — each phone sees the tasks of its person (all of them with «tasks_assign»)
 const OWN_T = new Set(["shift_days", "shift_checks"]);  // 3.29: «Моя смена» — each phone sees only its own person's rows
@@ -661,20 +667,22 @@ async function newPin(ctx: Ctx, f: any) {
 function me(ctx: Ctx) {
   const p = ctx.perms;
   return { login: ctx.user.login, name: ctx.user.name, role_title: ctx.user.role_title, perms: [...p], clinic: ctx.tenant.name,
-    can: { stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve"].some((x) => p.has(x)),
+    can: { stock: ["stock_view", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all"].some((x) => p.has(x)),
       equipment: p.has("equipment") || p.has("stock_view"), equipment_edit: p.has("equipment"), money: p.has("accounting"),
       receive: p.has("stock_edit") || p.has("stock_ops"), use: p.has("stock_edit") || p.has("stock_ops"),
       direct: p.has("stock_edit") || p.has("stock_approve"), approve: p.has("stock_approve"),
       request: p.has("stock_edit") || p.has("stock_ops"), handle_requests: p.has("stock_edit") || p.has("stock_approve"),
       transfer: p.has("stock_edit") || p.has("stock_ops"), barcode: p.has("stock_edit"), photo: p.has("equipment"),
-      photo_mat: p.has("stock_edit") || p.has("stock_ops") } };
+      photo_mat: p.has("stock_edit") || p.has("stock_ops"),
+      // 3.30: purchases and shortages — the управляющий up to the limit, the director above it
+      control: p.has("stock_control") || p.has("stock_control_all"), control_all: p.has("stock_control_all") } };
 }
 
 async function ppull(ctx: Ctx, f: any) {
   const m = me(ctx);  // 3.27: everyone pulls — without the rights of the stock only their own marks and tasks
   const lim = 1000;
   const r = await pullRows(ctx.tenant.id, Number(f.since) || 0, lim);
-  const all = ctx.perms.has("stock_edit") || ctx.perms.has("stock_approve");
+  const all = ["stock_edit", "stock_approve", "stock_control", "stock_control_all"].some((x) => ctx.perms.has(x));  // 3.30: + control
   const rows = [];
   for (const x of r.rows) {
     if (x.t === SHIFT_T || OWN_T.has(x.t)) {  // 3.26: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
@@ -687,6 +695,7 @@ async function ppull(ctx: Ctx, f: any) {
     }
     const ok = (m.can.stock && STOCK_T.has(x.t)) || (m.can.equipment && EQUIP_T.has(x.t));
     if (!ok) continue;
+    if (x.t === "stock_settings" && !bossSees(ctx, x.k)) continue;  // 3.30: the figures of the управляющий and the director
     if ((x.t === "stock_requests" || x.t === "stock_approvals") && !all && x.row && x.row.created_by !== ctx.user.login) continue;
     let row = x.row;
     if (x.t === "equipment" && row && !m.can.money) { row = { ...row }; for (const c of EQ_MONEY) delete row[c]; }
@@ -694,6 +703,15 @@ async function ppull(ctx: Ctx, f: any) {
   }
   const last = r.rows.length ? r.rows[r.rows.length - 1].seq : Number(f.since) || 0;
   return { rows, next: last, seq: r.seq, more: r.rows.length >= lim, user: m };
+}
+
+// 3.30: the settings «boss:*» a computer publishes (stock_cloud._publish_boss): the month's money for the director only, the
+// norms for the управляющий too; every other setting of the stock for everyone of the stock (phone_lan.boss_sees is the same)
+function bossSees(ctx: Ctx, k: string) {
+  let key = "";
+  try { key = String(JSON.parse(k)[0]); } catch { key = String(k); }
+  if (!key.startsWith("boss:")) return true;
+  return key === "boss:month" ? ctx.perms.has("stock_control_all") : ctx.perms.has("stock_control") || ctx.perms.has("stock_control_all");
 }
 
 function taskSeen(ctx: Ctx, row: any) {
@@ -883,9 +901,11 @@ async function opUse(ctx: Ctx, f: any) {
 }
 
 async function opDecide(ctx: Ctx, f: any) {
-  need(ctx, "stock_approve");
+  need(ctx, "stock_approve", "stock_control", "stock_control_all");
   const a = await one(ctx, "stock_approvals", clean(f.id, 60));
   if (!a) throw new E("Запись не найдена", 404);
+  if (CONTROL.has(a.data.kind)) return decideControl(ctx, a, f);  // 3.30: a purchase or a shortage
+  need(ctx, "stock_approve");
   if (a.data.status !== "pending") throw new E("Уже решено на другом устройстве");
   const at = localNow(ctx);
   const items: W[] = [];
@@ -911,6 +931,95 @@ async function opDecide(ctx: Ctx, f: any) {
   } else throw new E("Неизвестное действие");
   await write(ctx, items);
   return { id: a.data.id, message: f.action === "reject" ? "Отклонено" : "Согласовано и списано" };
+}
+
+// 3.30: what the управляющий (up to the limit) and the director (above it) decide — app/stock_flow.py has the same rules
+const CONTROL = new Set(["purchase", "shortage"]);
+const LIMIT_DEFAULT = 30000;
+async function limitOf(ctx: Ctx): Promise<number> {
+  const s = await one(ctx, "stock_settings", "purchase_limit");
+  const v = Number(String(s?.data?.v ?? "").replace(",", ".").replace(/\s/g, ""));
+  return s && String(s.data.v ?? "").trim() !== "" && Number.isFinite(v) && v >= 0 ? v : LIMIT_DEFAULT;
+}
+const rub = (x: number) => `${Math.round(x).toLocaleString("ru-RU").replace(/\s/g, " ")} ₽`;
+const payloadOf = (a: Row) => { try { return JSON.parse(a.data.payload || "{}") || {}; } catch { return {}; } };
+
+async function decideControl(ctx: Ctx, a: Row, f: any) {
+  need(ctx, "stock_control", "stock_control_all");
+  if (a.data.status !== "pending") throw new E("Уже решено на другом устройстве");
+  const lim = await limitOf(ctx);
+  if (!ctx.perms.has("stock_control_all") && Number(a.data.total || 0) > lim + 1e-9)
+    throw new E(`${a.data.kind === "purchase" ? "Закупку" : "Недостачу"} дороже ${rub(lim)} решает директор`, 403);
+  const at = localNow(ctx), answer = clean(f.answer, 300), form = payloadOf(a), items: W[] = [];
+  const decided = { decided_by: ctx.user.login, decided_name: who(ctx), decided_at: at, answer, updated_at: at };
+  if (f.action === "reject" || (f.action === "recount" && a.data.kind === "shortage")) {
+    if (f.action === "reject" && !answer) throw new E("Напишите причину отказа — сотрудник увидит её");
+    items.push({ t: "stock_approvals", k: a.k, expect: a.ver, row: { ...a.data, status: f.action === "reject" ? "rejected" : "recount", ...decided } });
+    if (f.action === "recount") { const t = await recountTask(ctx, a, answer, at); if (t) items.push(t); }
+    await write(ctx, items);
+    return { id: a.data.id, message: f.action === "reject" ? "Отклонено" : "Отправлено на пересчёт" };
+  }
+  if (f.action !== "approve") throw new E("Неизвестное действие");
+  let doc = "";
+  if (a.data.kind === "purchase") {
+    doc = clean(form.order_id, 60) || "PO-" + String(a.data.id).slice(3);
+    if (!(await one(ctx, "stock_orders", doc))) {
+      const d = at.slice(0, 10);
+      let expected = clean(form.expected, 10);
+      if (expected && form.date) {  // ordered today, not on the day it was asked: the delivery moves too
+        const shift = Date.parse(d) - Date.parse(String(form.date).slice(0, 10)), e = Date.parse(expected) + shift;
+        if (Number.isFinite(e)) expected = new Date(e).toISOString().slice(0, 10);
+      }
+      items.push({ t: "stock_orders", k: ks([doc]), row: { id: doc, number: clean(form.number, 30), supplier_id: clean(form.supplier_id, 60) || null,
+        date: d, expected, lines: JSON.stringify(Array.isArray(form.lines) ? form.lines : []), received: "{}", status: "ordered",
+        total: r2(Number(a.data.total || 0)), comment: clean(form.comment, 500), doc_ids: "[]",
+        user_name: `${a.data.created_name || a.data.created_by} (согласовал(а) ${who(ctx)})`.slice(0, 100), created_at: at, updated_at: at } });
+    }
+  } else {
+    doc = clean(form.doc_id, 60);
+    const user = `${a.data.created_name || a.data.created_by} (утвердил(а) ${who(ctx)})`.slice(0, 100);
+    const ls = Array.isArray(form.lines) ? form.lines : [];
+    const have = await rowsOf(ctx, "stock_moves", ls.map((_: any, i: number) => `n-${a.data.id}-${i}`.slice(0, 120)));
+    ls.forEach((ln: any, i: number) => {
+      const u = `n-${a.data.id}-${i}`.slice(0, 120);
+      if (have.has(u)) return;  // approved at a computer a moment ago: the same moves
+      items.push({ t: "stock_moves", k: ks([u]), row: moveRow({ material_id: clean(ln.material_id, 60), qty: -r3(Number(ln.qty) || 0),
+        price: Number(ln.price || 0), kind: "inventory", doc_id: doc || null, reason: "Недостача по инвентаризации", user_name: user, at,
+        location_id: clean(form.location_id, 60) || null, uid: u }) });
+    });
+  }
+  items.push({ t: "stock_approvals", k: a.k, expect: a.ver, row: { ...a.data, status: "approved", ...decided, doc_id: doc } });
+  await write(ctx, items);
+  return { id: a.data.id, message: a.data.kind === "purchase" ? "Закупка согласована — заказ записан" : "Недостача утверждена и списана" };
+}
+
+// «Пересчитать»: a task to the one who counted (if they still sign in), due today — the same as the program's (main.py _recount_task)
+async function recountTask(ctx: Ctx, a: Row, answer: string, at: string): Promise<W | null> {
+  const login = String(a.data.created_by || "").toLowerCase();
+  const [to] = login ? await sql`select login, name from dd.staff where tenant_id = ${ctx.tenant.id} and login = ${login} and active` : [];
+  const id = "ST-rc-" + a.data.id;
+  if (!to || await one(ctx, TASK_T, id)) return null;
+  const loc = a.data.location_id ? await one(ctx, "stock_locations", String(a.data.location_id)) : null;
+  return { t: TASK_T, k: ks([id]), row: { id, created_by: String(ctx.user.login).toLowerCase(), created_name: who(ctx),
+    created_pos: ctx.user.role_title || "", assignee: to.login, assignee_name: to.name || to.login,
+    title: `Пересчитать: ${a.data.summary || ""}`.slice(0, 190) + ` — ${loc?.data?.name || MAIN}`,
+    details: `Недостача по инвентаризации не утверждена${answer ? ": " + answer : ""}. Пересчитайте и проведите инвентаризацию заново.`,
+    due: at.slice(0, 10), status: "open", done_at: null, done_by: null, created_at: at, updated_at: at } };
+}
+
+// «Передать директору»: a purchase or a shortage above the limit — the director's card says who passed it and when
+async function opPass(ctx: Ctx, f: any) {
+  need(ctx, "stock_control", "stock_control_all");
+  const a = await one(ctx, "stock_approvals", clean(f.id, 60));
+  if (!a || !CONTROL.has(a.data.kind)) throw new E("Запись не найдена", 404);
+  if (a.data.status !== "pending") throw new E("Уже решено на другом устройстве");
+  const form = payloadOf(a);
+  if (!form.passed) {
+    const at = localNow(ctx);
+    form.passed = { by: ctx.user.login, name: who(ctx), at };
+    await write(ctx, [{ t: "stock_approvals", k: a.k, expect: a.ver, row: { ...a.data, payload: JSON.stringify(form), updated_at: at } }]);
+  }
+  return { id: a.data.id, message: "Передано директору" };
 }
 
 async function opApprovalCancel(ctx: Ctx, f: any) {
@@ -1307,6 +1416,7 @@ const OPS: Record<string, (ctx: Ctx, f: any) => Promise<any>> = {
   equipment_set: opEquipmentSet, equipment_inventory: opEquipmentInventory, equipment_event: opEquipmentEvent, barcode: opBarcode,
   equipment_photo: opEquipmentPhoto, material_photo: opMaterialPhoto, shift: opShift,
   task_done: opTaskDone, task_add: opTaskAdd,  // 3.27: «Задачи»
+  pass: opPass,  // 3.30: «Передать директору» (decide also takes the purchases and the shortages)
 };
 
 // {op: the phone's own id of the operation (a repeat after a lost answer is done once), kind, id: the row it is about, …}

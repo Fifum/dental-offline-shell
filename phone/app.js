@@ -19,7 +19,10 @@
    position is there but some not whole: «Выдать, что есть»).
    3.29: «Моя смена» — the card on top of the nurse's home and the screen #/shift (the status with a ticking timer, «Перерыв»,
    the current task, the plan of the shift, «Задачи на смену», the results, the history of the shifts): her own rows of
-   shift_days (the plan and the fact the computers work out) and shift_checks (the ticks), «break» / «back» marks. */
+   shift_days (the plan and the fact the computers work out) and shift_checks (the ticks), «break» / «back» marks.
+   3.30: the управляющий's and the director's homes (variant 1 of each: «Плитки и решения», «Сводка и плитки») and «Ждут
+   решения» — purchases, write-offs and shortages with their buttons; a purchase or a shortage dearer than the limit the director
+   sets is his («Передать директору»); the tiles of the stock's places, cabinets, counts, norms, budget, losses and reports. */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -78,6 +81,15 @@ const ICON = {
   chart: '<path d="M6 19v-6M12 19V6M18 19v-9"/>',
   hist: '<path d="M4 5v5h5"/><path d="M4.6 10A8 8 0 1 1 6 16.5"/><path d="M12 8v4.5l3 1.8"/>',
   user: '<circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+  // 3.30: the управляющий's and the director's tiles
+  store: '<path d="M3 9.5L12 4l9 5.5V20H3z"/><path d="M7 20v-7h10v7M7 16.5h10"/>',
+  gauge: '<path d="M4.5 17a8 8 0 1 1 15 0"/><path d="M12 13l3.5-4"/><circle cx="12" cy="13" r="1.3"/>',
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  rub: '<path d="M8.5 20V4.5h5a4 4 0 0 1 0 8H6.5M6.5 16h8"/>',
+  wallet: '<path d="M4 7.5a2 2 0 0 1 2-2h11v2"/><rect x="4" y="7.5" width="16" height="12" rx="2"/><path d="M16 13.5h.01"/>',
+  docu: '<circle cx="10" cy="8" r="3.5"/><path d="M4 20a6 6 0 0 1 12 0M18.5 8v6M15.5 11h6"/>', minusc: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
+  tooth: '<path d="M7.5 4C5.5 4 4 5.6 4 8c0 3 1.4 4.4 2 7l1 4.5c.2.8 1.3.8 1.6 0L10 15c.3-.9 1.2-1.4 2-1.4s1.7.5 2 1.4l1.4 4.5c.3.8 1.4.8 1.6 0l1-4.5c.6-2.6 2-4 2-7 0-2.4-1.5-4-3.5-4-1.8 0-2.7 1-4.5 1S9.3 4 7.5 4z"/>',
+  fwd: '<path d="M13 5l7 7-7 7M20 12H4"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -330,7 +342,7 @@ const expiring = () => activeMats().flatMap((m) => lotsOf(m.id).lots.filter((g) 
 const serviceDue = () => [...D.eq.values()].filter((e) => e.status !== "written_off" && e.next_service && days(e.next_service) <= SOON)
   .sort((a, b) => a.next_service.localeCompare(b.next_service));
 const mine = (r) => S.user && r.created_by === S.user.login;
-const pendingAps = () => D.aps.filter((a) => a.status === "pending" && (can("approve") || mine(a)));
+const pendingAps = () => D.aps.filter((a) => a.status === "pending" && !["purchase", "shortage"].includes(a.kind) && (can("approve") || mine(a)));
 const openReqs = () => D.reqs.filter((r) => ["new", "accepted", "partial"].includes(r.status) && (can("handle_requests") || mine(r)));
 
 /* ------------------------------------------------------------------------------------------------ layout */
@@ -367,7 +379,7 @@ function page(title, body, opt = {}) {
   const t = (h, n, label, cls = "", x = "") => `<a href="${h}" class="${cls}${tab === h ? " on" : ""}"><span>${ico(n)}</span>${label}${x}</a>`;
   const nt = myTasks().length, tk = t("#/tasks", "tasks", "Задачи", "", nt ? `<span class="badge">${nt}</span>` : "");  // 3.27
   // 3.26: the nurse — bigger type and buttons, three tabs; a step of a flow has its own button at the bottom. 3.28: the manager too
-  const nu = nurse() || manager();
+  const nu = nurse() || manager() || chief() || director();  // 3.30: the управляющий and the director
   app.className = [nu ? "nurse" : "", opt.flow ? "flow" : ""].filter(Boolean).join(" ");
   document.body.classList.toggle("nu", nu);  // the sheets (outside #app) get the nurse's big buttons too
   // 3.27: «Задачи» in place of «Профиль» (the profile is on the avatar); a position with no screens yet has no tab bar
@@ -1302,7 +1314,8 @@ function useQty(m, c) {
 /* ------------------------------------------------------------------------------------------------ 3.28: the stock manager */
 /* Who runs the stock: the right to change it (stock_edit) or to decide on it (stock_approve), and none of the clinic's own work —
    not the director nor the staff's keeper («staff»), not the reception («schedule_edit»), not a doctor («medcard_edit»): they keep
-   their home until their own version (3.29 the управляющий and the director, 3.30 the doctor). The built-in «Менеджер склада»
+   their home until their own version (3.30 the управляющий and the director — chief() and director() come first in the route, 3.31
+   the doctor). The built-in «Менеджер склада»
    and «Кладовщик» and a position of the clinic built like them. */
 const manager = () => {
   const p = (S.user && S.user.perms) || [];
@@ -1319,7 +1332,7 @@ function whenShort(s) {
 }
 const cabName = (id) => nb(placeName(id));
 /* the write-offs waiting for a decision — for the manager every one of the clinic (the cloud gives them all to the stock's people) */
-const waitAps = () => D.aps.filter((a) => a.status === "pending" && (can("approve") || can("handle_requests") || mine(a)))
+const waitAps = () => D.aps.filter((a) => a.status === "pending" && !CTRL.has(a.kind) && (can("approve") || can("handle_requests") || mine(a)))
   .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 const openRq = () => D.reqs.filter((r) => ["new", "accepted", "partial"].includes(r.status));
 
@@ -1337,9 +1350,9 @@ function decCard(a, foot = "") {
       : own ? `<div class="yn one"><button class="no n" data-cancel="${esc(a.id)}">${ico("x")}Отменить</button></div>` : ""}${foot}</div>`;
 }
 /* the reason of a refusal — the nurse sees it */
-function rejectSheet(title, hint, onSend) {
+function rejectSheet(title, hint, onSend, ph = "Например: остаток в кабинете есть") {
   sheet(`<h3>${esc(title)}</h3><p class="small muted">${esc(hint)}</p>
-    <textarea class="inp" id="why" rows="3" maxlength="300" placeholder="Например: остаток в кабинете есть"></textarea>
+    <textarea class="inp" id="why" rows="3" maxlength="300" placeholder="${esc(ph)}"></textarea>
     <button class="btn mt10" id="rsend">${ico("x")}Отклонить</button><button class="btn ghost mt8" data-close>Отмена</button>`, (el, close) => {
     const t = $("#why", el);
     t.focus();
@@ -1355,8 +1368,14 @@ function bindDecisions(box = app) {
   const act = (sel, fn) => $$(sel, box).forEach((b) => (b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { toast(e.message, true); b.disabled = false; } }));
   act("[data-ok]", (b) => doOp({ kind: "decide", id: b.dataset.ok, action: "approve" }, "Согласование"));
   act("[data-cancel]", (b) => doOp({ kind: "approval_cancel", id: b.dataset.cancel }, "Отмена списания"));
-  $$("[data-no]", box).forEach((b) => (b.onclick = () => rejectSheet("Почему отклоняете?", "Медсестра увидит причину в своих списаниях.",
-    (answer) => doOp({ kind: "decide", id: b.dataset.no, action: "reject", answer }, "Отказ").catch((e) => toast(e.message, true)))));
+  act("[data-pass]", (b) => doOp({ kind: "pass", id: b.dataset.pass }, "Передать директору"));                      // 3.30
+  act("[data-recount]", (b) => doOp({ kind: "decide", id: b.dataset.recount, action: "recount" }, "Пересчитать"));   // 3.30: a shortage
+  $$("[data-no]", box).forEach((b) => (b.onclick = () => {
+    const p = (D.aps.find((x) => x.id === b.dataset.no) || {}).kind === "purchase";
+    rejectSheet(p ? "Почему отклоняете закупку?" : "Почему отклоняете?", p ? "Автор закупки увидит причину." : "Медсестра увидит причину в своих списаниях.",
+      (answer) => doOp({ kind: "decide", id: b.dataset.no, action: "reject", answer }, "Отказ").catch((e) => toast(e.message, true)),
+      p ? "Например: дорого, есть поставщик дешевле" : undefined);
+  }));
 }
 
 /* the home: who, the shift, the first task, «Ждут вашего решения», six tiles, «Все разделы» */
@@ -1485,6 +1504,17 @@ function viewMreq() {
 
 /* «Все разделы»: what the home has no tile for; what the phone does not do yet is said, not hidden */
 function allSections() {
+  if (chief() || director()) {  // 3.30: what their home has no tile for
+    const l = [["#/ctl", "Контроль менеджера", "tasks", "info", "Заявки, списания, остатки, сроки"]];
+    if (director()) l.push(["#/places", "Остатки всех складов", "store", "mut", "Сколько на каждом складе"], ["#/cabs", "Кабинеты", "door", "info", "Расход и заявки по кабинетам"],
+      ["#/invs", "Инвентаризация", "clip", "ok", "Последний пересчёт и недостачи"], ["#/norms", "Нормы расхода", "gauge", "mut", "Что берёт каждая услуга"]);
+    else l.push(["#/reports", "Отчёты", "chart", "mut", "Расход, приход и списания за месяц"], ["#/budget", "Бюджет закупок", "wallet", "ok", "Сколько потрачено и осталось"]);
+    l.push(["#/log", "Журнал операций", "clip", "mut", "Приход, выдача, расход, списание"], ["#/dec", "Ждут решения", "check", "warn", "Закупки, списания, недостачи"],
+      ["#/mreq", "Заявки медсестёр", "inbox", "", "Выдать в кабинет"], ["#/stock", "Остатки", "box", "mut", "Все материалы и сколько их"]);
+    if (can("equipment")) l.push(["#/eq", "Оборудование", "tool", "mut", "Карточки, ТО и ремонт"]);
+    l.push(["#/me", "Профиль", "me", "mut", "ПИН-код, обновление, Wi-Fi клиники"]);
+    return l;
+  }
   const l = [["#/stock", "Остатки", "box", "mut", "Все материалы и сколько их"], ["#/do/transfer?new=1", "Перемещение", "swap", "info", "Между складом и кабинетами"]];
   if (can("use")) l.push(["#/do/writeoff?new=1", "Списать", "broken", "warn", "Брак, истёк срок, повреждено"], ["#/do/use?new=1", "Расход", "drop", "info", "Израсходовано в лечении"]);
   l.push(["#/reqs", "Все заявки", "inbox", "", "Новые, выданные, отклонённые"], ["#/log", "Журнал операций", "clip", "mut", "Приход, выдача, расход, списание"]);
@@ -1495,7 +1525,8 @@ function allSections() {
 function viewAll() {
   page("Все разделы", `<div class="list">${allSections().map(([h, t, i, sq, s]) => `<a class="row tall" href="${h}"><span class="sq ${sq}">${ico(i)}</span>
       <span class="t"><b>${t}</b><small>${s}</small></span>${ico("chevr")}</a>`).join("")}</div>
-    <div class="mnote">${ico("info")}<span>Закупки и поставщики, инвентаризация и документы — пока в программе на компьютере.</span></div>`, { back: true });
+    <div class="mnote">${ico("info")}<span>${chief() || director() ? "Аудит сотрудников, права доступа, порог и бюджет закупок, новые закупки и пересчёт — в программе на компьютере."
+      : "Закупки и поставщики, инвентаризация и документы — пока в программе на компьютере."}</span></div>`, { back: true });
 }
 /* «Журнал операций»: the last moves of the stock; a transfer is one line (where from → where to), not two */
 function viewLog() {
@@ -1506,6 +1537,375 @@ function viewLog() {
     return `<div class="row"><span class="t"><b>${MOVE[x.kind] || esc(x.kind)} · ${mname(m)}</b><small>${fmtDate((x.at || "").slice(0, 10))} ${esc((x.at || "").slice(11, 16))} · ${where} · ${esc(x.user_name || "")}</small></span>
       <span class="n ${x.qty > 0 ? "c-ok" : "c-ink2"}">${x.kind === "transfer" ? "" : x.qty > 0 ? "+" : ""}${qty(x.kind === "transfer" ? -x.qty : x.qty)}&nbsp;<small>${esc(m.unit || "")}</small></span></div>`;
   }).join("")}</div>` : empty("Операций ещё не было"), { back: true });
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.30: the управляющий and the director */
+/* The управляющий (stock_control: purchases and shortages up to the limit the director sets — stock_settings «purchase_limit»,
+   30 000 ₽ by default — the write-offs, the stock, the tasks) and the director (stock_control_all: above the limit too). The home:
+   the shift with «В клинике N из M» (the setting «staff_now» of the computer that keeps the timesheet: two numbers, no names),
+   the first task (the director: the ones he set), «Ждут вашего решения», six tiles and «Все разделы». «Ждут решения» (#/dec):
+   purchases, write-offs and shortages, each with its two buttons; one dearer than the limit is the director's — the управляющий
+   passes it on («Передать директору»). The figures of the month are counted here from the stock; what only a computer knows
+   (the doctors, the cost of the services, the norms) comes in the settings «boss:month» and «boss:norms», which the cloud gives
+   to these two only. */
+const myPerms = () => (S.user && S.user.perms) || [];
+const director = () => myPerms().includes("stock_control_all");
+const chief = () => myPerms().includes("stock_control") && !director();
+const CTRL = new Set(["purchase", "shortage"]);
+function setNum(k, d) {
+  const s = String(D.set.get(k) ?? "").replace(/\s/g, "").replace(",", "."), v = Number(s);
+  return s !== "" && Number.isFinite(v) && v >= 0 ? v : d;
+}
+const limit = () => setNum("purchase_limit", 30000);
+const budget = () => setNum("purchase_budget", 0);
+const overLimit = (a) => Number(a.total || 0) > limit() + 1e-9;
+const mayDecide = (a) => (CTRL.has(a.kind) ? can("control_all") || (can("control") && !overLimit(a)) : can("approve"));
+/** waiting: «purchase», «shortage» or «wo» (the write-offs and the consumptions to check), the oldest first */
+const pend = (k) => D.aps.filter((a) => a.status === "pending" && (k === "wo" ? !CTRL.has(a.kind) : a.kind === k))
+  .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+const MON_N = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+const MON_G = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const MON_P = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+const ym = () => today().slice(0, 7);
+const mi = (m) => Number(String(m).slice(5, 7)) - 1;
+const prevMonth = (m) => { const y = Number(m.slice(0, 4)), n = Number(m.slice(5, 7)); return n === 1 ? `${y - 1}-12` : `${y}-${String(n - 1).padStart(2, "0")}`; };
+const dayMonth = (d) => (d ? `${Number(String(d).slice(8, 10))}&nbsp;${MON_G[mi(d)]}` : "");
+const rub = (x) => nb(money(Math.round(Number(x) || 0)));  // «3 200 ₽» in one piece
+/** «1,24 млн ₽», «186 тыс. ₽», «3 200 ₽» — the big figures */
+function bigMoney(x) {
+  const v = Math.abs(Number(x) || 0), s = Number(x) < 0 ? "−" : "", f = (n, d) => n.toLocaleString("ru-RU", { maximumFractionDigits: d });
+  return v >= 1e6 ? `${s}${f(Math.round(v / 1e4) / 100, 2)}&nbsp;млн&nbsp;₽` : v >= 1e5 ? `${s}${f(Math.round(v / 1e3), 0)}&nbsp;тыс.&nbsp;₽` : rub(x);
+}
+const USE = new Set(["consume", "service", "visit"]);  // the treatment
+const mprice = (x) => Number(x.price || 0) || Number((D.mats.get(x.material_id) || {}).price || 0);
+/** a month («2026-12») up to a day of it: the treatment, the losses (write-offs and shortages) with their cases, the receipts */
+function monthStats(m, upto) {
+  const o = { use: 0, loss: 0, recv: 0, lossN: 0 }, cases = new Set();
+  for (const x of D.moves) {
+    const d = String(x.at || "").slice(0, 10), q = Number(x.qty || 0);
+    if (d.slice(0, 7) !== m || (upto && Number(d.slice(8, 10)) > upto)) continue;
+    if (USE.has(x.kind) && q < 0) o.use += -q * mprice(x);
+    else if ((x.kind === "writeoff" || x.kind === "inventory") && q < 0) { o.loss += -q * mprice(x); cases.add(x.doc_id || x.uid || d + x.material_id); }
+    else if (x.kind === "receipt" && q > 0) o.recv += q * mprice(x);
+  }
+  o.lossN = cases.size;
+  return o;
+}
+const stockValue = () => [...D.mats.values()].reduce((s, m) => s + Math.max(0, total(m.id)) * Number(m.price || 0), 0);
+const purchasesOf = (m) => D.aps.filter((a) => a.kind === "purchase" && a.status === "approved" && String(a.decided_at || a.created_at || "").slice(0, 7) === m);
+const spent = (m) => purchasesOf(m).reduce((s, a) => s + Number(a.total || 0), 0);
+/** a purchase the month's budget has no room for: what is left and what it lacks (null: fits, or no budget) */
+function budgetShort(a) {
+  const b = budget();
+  if (!b) return null;
+  const left = b - spent(ym()), lack = Number(a.total || 0) - left;
+  return lack > 0.005 ? { left: Math.max(0, left), lack } : null;
+}
+const boss = (k) => parse(D.set.get(k), null);
+/** «В клинике 9 из 11 человек» — today's two numbers of the timesheet's computer (nothing when it has not told them today) */
+function staffNow() {
+  const v = boss("staff_now"), of = Number(v && v.of) || 0;
+  return v && v.date === today() && of > 0 ? `В&nbsp;клинике ${Number(v.in) || 0} из&nbsp;${of} ${plural(of, "человека", "человек", "человек")}` : "";
+}
+const nhdHtml = (u, mt, role) => `<div class="nhd"><a class="av" href="#/me" aria-label="Профиль">${esc(initials(greetName(u.name, true) || u.name))}</a>
+    <div class="who2"><b>${esc(greetName(u.name) || u.name || "")}</b><small>${esc(u.role_title || role)}</small></div>
+    <span id="net" class="net" hidden></span>${bellHtml(mt)}</div><div id="down"></div>`;
+const calmHtml = (b, s) => `<div class="mrow calm"><span class="sq ok">${ico("check")}</span><span class="t"><b>${b}</b><small>${s}</small></span></div>`;
+const allRow = (sub) => `<a class="mrow" href="#/all"><span class="sq mut">${ico("grid")}</span><span class="t"><b>Все разделы</b><small>${sub}</small></span>${ico("chevr")}</a>`;
+const cnt = (k, one, a, b, c) => (k === 1 ? one : `${k}&nbsp;${plural(k, a, b, c)}`);
+/** «Ещё закупка и недостача», «Ещё 2 закупки и списание» — what is behind the first card */
+function moreText(list) {
+  const k = (x) => list.filter((a) => (x === "wo" ? !CTRL.has(a.kind) : a.kind === x)).length;
+  const parts = [cnt(k("purchase"), "закупка", "закупка", "закупки", "закупок"), cnt(k("wo"), "списание", "списание", "списания", "списаний"),
+    cnt(k("shortage"), "недостача", "недостача", "недостачи", "недостач")].filter((x, i) => [k("purchase"), k("wo"), k("shortage")][i]);
+  return parts.length ? "Ещё " + (parts.length > 1 ? parts.slice(0, -1).join(", ") + " и " + parts.slice(-1) : parts[0]) : "";
+}
+
+/* a purchase or a shortage in full: who and when (or who passed it on), what, the sum; the buttons of who may decide it — over the
+   limit the управляющий sees «Дороже 30 000 ₽ — решает директор» and «Передать директору» */
+function ctrlCard(a, foot = "") {
+  const f = parse(a.payload, {}), ls = Array.isArray(f.lines) ? f.lines : [], ov = overLimit(a), mine = director() && ov;
+  const passed = f.passed && f.passed.at ? `Передано: ${shortName(f.passed.name || f.passed.by)} · ${whenShort(f.passed.at)}` : "";
+  let head, what, why, by, warn = "", btns = "";
+  if (a.kind === "purchase") {
+    const sup = f.supplier_name || (D.sups.get(f.supplier_id) || {}).name || "", short = budgetShort(a);
+    head = mine ? (short ? "Закупка сверх бюджета" : "Закупка дороже порога") : `Закупка${sup ? ` · «${esc(sup)}»` : ""}`;
+    what = mine && sup ? `«${esc(sup)}» — ${rub(a.total)}` : `${rub(a.total)} · ${ls.length}&nbsp;${plural(ls.length, "позиция", "позиции", "позиций")}`;
+    why = esc(a.summary || "");
+    by = passed || `${shortName(a.created_name || a.created_by)} · ${whenShort(a.created_at)}`;
+    if (director() && short) warn = `В&nbsp;бюджете ${MON_G[mi(today())]} осталось ${rub(short.left)} — не&nbsp;хватает ${rub(short.lack)}`;
+  } else {
+    const l0 = ls[0], m0 = l0 && D.mats.get(l0.material_id);
+    head = `Недостача · ${cabName(a.location_id)}`;
+    what = m0 ? `${mname(m0)} — ${qn(l0.qty, m0.unit)}${ls.length > 1 ? ` и&nbsp;ещё&nbsp;${ls.length - 1}` : ""}` : esc(a.summary || "—");
+    why = `На сумму ${rub(a.total)}`;
+    by = passed || `Инвентаризация ${dayMonth(f.date || a.created_at)} · ${shortName(a.created_name || a.created_by)}`;
+  }
+  if (!director() && ov) {
+    warn = `Дороже ${rub(limit())} — решает директор`;
+    btns = f.passed ? `<div class="passed">${ico("check")}<span>Передано директору${f.passed.at ? " · " + whenShort(f.passed.at) : ""}</span></div>`
+      : can("control") ? `<button class="pass" data-pass="${esc(a.id)}">${ico("fwd")}Передать директору</button>` : "";
+  } else if (mayDecide(a)) {
+    btns = a.kind === "purchase"
+      ? `<div class="yn"><button class="yes" data-ok="${esc(a.id)}">${ico("check")}Согласовать</button><button class="no" data-no="${esc(a.id)}">${ico("x")}Отклонить</button></div>`
+      : `<div class="yn"><button class="yes" data-ok="${esc(a.id)}">${ico("check")}Утвердить</button><button class="no n" data-recount="${esc(a.id)}">${ico("undo")}Пересчитать</button></div>`;
+  }
+  return `<div class="dec"><div class="dwho"><span class="sq${a.kind === "shortage" ? " warn" : ""}">${ico(a.kind === "purchase" ? "cart" : "minusc")}</span>
+      <div class="t"><b>${head}</b><small>${by}</small></div></div>
+    <b class="dwhat">${what}</b>${why ? `<span class="dwhy">${why}</span>` : ""}
+    ${warn ? `<div class="warnline">${ico("alert")}<span>${warn}</span></div>` : ""}${btns}${foot}</div>`;
+}
+const anyCard = (a, foot = "") => (CTRL.has(a.kind) ? ctrlCard(a, foot) : decCard(a, foot));
+const footHtml = (rest) => { const t = moreText(rest); return t ? `<div class="dfoot"><a class="tkc-more" href="#/dec">${t}${ico("chevr")}</a></div>` : ""; };
+
+/* the управляющий's home (the design «Плитки и решения»): three numbers of what waits, the first purchase with its buttons, six tiles */
+function viewChief() {
+  const u = S.user || {}, mt = myTasks(), P = pend("purchase"), W = pend("wo"), N = pend("shortage"), n = P.length + W.length + N.length;
+  const first = P.find(mayDecide) || P[0] || W[0] || N[0], sn = staffNow();
+  const cn = (k, label, g) => `<a class="cn${k ? " hot" : ""}" href="#/dec?g=${g}"><b>${k}</b><small>${label}</small></a>`;
+  page("", `${nhdHtml(u, mt, "Управляющий")}${shiftCard()}${sn ? `<p class="inclinic">${ico("user")}<span>${sn}</span></p>` : ""}${taskCardHtml(mt)}
+    <div class="mlbl">Ждут вашего решения${n ? `<span class="badge">${n}</span>` : ""}</div>
+    <div class="cnts">${cn(P.length, "Закупки", "p")}${cn(W.length, "Списания", "w")}${cn(N.length, "Недостачи", "n")}</div>
+    ${first ? anyCard(first) : calmHtml("Всё решено", "Новых закупок, списаний и недостач нет")}
+    <div class="tgrid">
+      ${tile("#/places", "mut", "store", "Остатки всех складов")}${tile("#/cabs", "info", "door", "Кабинеты")}
+      ${tile("#/exp", "warn", "hour", "Сроки годности", expiring().length)}${tile("#/invs", "ok", "clip", "Инвентаризация")}
+      ${tile("#/norms", "mut", "gauge", "Нормы расхода")}${canAssign() ? tile("#/tasks/add", "", "pen", "Поставить задачу") : tile("#/log", "mut", "clip", "Журнал операций")}
+    </div>
+    ${allRow("Контроль менеджера, отчёты, журнал")}${updated()}`, { tab: "#/", bare: true });
+  bindTop(mt);
+  bindDecisions();
+  S.tick = setInterval(() => refreshCard(), 30000);  // the minutes of the card «Моя смена»
+}
+
+/* the tasks the director set (to others), the late first — «Ваши поручения» in place of his own task */
+function setTasks() {
+  const me = myLogin();
+  return (D.tasks || []).filter((t) => t.status === "open" && String(t.created_by || "").toLowerCase() === me && String(t.assignee || "").toLowerCase() !== me)
+    .map((t) => ({ ...t, st: dueState(t.due) }))
+    .sort((a, b) => ORDER[a.st] - ORDER[b.st] || String(a.due || "9").localeCompare(String(b.due || "9")) || String(a.created_at).localeCompare(String(b.created_at)));
+}
+const lateText = (due) => { const d = String(due).slice(0, 10), n = days(d); return n === 0 ? `срок был сегодня${due.length > 10 ? " в " + due.slice(11, 16) : ""}` : n === -1 ? "срок был вчера" : dueLabel(due); };
+function ordersHtml(set) {
+  const t0 = set[0], add = canAssign() ? `<a class="tkc-done" href="#/tasks/add">${ico("plus")}Поставить задачу</a>` : "";
+  if (!t0) return `<div class="tkc"><div class="tkc-from">${ico("tasks")}<span>Ваши поручения</span></div><b class="tkc-t">Поручений в&nbsp;работе нет</b><div class="tkc-acts">${add}</div></div>`;
+  const late = t0.st === "late";
+  return `<div class="tkc"><div class="tkc-from">${ico("tasks")}<span>Ваши поручения · ${set.length}&nbsp;в&nbsp;работе</span></div>
+    <b class="tkc-t tkc-t2">${esc(t0.title)}</b><div class="tkc-due${late ? " late" : ""}">${ico("clock")}<span>${shortName(t0.assignee_name || t0.assignee)} · ${nbsp(late ? lateText(t0.due) : dueLabel(t0.due))}</span></div>
+    <div class="tkc-acts">${add}${set.length > 1 ? `<a class="tkc-more" href="#/tasks">Ещё ${set.length - 1}${ico("chevr")}</a>` : ""}</div></div>`;
+}
+
+/* the director's home (the design «Сводка и плитки»): his orders, three figures of the month, the first decision, six tiles */
+function viewDirector() {
+  const u = S.user || {}, mt = myTasks(), set = setTasks(), m = ym(), sn = staffNow();
+  const c = [...pend("purchase"), ...pend("shortage")], list = [...c.filter(overLimit), ...c.filter((a) => !overLimit(a)), ...pend("wo")];
+  let sum = "";
+  if (can("money")) {
+    const st = monthStats(m), pv = monthStats(prevMonth(m), Number(today().slice(8, 10)));
+    const ch = pv.use > 0 ? Math.round(((st.use - pv.use) * 100) / pv.use) : 0;
+    sum = `<div class="mlbl">Сводка за ${MON_N[mi(m)]}</div><div class="sum">
+      <a class="sr" href="#/places"><span class="sq mut">${ico("store")}</span><span class="t"><b>Стоимость запасов</b><small>на&nbsp;всех складах</small></span><span class="v"><b>${bigMoney(stockValue())}</b></span></a>
+      <a class="sr" href="#/reports"><span class="sq info">${ico("drop")}</span><span class="t"><b>Расход за месяц</b><small>материалы на&nbsp;лечение</small></span>
+        <span class="v"><b>${bigMoney(st.use)}</b>${ch ? `<small class="${ch < 0 ? "down" : "up"}">на&nbsp;${Math.abs(ch)}&nbsp;% ${ch < 0 ? "меньше" : "больше"}</small>` : ""}</span></a>
+      <a class="sr" href="#/losses"><span class="sq warn">${ico("minusc")}</span><span class="t"><b>Недостачи и потери</b><small>${st.lossN ? `${st.lossN} ${plural(st.lossN, "случай", "случая", "случаев")}` : "не было"}</small></span><span class="v"><b>${bigMoney(st.loss)}</b></span></a>
+    </div>`;
+  }
+  page("", `${nhdHtml(u, mt, "Директор")}${shiftCard()}${sn ? `<p class="inclinic">${ico("user")}<span>${sn}</span></p>` : ""}${!set.length && mt.length ? taskCardHtml(mt) : ordersHtml(set)}${sum}
+    <div class="mlbl">Ждут вашего решения${list.length ? `<span class="badge">${list.length}</span>` : ""}</div>
+    ${list.length ? anyCard(list[0], footHtml(list.slice(1))) : calmHtml("Всё решено", "Новых закупок, недостач и списаний нет")}
+    <div class="tgrid">
+      ${can("money") ? tile("#/fin", "", "rub", "Финансовая сводка") : tile("#/places", "", "store", "Остатки всех складов")}${tile("#/budget", "ok", "wallet", "Бюджет закупок")}
+      ${tile("#/bydoc", "info", "docu", "Расход по&nbsp;врачам")}${tile("#/losses", "warn", "minusc", "Недостачи и&nbsp;потери")}
+      ${tile("#/cost", "mut", "tooth", "Себестоимость лечения")}${tile("#/reports", "mut", "chart", "Отчёты")}
+    </div>
+    ${allRow("Контроль менеджера, склады, кабинеты")}${updated()}`, { tab: "#/", bare: true });
+  bindTop(mt);
+  bindDecisions();
+  S.tick = setInterval(() => refreshCard(), 30000);  // the minutes of the card «Моя смена»
+}
+
+/* «Ждут решения»: the управляющий's by kind (Закупки, Списания, Недостачи); the director's — what only he decides, then the rest */
+function viewDec(qs) {
+  const P = pend("purchase"), W = pend("wo"), N = pend("shortage"), c = [...P, ...N];
+  const groups = director() ? [["Только вы решаете", c.filter(overLimit), "o"], ["Может решить и управляющий", [...c.filter((a) => !overLimit(a)), ...W], "r"]]
+    : [["Закупки", P, "p"], ["Списания", W, "w", "#/aps"], ["Недостачи", N, "n"]];
+  const body = groups.filter((g) => g[1].length).map(([t, l, id, all]) => `<div class="mlbl" id="g-${id}">${t}<span class="badge">${l.length}</span>${all ? `<a class="mall" href="${all}">Все</a>` : ""}</div>
+    <div class="decs">${l.map((a) => anyCard(a)).join("")}</div>`).join("");
+  const wk = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
+  const done = D.aps.filter((a) => CTRL.has(a.kind) && a.status !== "pending" && String(a.decided_at || a.updated_at || "") >= wk)
+    .sort((a, b) => String(b.decided_at || b.updated_at).localeCompare(String(a.decided_at || a.updated_at))).slice(0, 10);
+  page("Ждут решения", `${body || `<div class="tk-none"><span class="sq ok">${ico("check")}</span><b>Ничего не ждёт решения</b><span>Новая закупка, списание или недостача появится здесь.</span></div>`}
+    ${done.length ? `<div class="sec">Решено за неделю</div><div class="list">${done.map((a) => `<div class="ev"><b>${esc(a.summary || "—")}</b> ${chip(AP_ST, a.status)}
+      <small>${a.kind === "purchase" ? "Закупка" : "Недостача"} · ${rub(a.total)} · ${esc(a.decided_name || "")} · ${when(a.decided_at || a.updated_at)}</small>
+      ${a.answer ? `<small>Ответ: ${esc(a.answer)}</small>` : ""}</div>`).join("")}</div>` : ""}
+    <div class="mnote">${ico("info")}<span>Закупку и недостачу дороже ${rub(limit())} решает директор. Порог и бюджет закупок он задаёт в программе: «Склад» → «Закупки».</span></div>`, { back: true });
+  bindDecisions();
+  const g = qs && qs.get("g"), el = g && document.getElementById("g-" + g);
+  if (el) el.scrollIntoView();
+}
+
+/* «Остатки всех складов»: each place — how many materials and (with the right to see money) what they cost */
+function viewPlaces() {
+  const rows = places().map((p) => {
+    const ms = [...D.mats.values()].filter((m) => at(m.id, p.id) > 0), v = ms.reduce((s, m) => s + at(m.id, p.id) * Number(m.price || 0), 0);
+    return `<a class="row tall" href="#/stock?loc=${encodeURIComponent(p.id)}"><span class="sq ${p.id ? "info" : "mut"}">${ico(p.id ? "door" : "store")}</span>
+      <span class="t"><b>${esc(p.name)}</b><small>${ms.length}&nbsp;${plural(ms.length, "материал", "материала", "материалов")}${can("money") ? " · " + rub(v) : ""}</small></span>${ico("chevr")}</a>`;
+  });
+  const lw = low().length;
+  page("Остатки всех складов", `${can("money") ? `<div class="kpi1"><span>Всего на складах</span><b>${bigMoney(stockValue())}</b></div>` : ""}
+    <div class="list">${rows.join("")}</div>
+    ${lw ? `<a class="mrow" href="#/stock?f=low"><span class="sq warn">${ico("low")}</span><span class="t"><b>Ниже минимума</b><small>${lw}&nbsp;${plural(lw, "материал", "материала", "материалов")} — пора заказывать</small></span>${ico("chevr")}</a>` : ""}`, { back: true });
+}
+
+/* «Кабинеты»: each cabinet — the doctor now, the treatment of the month, the requests and the write-offs waiting */
+function viewCabs() {
+  const cabs = cabinets(), m = ym(), use = new Map(), ops = new Map();
+  if (!cabs.length) return page("Кабинеты", empty("Кабинетов нет", "Кабинеты задают в программе: «Склад» → «Места хранения»."), { back: true });
+  for (const x of D.moves) {
+    if (!USE.has(x.kind) || Number(x.qty) >= 0 || String(x.at || "").slice(0, 7) !== m) continue;
+    const l = x.location_id || "";
+    use.set(l, (use.get(l) || 0) + -x.qty * mprice(x));
+    ops.set(l, (ops.get(l) || 0) + 1);
+  }
+  const rq = openRq(), wo = pend("wo");
+  page("Кабинеты", `<div class="list">${cabs.map((p) => {
+    const dn = doctorNow(p.id)[0] || "", r = rq.filter((x) => (x.location_id || "") === p.id).length, w = wo.filter((x) => (x.location_id || "") === p.id).length;
+    const u = can("money") ? `расход в&nbsp;${MON_P[mi(m)]} ${rub(use.get(p.id) || 0)}` : `${ops.get(p.id) || 0}&nbsp;${plural(ops.get(p.id) || 0, "расход", "расхода", "расходов")} в&nbsp;${MON_P[mi(m)]}`;
+    const flags = [r ? `${r}&nbsp;${plural(r, "заявка", "заявки", "заявок")}` : "", w ? `${w}&nbsp;на&nbsp;проверке` : ""].filter(Boolean).join(", ");
+    return `<a class="row tall" href="#/stock?loc=${encodeURIComponent(p.id)}"><span class="sq info">${ico("door")}</span><span class="t"><b>${esc(p.name)}</b>
+      <small>${[dn, u].filter(Boolean).join(" · ")}</small>${flags ? `<small class="c-warn">${flags}</small>` : ""}</span>${ico("chevr")}</a>`;
+  }).join("")}</div>`, { back: true });
+}
+
+/* «Инвентаризация»: the shortages waiting, the last count of each place */
+function viewInvs() {
+  const N = pend("shortage"), last = new Map();
+  for (const d of D.docs.values()) if (d.kind === "inventory" && String(d.date || "") >= String((last.get(d.location_id || "") || {}).date || "")) last.set(d.location_id || "", d);
+  page("Инвентаризация", `${N.length ? `<div class="mlbl">Недостачи ждут решения<span class="badge">${N.length}</span></div><div class="decs">${N.map((a) => ctrlCard(a)).join("")}</div>` : ""}
+    <div class="mlbl">Последний пересчёт</div><div class="list">${places().map((p) => { const d = last.get(p.id);
+      return `<div class="row"><span class="sq ${d ? "ok" : "mut"}">${ico("clip")}</span><span class="t"><b>${esc(p.name)}</b><small>${d ? `${fmtDate(d.date)} · ${esc(d.user_name || "")}` : "Ещё не пересчитывали"}</small></span></div>`; }).join("")}</div>
+    <div class="mnote">${ico("info")}<span>Пересчитывают в программе на компьютере: «Склад» → «Инвентаризация». Недостачу утверждает управляющий, дороже ${rub(limit())} — директор.</span></div>`, { back: true });
+  bindDecisions();
+}
+
+/* «Нормы расхода»: what a service takes, from the computer (the setting «boss:norms»); the services made this month first */
+function viewNorms() {
+  const b = boss("boss:norms"), list = b && Array.isArray(b.services) ? b.services : null;
+  if (!list) return page("Нормы расхода", `${empty("Нормы ещё не пришли с компьютера клиники", "Они придут, когда компьютер клиники обновится до версии 3.30.")}`, { back: true });
+  page("Нормы расхода", `${b.without ? `<div class="warnline">${ico("alert")}<span>У&nbsp;${b.without}&nbsp;${plural(b.without, "услуги", "услуг", "услуг")} нет норм — материалы по ним не списываются</span></div>` : ""}
+    <div class="list">${list.map((s) => `<details class="more nrm"><summary><span class="t"><b>${esc(s.title)}</b><small>${s.lines.length}&nbsp;${plural(s.lines.length, "материал", "материала", "материалов")}${s.made ? ` · в&nbsp;${MON_P[mi(ym())]} ${qn(s.made, "раз")}` : ""}${can("money") && s.cost ? " · " + rub(s.cost) : ""}</small></span></summary>
+      ${s.lines.map((l) => `<div class="nl"><span>${esc(l.name)}</span><b>${qn(l.qty, l.unit)}</b></div>`).join("")}</details>`).join("")}</div>
+    <div class="mnote">${ico("info")}<span>Нормы меняют в программе: «Склад» → «Нормы списания». Обновлено ${esc(when(b.at || ""))}.</span></div>`, { back: true });
+}
+
+/* «Бюджет закупок»: the month's budget, what the approved purchases took, what waits; the limit of the управляющий */
+function viewBudget() {
+  const m = ym(), b = budget(), ps = purchasesOf(m).sort((x, y) => String(y.decided_at || y.created_at).localeCompare(String(x.decided_at || x.created_at)));
+  const sp = spent(m), wait = pend("purchase"), pct = b ? Math.min(100, Math.round((sp * 100) / b)) : 0;
+  const row = (a) => { const f = parse(a.payload, {}); return `<div class="row"><span class="sq ${a.status === "pending" ? "warn" : "ok"}">${ico("cart")}</span><span class="t"><b>${esc(f.supplier_name || "Закупка")}</b>
+    <small>${a.status === "pending" ? "ждёт решения" : `${esc(fmtDate(String(a.decided_at || a.created_at).slice(0, 10)))} · ${esc(a.decided_name || "")}`}</small></span><span class="n">${rub(a.total)}</span></div>`; };
+  page("Бюджет закупок", `${b ? `<div class="bud"><div class="bud-h"><span>Бюджет ${MON_G[mi(m)]}</span><b>${rub(b)}</b></div><div class="bar"><i style="width:${pct}%"></i></div>
+      <div class="bud-f"><span>Потрачено ${rub(sp)} · ${pct}&nbsp;%</span><span>Осталось ${rub(Math.max(0, b - sp))}</span></div></div>`
+    : `<div class="mnote">${ico("info")}<span>Бюджет закупок на месяц не задан. Директор задаёт его в программе: «Склад» → «Закупки» → «Порог и бюджет». В&nbsp;${MON_P[mi(m)]} согласовано на&nbsp;${rub(sp)}.</span></div>`}
+    <div class="mnote">${ico("info")}<span>Закупку до&nbsp;${rub(limit())} согласует управляющий, дороже — директор.</span></div>
+    ${wait.length ? `<div class="sec">Ждут решения</div><div class="list">${wait.map(row).join("")}</div>` : ""}
+    <div class="sec">Согласовано в&nbsp;${MON_P[mi(m)]}</div>${ps.length ? `<div class="list">${ps.map(row).join("")}</div>` : empty("Закупок ещё не было")}`, { back: true });
+}
+
+/* «Расход по врачам» and «Себестоимость лечения»: the month the computer counted (the setting «boss:month») */
+function bossMonth(title) {
+  const b = boss("boss:month");
+  if (b && b.month === ym()) return b;
+  page(title, empty("Данные ещё не пришли с компьютера клиники", "Их считает компьютер клиники с версией 3.30 — они появятся после его обновления."), { back: true });
+  return null;
+}
+function viewByDoc() {
+  const b = bossMonth("Расход по врачам");
+  if (!b) return;
+  const l = b.by_doctor || [], mx = Math.max(1, ...l.map((x) => Number(x.sum) || 0));
+  page("Расход по врачам", `<p class="small muted my10">Материалы по нормам услуг, ${MON_N[mi(b.month)]}: счета программы и приёмы Dentist Plus, списанные складом.</p>
+    ${l.length ? `<div class="list">${l.map((x) => `<div class="row bd"><span class="t"><b>${nb(x.name || "—")}</b><small>${x.visits || 0}&nbsp;${plural(x.visits || 0, "приём", "приёма", "приёмов")}</small>
+      <span class="hb"><i style="width:${Math.round(((Number(x.sum) || 0) * 100) / mx)}%"></i></span></span><span class="n">${rub(x.sum)}</span></div>`).join("")}</div>` : empty("Расхода по врачам в этом месяце нет")}
+    <div class="mnote">${ico("info")}<span>Подробно — в программе: «Склад» → «Расход по приёмам». Обновлено ${esc(when(b.at || ""))}.</span></div>`, { back: true });
+}
+function viewCost() {
+  const b = bossMonth("Себестоимость лечения");
+  if (!b) return;
+  const l = b.cost || [];
+  page("Себестоимость лечения", `${b.revenue ? `<div class="sum"><div class="sr"><span class="t"><b>Выручка по услугам</b><small>${MON_N[mi(b.month)]}</small></span><span class="v"><b>${bigMoney(b.revenue)}</b></span></div>
+      <div class="sr"><span class="t"><b>Себестоимость</b><small>материалы, лаборатория, врач</small></span><span class="v"><b>${bigMoney(b.cost_total)}</b></span></div>
+      <div class="sr"><span class="t"><b>Маржа</b><small>${b.margin_pct != null ? `${b.margin_pct}&nbsp;%` : ""}</small></span><span class="v"><b>${bigMoney(b.margin)}</b></span></div></div>` : ""}
+    <div class="sec">Услуги месяца</div>${l.length ? `<div class="list">${l.map((x) => `<div class="row"><span class="t"><b>${esc(x.title)}</b>
+      <small>${qn(x.made, "раз")} · цена ${rub(x.price)} · себестоимость ${rub(x.cost)}</small></span><span class="n ${x.margin_pct != null && x.margin_pct < 20 ? "c-bad" : ""}">${x.margin_pct != null ? `${x.margin_pct}&nbsp;%` : "—"}</span></div>`).join("")}</div>` : empty("Услуг в этом месяце ещё не было")}
+    <div class="mnote">${ico("info")}<span>Себестоимость = материалы по нормам + лаборатория + прочее + процент врача. Всё по услугам — в программе: «Бухгалтерия» → «Себестоимость».</span></div>`, { back: true });
+}
+
+/* «Недостачи и потери»: the write-offs and the shortages of the month, one line per document */
+function viewLosses() {
+  const m = ym(), by = new Map();
+  for (const x of D.moves) {
+    if (!(x.kind === "writeoff" || x.kind === "inventory") || Number(x.qty) >= 0 || String(x.at || "").slice(0, 7) !== m) continue;
+    const k = x.doc_id || x.uid || x.at, g = by.get(k) || { kind: x.kind, at: x.at, loc: x.location_id, user: x.user_name, why: x.reason, sum: 0, n: 0, mid: x.material_id };
+    g.sum += -x.qty * mprice(x); g.n += 1; by.set(k, g);
+  }
+  const l = [...by.values()].sort((a, b) => String(b.at).localeCompare(String(a.at))), tot = l.reduce((s, g) => s + g.sum, 0), N = pend("shortage");
+  page("Недостачи и потери", `${N.length ? `<div class="mlbl">Ждут решения<span class="badge">${N.length}</span></div><div class="decs">${N.map((a) => ctrlCard(a)).join("")}</div>` : ""}
+    <div class="kpi1"><span>За ${MON_N[mi(m)]}</span><b>${bigMoney(tot)}</b><small>${l.length}&nbsp;${plural(l.length, "случай", "случая", "случаев")}</small></div>
+    ${l.length ? `<div class="list">${l.map((g) => { const m0 = D.mats.get(g.mid) || { name: "?" };
+      return `<div class="row"><span class="sq ${g.kind === "inventory" ? "warn" : "mut"}">${ico(g.kind === "inventory" ? "minusc" : "broken")}</span><span class="t"><b>${g.kind === "inventory" ? "Недостача" : "Списание"} · ${mname(m0)}${g.n > 1 ? ` и&nbsp;ещё&nbsp;${g.n - 1}` : ""}</b>
+        <small>${fmtDate(String(g.at).slice(0, 10))} · ${esc(placeName(g.loc))} · ${esc(g.why || "")}</small></span><span class="n">${rub(g.sum)}</span></div>`; }).join("")}</div>` : empty("Потерь в этом месяце не было")}`, { back: true });
+  bindDecisions();
+}
+
+/* «Финансовая сводка»: the stock's money of the month and, from the computer, the services' */
+function viewFin() {
+  if (!can("money")) return go("#/");
+  const m = ym(), st = monthStats(m), b = boss("boss:month"), bb = budget(), sp = spent(m);
+  const r = (t, s, v) => `<div class="sr"><span class="t"><b>${t}</b>${s ? `<small>${s}</small>` : ""}</span><span class="v"><b>${v}</b></span></div>`;
+  page("Финансовая сводка", `<div class="mlbl">Склад · ${MON_N[mi(m)]}</div><div class="sum">
+      ${r("Запасы сейчас", "на&nbsp;всех складах", bigMoney(stockValue()))}${r("Закупки согласованы", bb ? `из бюджета ${rub(bb)}` : "", bigMoney(sp))}
+      ${r("Приход", "поставки на&nbsp;склад", bigMoney(st.recv))}${r("Расход на&nbsp;лечение", "", bigMoney(st.use))}${r("Недостачи и&nbsp;потери", "", bigMoney(st.loss))}</div>
+    ${b && b.month === m && b.revenue ? `<div class="mlbl">Услуги · ${MON_N[mi(m)]}</div><div class="sum">${r("Выручка", "счета за&nbsp;услуги", bigMoney(b.revenue))}
+      ${r("Себестоимость", "материалы, лаборатория, врач", bigMoney(b.cost_total))}${r("Маржа", b.margin_pct != null ? `${b.margin_pct}&nbsp;%` : "", bigMoney(b.margin))}</div>` : ""}
+    <div class="mnote">${ico("info")}<span>Доходы и расходы клиники целиком — в программе: «Бухгалтерия» → «ОПиУ».</span></div>`, { back: true });
+}
+
+/* «Отчёты»: what was used, received and written off — this month or the last */
+function viewReports() {
+  const m = S.repM === "prev" ? prevMonth(ym()) : ym(), use = new Map(), loss = new Map(), sup = new Map();
+  for (const x of D.moves) {
+    if (String(x.at || "").slice(0, 7) !== m || Number(x.qty) >= 0) continue;
+    const t = USE.has(x.kind) ? use : x.kind === "writeoff" || x.kind === "inventory" ? loss : null;
+    if (!t) continue;
+    const g = t.get(x.material_id) || { q: 0, v: 0 };
+    g.q += -x.qty; g.v += -x.qty * mprice(x); t.set(x.material_id, g);
+  }
+  for (const d of D.docs.values()) if (d.kind === "receipt" && String(d.date || "").slice(0, 7) === m) {
+    const k = d.supplier_id || "", g = sup.get(k) || { v: 0, n: 0 };
+    g.v += Number(d.total || 0); g.n += 1; sup.set(k, g);
+  }
+  const top = (mp) => [...mp.entries()].sort((a, b) => b[1].v - a[1].v || b[1].q - a[1].q).slice(0, 15);
+  const mrow = ([id, g]) => { const mm = D.mats.get(id) || { name: "?", unit: "" }; return `<div class="row"><span class="t"><b>${mname(mm)}</b><small>${qn(g.q, mm.unit)}</small></span>${can("money") ? `<span class="n">${rub(g.v)}</span>` : ""}</div>`; };
+  const sec = (t, l, e) => `<div class="sec">${t}</div>${l.length ? `<div class="list">${l.join("")}</div>` : empty(e)}`;
+  page("Отчёты", `<div class="seg2"><button data-m="cur" class="${S.repM === "prev" ? "" : "on"}">${MON_N[mi(ym())]}</button><button data-m="prev" class="${S.repM === "prev" ? "on" : ""}">${MON_N[mi(prevMonth(ym()))]}</button></div>
+    ${sec("Расход на лечение", top(use).map(mrow), "Расхода не было")}
+    ${sec("Приход по поставщикам", [...sup.entries()].sort((a, b) => b[1].v - a[1].v).map(([k, g]) => `<div class="row"><span class="t"><b>${esc((D.sups.get(k) || {}).name || "Без поставщика")}</b>
+      <small>${g.n}&nbsp;${plural(g.n, "поставка", "поставки", "поставок")}</small></span>${can("money") ? `<span class="n">${rub(g.v)}</span>` : ""}</div>`), "Поставок не было")}
+    ${sec("Списания и недостачи", top(loss).map(mrow), "Списаний не было")}`, { back: true });
+  $$("[data-m]").forEach((b) => (b.onclick = () => { S.repM = b.dataset.m; viewReports(); }));
+}
+
+/* «Контроль менеджера»: what the stock's manager has open */
+function viewCtl() {
+  const rq = openRq(), old = rq[rq.length - 1], wo = waitAps(), lw = low().length, ex = expiring().length, mv = D.moves[0];
+  const r = (h, sq, i, t, s, n) => `<a class="row tall" href="${h}"><span class="sq ${sq}">${ico(i)}</span><span class="t"><b>${t}</b><small>${s}</small></span>${n ? `<span class="count hot">${n}</span>` : ico("chevr")}</a>`;
+  page("Контроль менеджера", `<div class="list">
+    ${r("#/mreq", "", "inbox", "Заявки медсестёр", rq.length ? `Самая давняя — ${whenShort(old.created_at)}` : "Все выданы", rq.length)}
+    ${r("#/aps", "warn", "broken", "Списания на проверке", wo.length ? `Первое — ${whenShort(wo[0].created_at)}` : "Ничего не ждёт", wo.length)}
+    ${r("#/stock?f=low", "", "low", "Ниже минимума", lw ? "Пора заказывать" : "Всё выше минимума", lw)}
+    ${r("#/exp", "warn", "hour", "Сроки годности", `Истекли или истекут за ${SOON} дней`, ex)}
+    ${r("#/log", "mut", "clip", "Журнал операций", mv ? `Последняя: ${MOVE[mv.kind] || esc(mv.kind)} · ${whenShort(mv.at)} · ${esc(mv.user_name || "")}` : "Операций ещё не было", 0)}
+  </div>`, { back: true });
 }
 
 /* 3.25: a position the phone has no screens for yet (no rights of the stock or of the equipment): no error — who they are,
@@ -1938,12 +2338,12 @@ function viewForm(kind, qs) {
 }
 
 /* ------------------------------------------------------------------------------------------------ approvals, requests */
-const AP_ST = { pending: ["На согласовании", "acc"], approved: ["Согласовано", "ok"], done: ["Списано", "ok"], rejected: ["Отклонено", "bad"], cancelled: ["Отменено", ""], draft: ["Черновик", ""] };
+const AP_ST = { pending: ["На согласовании", "acc"], recount: ["На пересчёт", "warn"], approved: ["Согласовано", "ok"], done: ["Списано", "ok"], rejected: ["Отклонено", "bad"], cancelled: ["Отменено", ""], draft: ["Черновик", ""] };
 const RQ_ST = { new: ["Новая", "acc"], accepted: ["Принята", "acc"], partial: ["Выдана частично", "warn"], done: ["Выдана", "ok"], rejected: ["Отклонена", "bad"], cancelled: ["Отменена", ""], draft: ["Черновик", ""] };
 const chip = (map, s) => `<span class="chip ${(map[s] || ["", ""])[1]}">${(map[s] || [s])[0]}</span>`;
 const when = (s) => (s ? `${fmtDate(s.slice(0, 10))} ${s.slice(11, 16)}` : "");
 function viewAps() {
-  if (manager()) return viewMgrAps();
+  if (manager() || chief() || director()) return viewMgrAps();
   const pend = pendingAps(), rest = D.aps.filter((a) => a.status !== "pending" && (can("approve") || mine(a))).slice(0, 15);
   const card = (a) => `<div class="ev"><b>${esc(a.summary || "—")}</b> ${chip(AP_ST, a.status)}
     <small>${a.kind === "writeoff" ? "Списание" : "Расход"} · ${esc(placeName(a.location_id))} · ${esc(a.created_name || a.created_by)} · ${when(a.created_at)}${can("money") && a.total ? " · " + money(a.total) : ""}</small>
@@ -2211,7 +2611,19 @@ function route() {
   if (!desk()) return p[0] === "tasks" ? (p[1] === "add" ? viewTaskAdd() : viewTasks()) : viewSoon();  // 3.25: no screens yet; 3.27: its tasks
   const id = decodeURIComponent(p[1] || "");
   switch (p[0]) {
-    case undefined: return nurse() ? viewNurse() : manager() ? viewManager() : viewHome();
+    case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : viewHome();
+    case "dec": return viewDec(qs);                 // 3.30: «Ждут решения» of the управляющий and the director
+    case "places": return viewPlaces();
+    case "cabs": return viewCabs();
+    case "invs": return viewInvs();
+    case "norms": return viewNorms();
+    case "budget": return viewBudget();
+    case "bydoc": return viewByDoc();
+    case "cost": return viewCost();
+    case "losses": return viewLosses();
+    case "fin": return viewFin();
+    case "reports": return viewReports();
+    case "ctl": return viewCtl();
     case "mreq": return viewMreq();                 // 3.28: the manager's «Заявки медсестёр»
     case "all": return viewAll();
     case "log": return viewLog();

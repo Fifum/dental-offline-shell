@@ -80,13 +80,16 @@ def as_(u, fn):
 
 
 # ======================================================================== the right, the replica, the cloud's tables
-check("the right «Задачи сотрудникам: ставить» is the last one (the order of the saved lists)",
-      auth.PERMS[-1] == ("tasks_assign", "Задачи сотрудникам: ставить"))
+check("the right «Задачи сотрудникам: ставить» comes after the older ones (the order of the saved lists; 3.30 adds its own after it)",
+      ("tasks_assign", "Задачи сотрудникам: ставить") in auth.PERMS
+      and all(auth.PERM_KEYS.index(k) > auth.PERM_KEYS.index("tasks_assign") for k in ("stock_control", "stock_control_all"))
+      and auth.PERM_KEYS.index("tasks_assign") == auth.PERM_KEYS.index("stock_control") - 1)
 check("… in the group «Управление»", "tasks_assign" in dict(auth.PERM_GROUPS)["Управление"])
-check("the director has it, no base position has it", "tasks_assign" in auth.ROLES["director"]["perms"]
-      and not any("tasks_assign" in v["perms"] for k, v in auth.ROLES.items() if k != "director"))
+check("the director has it, no base position has it (3.30: but the управляющий)", "tasks_assign" in auth.ROLES["director"]["perms"]
+      and "tasks_assign" in auth.ROLES["chief"]["perms"]
+      and not any("tasks_assign" in v["perms"] for k, v in auth.ROLES.items() if k not in ("director", "chief")))
 check("a position saved before 3.27 does not get it by itself",
-      "tasks_assign" not in auth._merge(["stock_view"], auth.PERM_KEYS[:-1], auth.ROLES["nurse"]["perms"]))
+      "tasks_assign" not in auth._merge(["stock_view"], auth.PERM_KEYS[:auth.PERM_KEYS.index("tasks_assign")], auth.ROLES["nurse"]["perms"]))
 check("… a position given it has it", "tasks_assign" in auth._merge(["stock_view", "tasks_assign"], auth.PERM_KEYS, []))
 mp = auth.METHOD_PERMS
 check("one's own tasks for everyone; setting, cancelling and the people with the right",

@@ -829,6 +829,11 @@ class Stock:
     def save_order(self, f, user=""):
         """«Сформировать закупку»: an order to one supplier. The expected day is the order's day plus the longest delivery term
         of its materials (or the day typed in the form). What is ordered and not received yet is «в пути»."""
+        return self.insert_order(self.order_form(f), user)
+
+    def order_form(self, f):
+        """3.30: the checked form of an order (one supplier, the lines merged by material, the expected day, the number) — kept
+        as it is in a purchase waiting for the управляющий or the director (stock_flow.purchase) until it becomes the order."""
         lines = self._lines(f.get("lines"))
         if any(q <= 0 for _, q, _ in lines):
             raise ValueError("Количество в заказе должно быть больше нуля")
@@ -845,14 +850,28 @@ class Stock:
             lead = max([int(r["lead_days"] or 0) for r in self.db.q(
                 f"SELECT lead_days FROM materials WHERE id IN ({','.join('?' * len(merged))})", tuple(merged))] or [0])
             exp = (date.fromisoformat(day) + timedelta(days=lead)).isoformat() if lead else ""
-        oid, at = _id("PO"), _now()
         n = self.db.one("SELECT COUNT(*) AS n FROM stock_orders")["n"]
-        total = round(sum(g["qty"] * g["price"] for g in merged.values()), 2)
+        try:  # 3.30: the purchases still waiting have their numbers already
+            n += self.db.one("SELECT COUNT(*) AS n FROM stock_approvals WHERE kind='purchase' AND status='pending'")["n"]
+        except Exception:  # noqa: BLE001 — no stock_approvals (the stock without stock_flow)
+            pass
+        sup = self.db.one("SELECT name FROM suppliers WHERE id=?", (sid,)) if sid else None
+        return {"supplier_id": sid, "supplier_name": (sup or {}).get("name") or "", "date": day, "expected": exp,
+                "lines": list(merged.values()), "total": round(sum(g["qty"] * g["price"] for g in merged.values()), 2),
+                "comment": _clean(f.get("comment"), 500), "number": _clean(f.get("number"), 30) or f"З-{n + 1:04d}"}
+
+    def insert_order(self, form, user="", oid=None):
+        """The row of stock_orders of a checked form; `oid` fixed by an approved purchase («PO-…» of its payload): the same
+        purchase approved again (on another computer, through the cloud) is one order."""
+        oid, at = oid or _id("PO"), _now()
+        if self.db.one("SELECT 1 AS x FROM stock_orders WHERE id=?", (oid,)):
+            return oid
         with self.db.tx() as c:
             c.execute("""INSERT INTO stock_orders(id, number, supplier_id, date, expected, lines, received, status, total, comment, doc_ids,
                          user_name, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                      (oid, _clean(f.get("number"), 30) or f"З-{n + 1:04d}", sid, day, exp, json.dumps(list(merged.values()), ensure_ascii=False),
-                       "{}", "ordered", total, _clean(f.get("comment"), 500), "[]", user, at, at))
+                      (oid, form["number"], form.get("supplier_id") or None, form["date"], form.get("expected") or "",
+                       json.dumps(form["lines"], ensure_ascii=False), "{}", "ordered", form["total"], form.get("comment") or "", "[]",
+                       user, at, at))
         return oid
 
     def cancel_order(self, oid):
@@ -1283,8 +1302,11 @@ class Stock:
                               (mid, cur.lastrowid, g["lot"], g["expires"], -q, at))
         return did
 
-    def inventory(self, f, user=""):
-        """Stock count: actual quantities replace the book ones; differences become moves."""
+    def inventory(self, f, user="", hold=None):
+        """Stock count: actual quantities replace the book ones; differences become moves.
+
+        3.30: `hold(total)` → True — the shortage (what the count found less than the book, in roubles) is not written: it waits
+        for the управляющий or the director (stock_flow.shortage), the surplus is written at once; `held` lists it."""
         counted = []
         for ln in f.get("lines") or []:
             if ln.get("actual") in (None, ""):
@@ -1299,10 +1321,11 @@ class Stock:
         if not counted:
             raise ValueError("Введите фактический остаток хотя бы по одному материалу")
         did, at = _id("I"), _now()
-        diffs = []
+        diffs, held = [], []
         by_place = "location_id" in f  # 3.5: a count of one place compares with that place's balance
         loc = self._loc(f.get("location_id"))
         with self.db.tx() as c:
+            found = []
             for mid, actual in counted:
                 if by_place:
                     book = c.execute("SELECT COALESCE(SUM(qty),0) FROM stock_moves WHERE material_id=? AND COALESCE(location_id,'')=?",
@@ -1313,14 +1336,40 @@ class Stock:
                 d = round(actual - book, 3)
                 if abs(d) > 1e-9:
                     price = c.execute("SELECT price FROM materials WHERE id=?", (mid,)).fetchone()[0] or 0
-                    c.execute("""INSERT INTO stock_moves(material_id, qty, price, kind, doc_id, reason, user_name, at, location_id)
-                                 VALUES(?,?,?,?,?,?,?,?,?)""", (mid, d, price, "inventory", did, "Инвентаризация", user, at, loc))
-                    diffs.append({"material_id": mid, "book": book, "actual": actual, "diff": d})
+                    found.append((mid, book, actual, d, price))
+            short = round(sum(-d * p for _, _, _, d, p in found if d < 0), 2)
+            wait = bool(hold) and any(d < 0 for *_, d, _ in found) and hold(short)
+            for mid, book, actual, d, price in found:
+                if wait and d < 0:
+                    held.append({"material_id": mid, "book": book, "actual": actual, "qty": round(-d, 3), "price": price})
+                    continue
+                c.execute("""INSERT INTO stock_moves(material_id, qty, price, kind, doc_id, reason, user_name, at, location_id)
+                             VALUES(?,?,?,?,?,?,?,?,?)""", (mid, d, price, "inventory", did, "Инвентаризация", user, at, loc))
+                diffs.append({"material_id": mid, "book": book, "actual": actual, "diff": d})
             c.execute("""INSERT INTO stock_docs(id, kind, number, date, supplier_id, reason, comment, total, user_name, created_at, nodoc,
                          location_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                       (did, "inventory", "" if f.get("nodoc") else self._next_number("inventory"), at[:10], None, "Инвентаризация",
                        _clean(f.get("comment"), 500), 0, user, at, 1 if f.get("nodoc") else 0, loc))
-        return {"id": did, "counted": len(counted), "diffs": diffs}
+        return {"id": did, "counted": len(counted), "diffs": diffs, "held": held, "location_id": loc or "", "date": at[:10]}
+
+    def write_shortage(self, form, who, aid):
+        """3.30: an approved shortage — the moves of the count it waited for (kind «inventory», the count's document), with fixed
+        uids `n-<aid>-<i>`: approved on two computers (or through the cloud and here) it is written once."""
+        has_uid = "uid" in {r[1] for r in self.db.conn.execute("PRAGMA table_info(stock_moves)")}
+        at = _now()
+        with self.db.tx() as c:
+            for i, ln in enumerate(form.get("lines") or []):
+                uid = f"n-{aid}-{i}"[:120]
+                if has_uid and c.execute("SELECT 1 FROM stock_moves WHERE uid=?", (uid,)).fetchone():
+                    continue
+                cols = ["material_id", "qty", "price", "kind", "doc_id", "reason", "user_name", "at", "location_id"]
+                vals = [ln["material_id"], -round(float(ln["qty"]), 3), float(ln.get("price") or 0), "inventory", form.get("doc_id") or None,
+                        "Недостача по инвентаризации", who[:100], at, form.get("location_id") or None]
+                if has_uid:
+                    cols.append("uid")
+                    vals.append(uid)
+                c.execute(f"INSERT INTO stock_moves({', '.join(cols)}) VALUES({', '.join('?' * len(vals))})", vals)
+        return form.get("doc_id") or ""
 
     def _next_number(self, kind):
         """Acts are numbered among documented ones only: an internal write-off does not leave a gap in them."""

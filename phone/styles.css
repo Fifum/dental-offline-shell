@@ -573,6 +573,56 @@ textarea.inp{min-height:84px;resize:vertical}
 .mnote{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--sunken);font-size:14.5px;line-height:1.4;color:var(--ink2)}
 .mnote .ico{width:20px;height:20px;flex:none;margin-top:1px;color:var(--muted)}
 .mnote+.decs,.mnote+.tk-none{margin-top:12px}
+/* 3.30: the управляющий and the director — three numbers of what waits, «Передать директору», the summary of the month */
+.cnts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.cn{display:block;min-width:0;padding:11px 12px 12px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink);text-decoration:none}
+.cn:active{background:var(--panel2)}
+.cn b{display:block;font-size:26px;font-weight:700;line-height:1.05;letter-spacing:-.02em}
+.cn small{display:block;margin-top:4px;font-size:14px;font-weight:600;color:var(--ink2);overflow-wrap:normal}
+.cn.hot{border-color:var(--accent-line)} .cn.hot b{color:var(--accent-ink)}
+.pass{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;margin-top:12px;padding:0 12px;border-radius:15px;border:1.5px solid var(--accent-line);background:var(--panel);color:var(--accent-ink);font-size:17px;font-weight:700;cursor:pointer}
+.pass .ico{width:22px;height:22px;stroke-width:2.4;flex:none}
+.pass[disabled]{opacity:.55;pointer-events:none}
+.passed{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:15px;font-weight:600;color:var(--muted)}
+.passed .ico{width:20px;height:20px;flex:none;color:var(--ok)}
+.sum{padding:2px 14px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.sr{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line2);color:var(--ink);text-decoration:none}
+.sr:last-child{border-bottom:0}
+.sr .sq{width:40px;height:40px;border-radius:12px} .sr .sq .ico{width:22px;height:22px}
+.sr .t{flex:1;min-width:0}
+.sr .t b{display:block;font-size:15.5px;font-weight:600;line-height:1.25}
+.sr .t small{display:block;margin-top:1px;font-size:13px;color:var(--muted)}
+.sr .v{flex:none;text-align:right}
+.sr .v b{display:block;font-size:19px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.sr .v small{display:block;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
+.sr .v small.down{color:var(--ok)} .sr .v small.up{color:var(--warn)}
+a.tkc-done{text-decoration:none}
+.tkc-t2{margin-bottom:6px}
+.tkc-due{display:flex;align-items:center;gap:6px;margin:0 0 12px;font-size:14.5px;font-weight:600;color:var(--muted)}
+.tkc-due.late{color:var(--bad)}
+.tkc-due .ico{width:17px;height:17px;flex:none}
+.mlbl .mall{margin-left:auto;padding:6px 0;font-size:15px;font-weight:700;color:var(--accent-ink);text-decoration:none}
+.kpi1,.bud{margin:6px 0 4px;padding:14px 16px;border-radius:18px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.kpi1 span{display:block;font-size:14px;font-weight:600;color:var(--muted)}
+.kpi1 b{display:block;margin-top:2px;font-size:26px;font-weight:700;letter-spacing:-.02em}
+.kpi1 small{display:block;margin-top:2px;font-size:13.5px;color:var(--muted)}
+.bud-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.bud-h span{font-size:15px;font-weight:600;color:var(--muted)} .bud-h b{font-size:22px;white-space:nowrap}
+.bud .bar{height:10px;margin:12px 0 8px;border-radius:6px;background:var(--sunken);overflow:hidden}
+.bud .bar i{display:block;height:100%;border-radius:6px;background:var(--ok)}
+.bud-f{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--ink2)}
+.row .hb{display:block;height:6px;margin-top:7px;border-radius:4px;background:var(--sunken);overflow:hidden}
+.row .hb i{display:block;height:100%;border-radius:4px;background:var(--info)}
+.nrm{margin:0;border-top:1px solid var(--line2)}
+.nrm:first-child{border-top:0}
+.nrm summary{display:flex;align-items:center;gap:10px;padding:12px 14px;color:var(--ink);font-size:16px;list-style:none}
+.nrm summary::-webkit-details-marker{display:none}
+.nrm summary .t{flex:1;min-width:0}
+.nrm summary b{display:block;font-weight:700;line-height:1.25}
+.nrm summary small{display:block;margin-top:2px;font-size:13.5px;font-weight:400;color:var(--muted)}
+.nrm .nl{display:flex;justify-content:space-between;gap:12px;padding:8px 14px 8px 24px;border-top:1px solid var(--line2);font-size:14.5px}
+.nrm .nl b{white-space:nowrap}
+@media (max-width:374px){.cn{padding:10px 9px 11px}.cn b{font-size:23px}.cn small{font-size:13px}.sr .v b{font-size:17px}}
 /* the narrowest phone (320 px): the quantity goes under the photo, so a long word of a material («светоотверждаемый») fits
    whole; the tabs and «Выдать всё · N позиций» a little smaller. Last: it overrides the rules above */
 @media (max-width:359px){

@@ -56,6 +56,12 @@ right, sets one (`task_add`); the computers get those rows back by the ordinary 
 3.29: «Моя смена». After every sync this computer writes `shift_days` (timesheet.publish_days: each employee's plan, arrival,
 leaving, break and status by day, and the shift's checklist of their position) — only the rows that changed; a phone pulls its
 own. «Перерыв» comes as `shift_marks` «break» / «back», the ticks of the checklist as `shift_checks`.
+
+3.30: the управляющий's and the director's phones. The computer that talks to Dentist Plus (as for `doc_hours`) puts into the
+replicated settings of the stock `staff_now` (today: how many are in the clinic of how many the timesheet has — two numbers),
+`boss:month` (the materials by doctor and the cost of the services made this month) and `boss:norms` (what each service
+takes); the cloud and the clinic's Wi-Fi give the settings `boss:*` to the people with the rights of control only. Purchases
+approved on a phone come down as rows of `stock_orders`, which the cloud writes itself.
 """
 from __future__ import annotations
 
@@ -82,7 +88,8 @@ TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_move
           "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs",
           "shift_marks",  # 3.26: «Я на месте» / «Ухожу» of the phones
           "staff_tasks",  # 3.27: «Задачи» — a phone sees its own and the ones its person set (every one with tasks_assign)
-          "shift_days", "shift_checks")  # 3.29: «Моя смена» — each phone sees only its own person's days and ticks
+          "shift_days", "shift_checks",  # 3.29: «Моя смена» — each phone sees only its own person's days and ticks
+          "stock_orders")  # 3.30: the order of a purchase approved on a phone is written by the cloud (no phone pulls them)
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")  # what the phone's `can` reads
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 STAFF_V = 3            # 3.25: the list of the staff — everyone active, every right, the password's hash
@@ -186,6 +193,32 @@ def doctor_hours(db, today=None) -> dict:
     return {"days": out}
 
 
+BOSS_EVERY = 600  # 3.30: the month's figures for the управляющий and the director: every 10 minutes at most
+
+
+def staff_now(db, today=None) -> dict | None:
+    """3.30: «В клинике 9 из 11 человек» — today: who came and has not left, of everyone the schedule has today and whoever
+    came without a shift. Two numbers, no names; None when the timesheet has no tables yet."""
+    import datetime as _dt
+    d = (today or _dt.date.today()).isoformat()
+    try:
+        import staffref
+        import timesheet
+        idx = staffref.Index(db)
+        plan = {timesheet.local(db, r["person"], idx) for r in db.q("SELECT person FROM work_shifts WHERE date=?", (d,))}
+        came, inside = set(), set()
+        for r in db.q('SELECT person, came, "left" FROM time_marks WHERE date=?', (d,)):
+            if r["came"]:
+                p = timesheet.local(db, r["person"], idx)
+                came.add(p)
+                if not r["left"]:
+                    inside.add(p)
+    except Exception as e:  # noqa: BLE001
+        log.info("staff now: %s", e)
+        return None
+    return {"date": d, "in": len(inside), "of": len(plan | came)}
+
+
 def clinic_secret(key: bytes) -> str:
     """What the cloud of the stock knows a clinic by: the same on every computer with the key of the clinic network, and
     telling nothing about the key (the key also opens the clinic's main cloud, which the cloud of the stock must never see)."""
@@ -210,6 +243,8 @@ class StockCloud:
         self.next_auto = 0.0                     # when the worker asks again whether the clinic has a cloud
         self.state = {"last_ok": None, "last_try": None, "error": "", "offline": False, "running": False,
                       "pushed": 0, "pulled": 0, "photos": 0, "photos_waiting": 0}
+        self.boss = None                         # 3.30: main.py → {"boss:month": {…}, "boss:norms": {…}} (StockAuto's figures)
+        self._boss_at = 0.0
 
     # ------------------------------------------------------------ helpers --
     def _meta(self, k, default=None):
@@ -453,6 +488,7 @@ class StockCloud:
                     break
             self._apply_marks()
             self._publish_hours()
+            self._publish_boss()  # 3.30: before the days — their push carries the управляющий's and the director's figures too
             if self._publish_days():  # 3.29: the phones see their day at once, not a sync later
                 pushed += self._push(h)[0]
             photos = self._photos(h)
@@ -718,6 +754,46 @@ class StockCloud:
         except Exception as e:  # noqa: BLE001 — no schedule tables yet
             log.info("doctor hours: %s", e)
             return False
+
+    def _publish_boss(self, today=None, force=False) -> bool:
+        """3.30: what the управляющий's and the director's phones take from this computer: `staff_now` with every sync, and
+        `boss:month` and `boss:norms` (from `self.boss`) every BOSS_EVERY seconds — each only when changed, and only on the
+        computer that talks to Dentist Plus or works alone (two writers of one setting would clash)."""
+        try:
+            import dp_main
+            if dp_main.role(self.db) not in ("main", "solo"):
+                return False
+        except Exception as e:  # noqa: BLE001
+            log.info("boss settings: %s", e)
+            return False
+        sn = staff_now(self.db, today)
+        vals = {"staff_now": sn if sn and sn["of"] else None}  # nobody planned or come today: nothing to say (the phone shows today's only)
+        if self.boss and (force or time.time() - self._boss_at > BOSS_EVERY):
+            self._boss_at = time.time()
+            try:
+                vals.update(self.boss() or {})
+            except Exception as e:  # noqa: BLE001 — the figures are not worth the sync
+                log.warning("boss figures: %s", e)
+        changed = False
+        for k, v in vals.items():
+            if v is None:
+                continue
+            try:
+                old = self.db.one("SELECT v FROM stock_settings WHERE k=?", (k,))
+                try:
+                    same = bool(old) and {x: y for x, y in (json.loads(old["v"]) or {}).items() if x != "at"} == v
+                except (ValueError, TypeError, AttributeError):
+                    same = False
+                if same:
+                    continue
+                now = time.strftime("%Y-%m-%d %H:%M:%S")
+                with self.db.tx() as c:
+                    c.execute("INSERT OR REPLACE INTO stock_settings(k, v, updated_at) VALUES(?, ?, ?)",
+                              (k, json.dumps({**v, "at": now}, ensure_ascii=False), now))
+                changed = True
+            except Exception as e:  # noqa: BLE001 — no stock tables yet
+                log.info("boss setting %s: %s", k, e)
+        return changed
 
     # ------------------------------------------------- 3.18.3: my phone --
     def pair(self, login):

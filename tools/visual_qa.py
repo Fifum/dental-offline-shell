@@ -70,6 +70,12 @@ NURSE_SIZES = [(390, 844), (320, 640)]
 # 3.28: the stock manager's phone («Плитки и решения»: the write-off waiting, the tiles, «Заявки медсестёр»), 390×844 and 320 px
 PHM = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
 MGR = {"login": "vqa_manager", "name": "Коваленко-Остроградская Ольга Святославовна"}
+# 3.30: the управляющий's phone and a second phone of the director («Плитки и решения», «Сводка и плитки»): the purchases, a
+# shortage, the month's figures; 390×844 and 320 px
+PHC = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+PHD = {"id": "vqa-" + secrets.token_hex(6), "token": secrets.token_urlsafe(32), "pin": "".join(secrets.choice("23456789") for _ in range(6))}
+CHIEF = {"login": "vqa_chief", "name": "Ростиславский-Добровольский Вячеслав Константинович"}
+LONG_SVC = "Лечение кариеса, пломба из светоотверждаемого композита Estelite Sigma Quick, II класс по Блэку"
 CAB = {"id": "LOC-vqa-cab1", "name": "Кабинет терапии № 1", "chair": "Кресло 1"}
 CAB2 = {"id": "LOC-vqa-cab2", "name": "Кабинет хирургии", "chair": "Кресло 2"}
 # 3.25: a phone connected by the clinic code (no one's own) for «Вход по паролю», and an employee whose position has nothing
@@ -209,6 +215,64 @@ def prep_db():
                       "created_by, created_name, created_at, sent_at, updated_at) VALUES(?,?,?,'',?,'',?,?,?,?,?,?,?,?)",
                       (rid, num, loc, pr, json.dumps(lines), json.dumps(issued), status, "vqa_nurse", NAMES["nurse"], at, at,
                        now if status == "done" else at))
+    # 3.30: the управляющий (a phone of his own) and the director's second phone. Four purchases of the manager: under the limit,
+    # over it, over it and passed on to the director, approved this month (the budget: the one over it waits «сверх бюджета»);
+    # a shortage of the second cabinet; the limit and the budget; and what the clinic's computer publishes for them (the
+    # headcount, the month by doctor and by service, the norms: there is no cloud of the stock in the demo)
+    c.execute("INSERT INTO users(login, name, role, position, status, created_at, pass_hash, perms) VALUES(?,?,'chief',"
+              "'Управляющий','active',datetime('now'),?,NULL)", (CHIEF["login"], CHIEF["name"], auth.hash_password(secrets.token_hex(8))))
+    for d, login in ((PHC, CHIEF["login"]), (PHD, "director")):
+        c.execute("INSERT INTO phone_local_devices(id, name, login, pin_hash, token_hash, revoked, bound_at, updated_at) "
+                  "VALUES(?,?,?,?,?,0,datetime('now'),datetime('now'))",
+                  (d["id"], "Телефон", login, auth.hash_password(d["pin"]), hashlib.sha256(d["token"].encode()).hexdigest()))
+    pm, now = [mat[0], *mats], time.strftime("%Y-%m-%d %H:%M:%S")
+    names = {r[0]: r[1] for r in c.execute("SELECT id, name FROM materials")}
+    sups = c.execute("SELECT id, name FROM suppliers WHERE active=1 ORDER BY id").fetchall() or [(None, "")]
+    ago = lambda n: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - n * 60))  # noqa: E731
+
+    def lines(total, ids, qty=(10, 6, 4, 3)):
+        out = [{"material_id": m, "qty": q, "price": round(total / len(ids) / q, 2)} for m, q in zip(ids, qty)]
+        return out, round(sum(x["qty"] * x["price"] for x in out), 2)
+    for aid, total, ids, sup, status, passed, at in (
+            ("AP-vqa-p1", 18450, pm[0:3], sups[0], "pending", None, ago(40)),
+            ("AP-vqa-p2", 64200, pm[2:6], sups[-1], "pending", None, ago(90)),
+            ("AP-vqa-p3", 41800, pm[1:3], sups[0], "pending", {"by": CHIEF["login"], "name": CHIEF["name"], "at": ago(30)}, ago(200)),
+            ("AP-vqa-p4", 22000, pm[3:5], sups[-1], "approved", None, ago(60 * 24))):
+        ls, tot = lines(total, ids)
+        form = {"supplier_id": sup[0], "supplier_name": sup[1], "date": at[:10], "expected": "", "lines": ls, "total": tot,
+                "comment": "", "number": "З-" + aid[-2:], "order_id": "PO-" + aid[3:]}
+        if passed:
+            form["passed"] = passed
+        dec = status == "approved"
+        c.execute("""INSERT OR REPLACE INTO stock_approvals(id, kind, status, payload, total, location_id, patient_id, summary, created_by,
+                     created_name, created_at, sent_at, updated_at, decided_by, decided_name, decided_at, answer, doc_id)
+                     VALUES(?,'purchase',?,?,?,'','',?,?,?,?,?,?,?,?,?,NULL,?)""",
+                  (aid, status, json.dumps(form, ensure_ascii=False), tot, ", ".join(names.get(m) or "?" for m in ids), MGR["login"],
+                   MGR["name"], at, at, now if dec else at, "director" if dec else None, NAMES["director"] if dec else None,
+                   now if dec else None, form["order_id"] if dec else ""))
+    ls = [{"material_id": pm[0], "qty": 2, "price": 1850.0}, {"material_id": pm[4], "qty": 1, "price": 640.0}]
+    form = {"location_id": CAB2["id"], "doc_id": "INV-vqa-1", "date": day, "lines": ls, "comment": ""}
+    c.execute("""INSERT OR REPLACE INTO stock_approvals(id, kind, status, payload, total, location_id, patient_id, summary, created_by,
+                 created_name, created_at, sent_at, updated_at, doc_id) VALUES(?,'shortage','pending',?,?,?,'',?,?,?,?,?,?,'')""",
+              ("AP-vqa-s1", json.dumps(form, ensure_ascii=False), 4340.0, CAB2["id"],
+               "; ".join(f"{names.get(x['material_id']) or '?'} — {x['qty']:g}" for x in ls), MGR["login"], MGR["name"], ago(75), ago(75), ago(75)))
+    norms = {"without": 3, "at": now, "services": [
+        {"title": LONG_SVC, "made": 42, "cost": 860, "lines": [{"name": LONG_MAT, "qty": 0.3, "unit": "г"},
+                                                              {"name": "Адгезив однокомпонентный", "qty": 0.05, "unit": "мл"},
+                                                              {"name": "Анестетик Ультракаин Д-С форте 1:100 000", "qty": 1, "unit": "карп."}]},
+        {"title": "Профессиональная гигиена полости рта", "made": 35, "cost": 410, "lines": [{"name": "Паста полировочная", "qty": 2, "unit": "г"}]},
+        {"title": "Удаление зуба сложное с разъединением корней", "made": 12, "cost": 1240, "lines": [{"name": "Шовный материал", "qty": 1, "unit": "шт"}]}]}
+    month = {"month": day[:7], "at": now, "revenue": 1284500, "cost_total": 512300, "margin": 772200, "margin_pct": 60.1,
+             "by_doctor": [{"name": "Христорождественский А. В.", "sum": 48250.5, "visits": 31},
+                           {"name": "Новосельцева-Константинопольская А. В.", "sum": 36120, "visits": 27},
+                           {"name": "Белова И. А.", "sum": 12480, "visits": 9}, {"name": "Без врача", "sum": 2150, "visits": 3}],
+             "cost": [{"title": LONG_SVC, "made": 42, "price": 6500, "cost": 2140, "margin_pct": 67.1},
+                      {"title": "Профессиональная гигиена полости рта", "made": 35, "price": 5200, "cost": 980, "margin_pct": 81.2},
+                      {"title": "Удаление зуба сложное с разъединением корней", "made": 12, "price": 4800, "cost": 4100, "margin_pct": 14.6}]}
+    for k, v in (("purchase_limit", "30000"), ("purchase_budget", "80000"), ("boss:norms", json.dumps(norms, ensure_ascii=False)),
+                 ("boss:month", json.dumps(month, ensure_ascii=False)),
+                 ("staff_now", json.dumps({"date": day, "in": 9, "of": 11, "at": now}))):
+        c.execute("INSERT OR REPLACE INTO stock_settings(k, v, updated_at) VALUES(?,?,datetime('now'))", (k, v))
     # 3.27 «Задачи», set by the director: three for the nurse (late, today by a time, tomorrow — the card «Д», the tab, the bell),
     # one for the administrator and one for «Техник» (the screen «скоро появится»); one done and one cancelled (the pills of
     # «Поставленные мной»); the longest title must wrap whole on the card of 320 px
@@ -257,7 +321,9 @@ def TASKS(dd, hh):  # noqa: N802 — 3.27: the tasks of prep_db
             ("ST-vqa-4", "vqa_admin", NAMES["admin"], "Обзвонить поставщиков по цене на композит", "", dd(5), "open"),
             ("ST-vqa-5", SOON["login"], SOON["name"], "Подписать заказ-наряды за неделю", "", "", "open"),
             ("ST-vqa-6", "vqa_admin", NAMES["admin"], "Пересчитать остатки в кабинете № 2", "", dd(-1), "done"),
-            ("ST-vqa-7", "vqa_admin", NAMES["admin"], "Обновить прайс на гигиену", "", dd(-3), "cancelled")]
+            ("ST-vqa-7", "vqa_admin", NAMES["admin"], "Обновить прайс на гигиену", "", dd(-3), "cancelled"),
+            ("ST-vqa-8", CHIEF["login"], CHIEF["name"], "Согласовать с менеджером склада заказ перчаток и масок на январь", "",
+             f"{dd(0)} {hh}", "open")]  # 3.30: the управляющий's card «Д»
 
 
 # --------------------------------------------------------------- results
@@ -954,6 +1020,55 @@ async def manager_track(browser, ids):
             await ctx.close()
 
 
+async def boss_track(browser, ids):
+    """3.30: the управляющий's and the director's phones (/s/): the homes («Ждут вашего решения» with the first purchase; over
+    the limit «Передать директору» for the управляющий, the buttons for the director; the month's summary), «Ждут решения»
+    and the tiles' screens; 390×844 and 320×640, light and dark. Nothing is decided or passed on: the seeds stay for every pass."""
+    who = (("chief", PHC, CHIEF["login"], CHIEF["name"], "Управляющий",
+            (("phone/chief-home", "#/"), ("phone/chief-decisions", "#/dec"), ("phone/chief-places", "#/places"),
+             ("phone/chief-cabinets", "#/cabs"), ("phone/chief-inventory", "#/invs"), ("phone/chief-norms", "#/norms"),
+             ("phone/chief-control", "#/ctl"), ("phone/chief-all", "#/all"))),
+           ("director", PHD, "director", NAMES["director"], "Директор",
+            (("phone/director-home", "#/"), ("phone/director-decisions", "#/dec"), ("phone/director-finance", "#/fin"),
+             ("phone/director-budget", "#/budget"), ("phone/director-by-doctor", "#/bydoc"), ("phone/director-losses", "#/losses"),
+             ("phone/director-cost", "#/cost"), ("phone/director-reports", "#/reports"), ("phone/director-all", "#/all"))))
+    for role, dev, login, name, title, routes in who:
+        for size in NURSE_SIZES:
+            for theme in THEMES:
+                if ARGS.only and role not in ARGS.only and ARGS.only not in "phone/":
+                    break
+                ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, is_mobile=True,
+                                                has_touch=True, color_scheme=theme, reduced_motion="reduce", locale="ru-RU")
+                await ctx.add_init_script(FETCHES)
+                page = await ctx.new_page()
+                t = Track("phone-" + role, ctx, page)
+                await page.goto(URL + "s/")
+                await page.evaluate("""([d, l, name, title]) => localStorage.setItem('dd.device', JSON.stringify({id: d.id, token: d.token,
+                    login: l, name, role_title: title}))""", [dev, login, name, title])
+                await page.goto(URL + "s/#/pin")
+                await page.reload()
+                await t.settle(400)
+                for ch in dev["pin"]:
+                    await page.get_by_role("button", name=ch, exact=True).first.click()
+                    await page.wait_for_timeout(60)
+                await page.wait_for_timeout(1500)
+                await t.settle(400)
+                for screen, h in routes:
+                    await page.evaluate("(h) => { location.hash = h; }", h)
+                    await t.settle(400)
+                    if screen.endswith("-home") and not await page.locator(".dec").count():
+                        ISSUES.append({"kind": "error", "sev": "bug", "sel": ".dec", "text": "", "rect": {"x": 0, "y": 0, "w": 0, "h": 0},
+                                       "info": f"no purchase to decide on the {role}'s home", "track": t.name, "screen": screen,
+                                       "size": f"{size[0]}×{size[1]}", "theme": theme, "allowed": False})
+                    await page.evaluate("() => window.scrollTo(0, 0)")
+                    await page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.remove())")
+                    found = await t.check(screen, size, theme)
+                    await t.capture(screen, size, theme, full=True)
+                    if found:
+                        await t.crops(found, size, theme)
+                await ctx.close()
+
+
 # --------------------------------------------------------------- the report
 def report(elapsed):
     groups = {}
@@ -1030,7 +1145,8 @@ async def main():
         # list of phones has none of the phones written into the data here (PH, PHN, PH_FREE), so the sync disconnected them
         # in the middle of the phone tracks (the nurse's last pass ended on «Склад через Wi-Fi клиники»)
         res = await asyncio.gather(*[auth_track(browser, s) for s in DESK], print_track(browser, ids), phone_track(browser, ids),
-                                   nurse_track(browser, ids), manager_track(browser, ids), return_exceptions=True)
+                                   nurse_track(browser, ids), manager_track(browser, ids), boss_track(browser, ids),
+                                   return_exceptions=True)
         jobs = [desk_track(browser, f"director {w}", (w, h), "director", ids, login_director) for w, h in DESK]
         jobs += [desk_track(browser, f"nurse-PIN {w}", (w, h), "nurse", ids, login_pin) for w, h in DESK]
         jobs += [desk_track(browser, f"admin-password {w}", (w, h), "admin", ids, login_password) for w, h in DESK]

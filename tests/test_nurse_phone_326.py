@@ -387,7 +387,7 @@ sw = (ROOT / "phone" / "sw.js").read_text(encoding="utf-8")
 check("a nurse on the phone: stock_ops without editing or approving the stock",
       'const nurse = () => { const p = (S.user && S.user.perms) || []; return p.includes("stock_ops") && !p.includes("stock_edit") && !p.includes("stock_approve"); };' in app)
 check("routes: her home, «Записать расход», «Получить со склада», the tiles of the forms",
-      'case undefined: return nurse() ? viewNurse() : manager() ? viewManager() : viewHome();' in app and 'case "use": return viewUse(qs);' in app
+      'case undefined: return nurse() ? viewNurse() : director() ? viewDirector() : chief() ? viewChief() : manager() ? viewManager() : viewHome();' in app and 'case "use": return viewUse(qs);' in app
       and 'case "get": return viewGet();' in app and 'case "n": return nurseGo(p[1]);' in app)
 ng = app[app.index("function nurseGo"):app.index("function viewGet")]
 check("the tiles put her cabinet into the usual forms", all(f"{k}:" in ng for k in ("request", "writeoff", "return", "take", "cabinet"))
