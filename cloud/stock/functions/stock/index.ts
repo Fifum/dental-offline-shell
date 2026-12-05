@@ -48,7 +48,7 @@
 //          claimed for a while · /v1/recog_done {id, result}. Nothing of the photo is read here. /p/op kind «material_new»
 //          {name, unit, category, manufacturer, description, form, barcode, recog | data, qty, lot, expires} — the card (the
 //          next number «МТ-…»), the photo of recognition becomes its photo, `qty` a receipt to the main stock.
-// Remember: 3.32.1 the phone remembers its person. A session on a phone bound to its person lasts OWN_DAYS since the last use
+// Remember: 3.32.2 the phone remembers its person. A session on a phone bound to its person lasts OWN_DAYS since the last use
 //          (every request moves it on); a phone of the clinic code (anyone's) keeps SESSION_H. The PIN is one per person: a new
 //          one (made at pairing or /p/pin) reaches every phone of theirs. The personal QR of someone who has a PIN already
 //          asks only for it: /p/pair_info says `has_pin` and `mine` (X-DD-Device — this phone is theirs already), /p/pair {keep}
@@ -79,7 +79,7 @@ const MAX_PUSH = 500;
 const PIN_FAILS = 5;
 const LOCK_MIN = 15;
 const SESSION_H = 12;                 // a session of a phone of the clinic code (anyone's)
-const OWN_DAYS = 30;                  // 3.32.1: a session on one's own phone, since its last use
+const OWN_DAYS = 30;                  // 3.32.2: a session on one's own phone, since its last use
 const MAIN = "Основной склад";
 const BUCKET = "dd-photos";
 const PHOTO_MAX = 3_000_000;          // bytes of one photo (the phone sends ~1200 px JPEG, 150–300 KB)
@@ -309,7 +309,7 @@ async function phone(req: Request): Promise<Ctx> {
   const way = r && (r.via === "password" ? !!r.staff.pass_hash : !!(r.staff.pin_hash || bound));
   if (!r || !r.staff.active || !way || r.device.revoked || r.tenant.status !== "active")
     throw new E("Войдите заново", 401);
-  // 3.32.1: on one's own phone the session goes on while it is used (a dismissal and the rights still end it above, at once)
+  // 3.32.2: on one's own phone the session goes on while it is used (a dismissal and the rights still end it above, at once)
   (bound ? sql`update dd.sessions set last_seen = now(), expires_at = greatest(expires_at, now() + ${OWN_DAYS + " days"}::interval)
                where token_hash = ${r.token_hash}`
     : sql`update dd.sessions set last_seen = now() where token_hash = ${r.token_hash}`).catch(() => {});
@@ -741,7 +741,7 @@ async function pairOf(req: Request, f: any) {
   return p;
 }
 
-// 3.32.1: this phone (X-DD-Device), when it is bound to the person of the QR already
+// 3.32.2: this phone (X-DD-Device), when it is bound to the person of the QR already
 async function myPhone(req: Request, p: any) {
   const t = req.headers.get("x-dd-device") || "";
   if (!t) return null;
@@ -765,7 +765,7 @@ async function pairInfo(req: Request, f: any) {
     has_pin: !!(mine || await personPin(p.tenant_id, p.login)), mine: !!mine };
 }
 
-// The person made up a PIN (or, 3.32.1 `keep`, typed the one they have): the token is spent (one phone per QR), the phone is
+// The person made up a PIN (or, 3.32.2 `keep`, typed the one they have): the token is spent (one phone per QR), the phone is
 // bound to them and signed in. On a phone of theirs already the same device stays (`same`).
 async function pairPhone(req: Request, f: any) {
   const p = await pairOf(req, f), st = p.staff;
@@ -827,7 +827,7 @@ async function newPin(ctx: Ctx, f: any) {
     throw new E("Текущий ПИН-код указан неверно", 403);
   }
   const pin = checkNewPin(f.pin), h = await makePin(pin);
-  // 3.32.1: one PIN per person — every phone of theirs still connected opens by the new one
+  // 3.32.2: one PIN per person — every phone of theirs still connected opens by the new one
   await sql`update dd.devices set pin_hash = ${h} where tenant_id = ${ctx.tenant.id} and kind = 'phone' and login = ${d.login}
             and not revoked and pin_hash is not null`;
   await sql`update dd.devices set pin_hash = ${h}, fails = 0, locked_until = null where id = ${d.id}`;

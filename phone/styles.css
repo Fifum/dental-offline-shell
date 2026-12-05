@@ -184,6 +184,7 @@ textarea.inp{min-height:84px;resize:vertical}
 .ph-acts .btn{font-size:15px;padding:0 8px;gap:6px;white-space:nowrap}
 .ph-acts .btn .ico{flex:none;width:20px;height:20px}  /* 3.32: the camera kept whole at 360 px (it shrank to a dot) */
 @media (max-width:359px){.ph-acts{grid-template-columns:1fr}}  /* «Сфотографировать» and «Из галереи» one under the other */
+@media (max-width:359px){.cam-acts{grid-template-columns:1fr}}  /* 3.32.2: the scanner's «Сфотографировать» and «Закрыть» / «Ввести вручную» too */
 .ph-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
 .ph{position:relative;flex:0 0 auto;width:112px;height:112px;margin:0;border-radius:12px;overflow:hidden;background:var(--sunken);border:1px solid var(--line);scroll-snap-align:start}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}

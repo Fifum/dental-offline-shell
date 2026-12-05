@@ -950,6 +950,71 @@ async def phone_track(browser, ids):
     return out
 
 
+# 3.32.2: the app as the internet gives it (not /s/ of the clinic's Wi-Fi): «Подключите свой телефон» with «Сканировать QR-код»
+# (the home-screen app's own scanner, the variant «А»), its sheet, and the personal QR of someone who has a PIN already —
+# «Введите свой ПИН-код» once — then «Не помню ПИН — придумать новый». The copied phone/ is served at an https address of its
+# own (a secure page: the camera's button is there), its API is that address too and answers pair_info alone: nothing goes out.
+CLOUD_PHONE = "https://stock.vqa"
+
+
+async def phone_cloud_track(browser):
+    if ARGS.only and not any(ARGS.only in n or n.startswith(ARGS.only) for n in ("phone/cloud-connect", "phone/cloud-scan",
+                                                                                  "phone/cloud-pair-known", "phone/cloud-pair-forgot")):
+        return
+    root = TMP / "phone"
+    types = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png",
+             ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2"}
+
+    async def serve(route):
+        path = route.request.url.split(CLOUD_PHONE, 1)[1].split("#")[0].split("?")[0]
+        if path.startswith("/api/"):
+            if path.endswith("/p/pair_info"):
+                return await route.fulfill(status=200, content_type="application/json", body=json.dumps(
+                    {"name": NAMES["nurse"], "role_title": "Медсестра", "clinic": "Улыбка Плюс", "has_pin": True, "mine": False}))
+            return await route.fulfill(status=404, content_type="application/json", body='{"error": "нет"}')
+        if path == "/config.js":
+            return await route.fulfill(status=200, content_type="text/javascript", body=f'window.DD_API = "{CLOUD_PHONE}/api";'
+                                       ' window.DD_LOCAL = false; window.DD_BASE = "/";')
+        f = root / path.lstrip("/")
+        if not f.is_file():
+            f = root / "index.html"  # /j and the routes: the app's page, as Vercel gives it
+        await route.fulfill(status=200, content_type=types.get(f.suffix, "application/octet-stream"), body=f.read_bytes())
+
+    for size in (PHONE, (320, 640)):
+        for theme in THEMES:
+            ctx = await browser.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, is_mobile=True,
+                                            has_touch=True, color_scheme=theme, reduced_motion="reduce", locale="ru-RU",
+                                            service_workers="block")
+            await ctx.add_init_script(FETCHES)
+            await ctx.route(CLOUD_PHONE + "/**", serve)
+            await ctx.route(re.compile(r"^https://(?!stock\.vqa)"), lambda r: r.abort())  # nothing else: no CDN, no cloud
+            page = await ctx.new_page()
+            t = Track("phone-cloud", ctx, page)
+
+            async def look(name):
+                found = await t.check(name, size, theme)
+                await t.capture(name, size, theme)
+                if found:
+                    await t.crops(found, size, theme)
+
+            await page.goto(CLOUD_PHONE + "/")
+            await page.wait_for_selector("#jscan", timeout=15000)
+            await t.settle(300)
+            await look("phone/cloud-connect")
+            await page.click("#jscan")
+            await page.wait_for_selector(".sheet", timeout=10000)
+            await t.settle(600)
+            await look("phone/cloud-scan")
+            await page.goto(CLOUD_PHONE + "/j#" + "K" * 20)
+            await page.wait_for_selector("#forgot", timeout=15000)
+            await t.settle(400)
+            await look("phone/cloud-pair-known")
+            await page.click("#forgot")
+            await t.settle(300)
+            await look("phone/cloud-pair-forgot")
+            await ctx.close()
+
+
 # 3.26: the nurse presses with a thumb in gloves — every button of her screens is at least 60 px high (the tiles, the red
 # «Я на месте», «Записать N шт.», the stepper, the ready numbers, the forms' buttons); the back arrow, the avatar, the name
 # of the cabinet in the header and the tabs (3.28: the manager's «Ждут выдачи» / «Выданы сегодня» too) are the exceptions of the design
@@ -1393,7 +1458,7 @@ async def main():
         # Телефон», «Настройки → Телефоны») connects the demo to a demo clinic of the stock cloud and syncs at once; the cloud's
         # list of phones has none of the phones written into the data here (PH, PHN, PH_FREE), so the sync disconnected them
         # in the middle of the phone tracks (the nurse's last pass ended on «Склад через Wi-Fi клиники»)
-        res = await asyncio.gather(*[auth_track(browser, s) for s in DESK], print_track(browser, ids), phone_track(browser, ids),
+        res = await asyncio.gather(*[auth_track(browser, s) for s in DESK], print_track(browser, ids), phone_track(browser, ids), phone_cloud_track(browser),
                                    nurse_track(browser, ids), manager_track(browser, ids), boss_track(browser, ids), doctor_track(browser, ids),
                                    return_exceptions=True)
         jobs = [desk_track(browser, f"director {w}", (w, h), "director", ids, login_director) for w, h in DESK]

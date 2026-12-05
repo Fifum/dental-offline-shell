@@ -18,7 +18,7 @@ under /s/api/p/... — the routes of the cloud of the stock (/p/login, /p/pull, 
   a lost answer is done once (`phone_local_ops`, by the phone's id of the operation). The rows it
   makes go to the cloud and to the other computers by the ordinary sync. The queues of the cloud app and of this one are
   separate (separate origins): what one queued goes only to its own address, so nothing is done twice;
-- 3.32.1: one's own phone (bound to its person) stays signed in OWN_DAYS since its last use, as in the cloud; a phone of the
+- 3.32.2: one's own phone (bound to its person) stays signed in OWN_DAYS since its last use, as in the cloud; a phone of the
   clinic's QR keeps SESSION_H. A dismissal or the rights taken away still end it at once (every request checks them);
 - 3.29 «Моя смена»: «Перерыв» / «Закончить перерыв» (`shift` break / back) and the ticks of the shift's checklist (`shift`
   check); a phone pulls its own `shift_days` (worked out here first, so the day is fresh without the internet) and ticks.
@@ -39,7 +39,7 @@ import replica
 log = logging.getLogger("phone_lan")
 
 SESSION_H = 12   # a session of a phone of the clinic's QR (anyone's)
-OWN_DAYS = 30    # 3.32.1: a session on one's own phone, since its last use (as the cloud)
+OWN_DAYS = 30    # 3.32.2: a session on one's own phone, since its last use (as the cloud)
 PIN_FAILS = 5
 LOCK_MIN = 15
 PULL_LIMIT = 1000
@@ -270,7 +270,7 @@ class PhoneLan:
         if not r or not d or d["revoked"] or not u or not way:
             raise PhoneError("Войдите заново", 401)
         now = time.time()
-        with self.db.tx() as c:  # 3.32.1: on one's own phone the session goes on while it is used
+        with self.db.tx() as c:  # 3.32.2: on one's own phone the session goes on while it is used
             c.execute("UPDATE phone_local_sessions SET last_seen=?, expires_at=MAX(expires_at, ?) WHERE token_hash=?",
                       (now, now + OWN_DAYS * 86400 if bound else 0, r["token_hash"]))
         return u, perms, d
@@ -427,7 +427,7 @@ class PhoneLan:
         self._ok("d:" + d["id"], "u:" + u["login"])
         tok = secrets.token_urlsafe(32)
         via = "password" if by_pass else "own" if own else "pin"
-        hours = OWN_DAYS * 24 if own else SESSION_H  # 3.32.1: own phone — the password on it too (it signs in only as its person)
+        hours = OWN_DAYS * 24 if own else SESSION_H  # 3.32.2: own phone — the password on it too (it signs in only as its person)
         with self.db.tx() as c:
             c.execute("DELETE FROM phone_local_sessions WHERE expires_at<?", (time.time(),))
             c.execute("INSERT INTO phone_local_sessions(token_hash, device_id, login, expires_at, last_seen, via, cred) "

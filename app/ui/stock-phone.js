@@ -5,7 +5,7 @@
    joins by a code a connected one makes.
    3.18.3: «Подключить мой телефон» first — a one-time QR of the employee signed in here: the camera of the phone opens it, the
    person makes up a PIN of their own, and that phone is theirs. The clinic's QR with a PIN made at the computer is second.
-   3.32.1: someone with a PIN types that one (no new PIN); the phone stays signed in 30 days since its last use; the app on the
+   3.32.2: someone with a PIN types that one (no new PIN); the phone stays signed in 30 days since its last use; the app on the
    home screen reads the QR itself («Сканировать QR-код»). */
 const SP_PIN = "«Мой профиль» → «Мой телефон» → «ПИН для общего QR клиники»";
 /* 3.25: every employee binds their own phone (the phone shows what their position has there) */

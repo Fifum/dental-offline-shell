@@ -179,7 +179,7 @@ check("the bound phone signs in as its owner whatever login is sent", code == 20
 MAN = r.get("session", "")
 u = r.get("user") or {}
 check("…me(): the rights of this computer, local", u.get("local") and u["can"]["approve"] and u["can"]["direct"] and u["can"]["photo_mat"]
-      and not u["can"]["photo"] and not u["can"]["money"] and r.get("hours") == phone_lan.OWN_DAYS * 24, u)  # 3.32.1: own phone
+      and not u["can"]["photo"] and not u["can"]["money"] and r.get("hours") == phone_lan.OWN_DAYS * 24, u)  # 3.32.2: own phone
 code, r = P("me", {}, sess=MAN)
 check("/p/me", code == 200 and r["user"]["login"] == "manager", (code, r))
 code, r = P("login", {"pin": "000000"}, dev=TOK["man"])

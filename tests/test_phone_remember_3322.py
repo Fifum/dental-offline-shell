@@ -1,4 +1,4 @@
-"""3.32.1 the phone remembers its person (phone/app.js viewPair, joinScan, keepStorage; the routes /p/pair_info, /p/pair {keep},
+"""3.32.2 the phone remembers its person (phone/app.js viewPair, joinScan, keepStorage; the routes /p/pair_info, /p/pair {keep},
 /p/login, /p/pin and phone() of cloud/stock/functions/stock/index.ts; app/phone_lan.py for the clinic's Wi-Fi).
 
 Before: the personal QR always asked to make up a new PIN and repeat it, even on a phone already theirs; a session ended
@@ -136,7 +136,7 @@ class E(Exception):
 
 
 class Fake:
-    """dd.devices, dd.sessions, dd.pairs and dd.staff of one clinic, following index.ts (3.32.1). `clock` — hours added."""
+    """dd.devices, dd.sessions, dd.pairs and dd.staff of one clinic, following index.ts (3.32.2). `clock` — hours added."""
     OWN_H, SHARED_H = 30 * 24, 12
 
     def __init__(self):
@@ -367,6 +367,15 @@ check("app.js: «Сканировать QR-код» on the connect screen, the p
       and '$("#jscan").onclick = joinScan' in JS and "function joinCode(" in JS and "code.length === 20" in JS)
 check("app.js: the app's scanner when signed in takes a personal QR too", "&& joinCode(code)) return;" in JS)
 check("app.js: the profile says how long the phone remembers", "хотя бы раз в 30 дней" in JS)
+CSS = (ROOT / "phone/styles.css").read_text(encoding="utf-8")
+check("app.js: the scanner's two buttons one under the other on a 320 px phone (the sheet and #/scan)",
+      JS.count('<div class="acts cam-acts"><label class="btn ghost">Сфотографировать') == 2
+      and "@media (max-width:359px){.cam-acts{grid-template-columns:1fr}}" in CSS)
+check("app.js: «Не помню ПИН» shows the new mode from its top", "draw(false); window.scrollTo(0, 0); };" in JS)
+VQA = (ROOT / "tools/visual_qa.py").read_text(encoding="utf-8")
+check("visual QA: the app as the internet gives it — connect, its scanner, the QR with a PIN, «Не помню ПИН»",
+      "async def phone_cloud_track(browser)" in VQA and "phone_cloud_track(browser)," in VQA
+      and all(f'look("phone/{n}")' in VQA for n in ("cloud-connect", "cloud-scan", "cloud-pair-known", "cloud-pair-forgot")))
 SW = (ROOT / "phone/sw.js").read_text(encoding="utf-8")
 check("sw.js: the phones take the new files", int(re.search(r'const V = "dd-stock-(\d+)";', SW).group(1)) >= 16)
 check("sw.js: a new version clears only its old caches, never the data of the app", "localStorage" not in SW and "indexedDB" not in SW
@@ -624,7 +633,7 @@ def live():
 if os.environ.get("DD_STOCK_CLOUD_LIVE") == "1":
     live()
 
-print(f"phone remember 3.32.1: {OK[0]} ok, {len(FAIL)} failed")
+print(f"phone remember 3.32.2: {OK[0]} ok, {len(FAIL)} failed")
 for f in FAIL:
     print("FAIL", f)
 sys.exit(1 if FAIL else 0)

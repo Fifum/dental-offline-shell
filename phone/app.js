@@ -27,7 +27,7 @@
    card «Моя смена», «Заказать материалы» (the frequent ones with «−» / «+» in the row, one «Отправить заявку»), «Мои заявки»,
    «Нормы расхода» without money, «Материалы кабинета», «Испорчено или просрочено»; no prices anywhere. «Что сделать?» after a
    scan for everyone (#/w/<m|e>/<id>): what was found and the actions this person's rights allow, the likeliest one red.
-   3.32.1: the phone remembers its person. On one's own phone the session lasts 30 days since the last use (the cloud and the
+   3.32.2: the phone remembers its person. On one's own phone the session lasts 30 days since the last use (the cloud and the
    computer move it on), so the workplace opens at once; the storage asks the browser to keep it (navigator.storage.persist).
    The personal QR of someone who has a PIN asks only for that PIN (no «придумайте» / «повторите»; «Не помню ПИН — придумать
    новый» is still there); on a phone of theirs already signed in it just opens. The app reads the QR itself («Сканировать
@@ -524,9 +524,9 @@ async function takeLink(code) {
 /* ------------------------------------------------------------------------------------------------ sign-in */
 const PIN_WHERE = "в программе на компьютере: «Мой профиль» → «Мой телефон» → «ПИН для общего QR клиники»";
 const MY_QR = "на компьютере клиники войдите в программу под своим именем и нажмите «Подключить мой телефон»";
-/* 3.32.1: «Сканировать QR-код» — the app reads the personal QR itself: on an iPhone the app on the home screen keeps its own
+/* 3.32.2: «Сканировать QR-код» — the app reads the personal QR itself: on an iPhone the app on the home screen keeps its own
    data, apart from Safari, where the ordinary camera would open the link (and bind Safari, not this app) */
-function joinTop() {  // the variant «А» of 3.32.1: one line, the button, a hint for the home screen
+function joinTop() {  // the variant «А» of 3.32.2: one line, the button, a hint for the home screen
   if (!CAM) return `<ol class="steps"><li><b>На компьютере</b> клиники войдите в программу под своим именем и нажмите <b>«Подключить мой телефон»</b>
         (меню с вашим именем).</li>
       <li>Наведите <b>камеру</b> телефона на QR-код и откройте ссылку.</li>
@@ -740,7 +740,7 @@ async function viewPair() {
   const tok = S.pair;
   gate(`${brand("")}<h1>Подключаю телефон…</h1><p class="muted">Проверяю QR-код.</p>`);
   let info;
-  try { info = await call("/p/pair_info", { token: tok }, S.device && !LOCAL ? "device" : undefined); }  // 3.32.1: is it theirs already
+  try { info = await call("/p/pair_info", { token: tok }, S.device && !LOCAL ? "device" : undefined); }  // 3.32.2: is it theirs already
   catch (e) {
     S.pair = null;
     gate(`${brand()}<h1>QR-код не подошёл</h1><div class="note bad">${esc(e.net ? "Нет связи. Для подключения нужен интернет — попробуйте ещё раз." : e.message)}</div>
@@ -748,7 +748,7 @@ async function viewPair() {
     $("#ok").onclick = () => route();
     return;
   }
-  // 3.32.1: this phone is theirs and signed in — the QR just opens the stock, nothing to type
+  // 3.32.2: this phone is theirs and signed in — the QR just opens the stock, nothing to type
   if (info.mine && S.session && await call("/p/me", {}, "session").then((r) => { S.user = r.user; LS.set("user", S.user); return true; }, () => false)) {
     S.pair = null; toast("Это ваш телефон — вход сохранён"); keepStorage();
     go(S.after || "#/"); S.after = null; sync();
@@ -773,7 +773,7 @@ async function viewPair() {
     const fail = (m) => { pin = ""; dots(); const d = $("#dots"); d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake"); const er = $("#err"); er.hidden = false; er.textContent = m; };
     const b = $("#back"), fg = $("#forgot");
     if (b) b.onclick = (e) => { e.preventDefault(); one = ""; draw(false); };
-    if (fg) fg.onclick = (e) => { e.preventDefault(); known = false; one = ""; draw(false); };
+    if (fg) fg.onclick = (e) => { e.preventDefault(); known = false; one = ""; draw(false); window.scrollTo(0, 0); };
     $$(".pad button").forEach((x) => (x.onclick = async () => {
       const k = x.dataset.k;
       if (k === "del") pin = pin.slice(0, -1); else if (pin.length < 6) pin += k;
@@ -797,7 +797,7 @@ async function viewPair() {
   const bind = async (pin, keep) => {
     const r = await call("/p/pair", { token: tok, pin, name: phoneName(), keep }, S.device && !LOCAL ? "device" : undefined);
     const same = LS.get("owner") === r.login && S.clinic === r.clinic;
-    if (r.same) {  // 3.32.1: this phone was theirs already — it stays as it is, a new session only
+    if (r.same) {  // 3.32.2: this phone was theirs already — it stays as it is, a new session only
       S.device = { ...S.device, login: r.login, name: r.user.name, role_title: r.user.role_title };
     } else {
       if (S.device) await call("/p/leave", {}, "device").catch(() => {});  // the phone's previous connection ends
@@ -818,7 +818,7 @@ async function viewPair() {
   draw(false);
 }
 
-/* 3.32.1: the browser keeps this site's data (the phone's binding, the rows, the queue) even when space runs short; an app on
+/* 3.32.2: the browser keeps this site's data (the phone's binding, the rows, the queue) even when space runs short; an app on
    the home screen or a site used often gets it without a question */
 function keepStorage() {
   try {
@@ -827,7 +827,7 @@ function keepStorage() {
   } catch { /* an old browser */ }
 }
 
-/* 3.32.1: a code read by the app's own scanner before the phone is connected (or for another person / a new PIN): the personal
+/* 3.32.2: a code read by the app's own scanner before the phone is connected (or for another person / a new PIN): the personal
    QR (…/j#<20 letters>) or the clinic's QR (…/j#<8>). Its address may be either of the app's addresses: the token is the cloud's. */
 function joinCode(text) {
   const s = String(text || "").trim(), m = s.match(/\/j\/?#([A-Za-z0-9-]+)/);
@@ -840,7 +840,7 @@ function joinScan() {
   sheet(`<h3>Сканировать QR-код</h3>
     <p class="small muted">Наведите на QR-код «Подключить мой телефон» на экране компьютера.</p>
     <div class="cam"><video playsinline muted></video><div class="aim"></div><div class="msg">Наведите на QR-код</div></div>
-    <div class="acts"><label class="btn ghost">Сфотографировать<input type="file" accept="image/*" capture="environment" hidden></label>
+    <div class="acts cam-acts"><label class="btn ghost">Сфотографировать<input type="file" accept="image/*" capture="environment" hidden></label>
       <button class="btn ghost" data-close>Закрыть</button></div>`, (el, close) => {
     const onCode = (c) => {
       if (joinCode(c)) return close();
@@ -2438,7 +2438,7 @@ async function warmScanner() {
 }
 // the camera's box; without the camera (http of the clinic's Wi-Fi) — a photo of the code or typing it
 const camHtml = () => CAM ? `<div class="cam"><video playsinline muted></video><div class="aim"></div><div class="msg">Наведите на штрихкод или QR-код</div></div>
-  <div class="acts"><label class="btn ghost">Сфотографировать<input type="file" accept="image/*" capture="environment" hidden></label>
+  <div class="acts cam-acts"><label class="btn ghost">Сфотографировать<input type="file" accept="image/*" capture="environment" hidden></label>
   <button class="btn ghost" data-manual>Ввести вручную</button></div>`
   : `<div class="note">${LOCAL ? "<b>Сканер камерой — в режиме со сканером.</b> Здесь склад открыт по простому адресу, а камеру телефон даёт только защищённой странице."
     : "Камера недоступна в этом браузере."} Сфотографируйте код или введите его вручную.</div>
@@ -2469,7 +2469,7 @@ function viewScan() {
   bindCam(app, found);
 }
 function found(code) {
-  if (!LOCAL && /\/j\/?#[A-Za-z0-9-]{20,30}$/.test(String(code).trim()) && joinCode(code)) return;  // 3.32.1: a personal QR
+  if (!LOCAL && /\/j\/?#[A-Za-z0-9-]{20,30}$/.test(String(code).trim()) && joinCode(code)) return;  // 3.32.2: a personal QR
   const r = resolve(code);
   if (r) return go(`#/w/${r.t}/${encodeURIComponent(r.id)}`);  // 3.31 «Что сделать?» (it opens the card when there is nothing else)
   const own = `#/inv/${encodeURIComponent(code)}`;  // its own address, so a redraw after a sync keeps this screen
@@ -3228,7 +3228,7 @@ async function boot() {
   setInterval(() => navigator.onLine && document.visibilityState === "visible" && sync(), 60000);
   route();
   if (S.session) sync();
-  if (bound()) keepStorage();  // 3.32.1 (phones bound before it ask once now)
+  if (bound()) keepStorage();  // 3.32.2 (phones bound before it ask once now)
   // no service worker on http (the clinic's Wi-Fi without the certificate): a browser keeps them only for secure pages
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register(BASE + "sw.js").catch(() => {});
   setTimeout(warmScanner, 4000);

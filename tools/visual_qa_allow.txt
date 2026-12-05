@@ -1,3 +1,4 @@
 # Findings of tools/visual_qa.py that are intended, one per line:  kind|part of the selector|part of the text  # why
 # A finding is allowed when its kind is equal and both parts are found in its selector and text. Keep this list short:
 # fix the screen instead whenever the defect is real (see the report's cut-out first).
+ring|div.cam > div.aim|  # the scanner's aim: a 999px shadow darkens the camera around the frame on purpose, .cam clips it
