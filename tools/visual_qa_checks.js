@@ -5,7 +5,9 @@
    kinds: clipped (text cut by an overflow:hidden box), spill (text out of its own box), truncated (an ellipsis cut a
    person's name), word-break / name-break (a word broken in the middle), ring (an outline or a ring cut by a scrolling
    box), offscreen (a dialog or a menu past the window's edge that cannot be scrolled to), hscroll (the page scrolls
-   sideways), cut-window (text cut by the window's edge with nothing to scroll), dup-id (one id on two elements). */
+   sideways), cut-window (text cut by the window's edge with nothing to scroll), dup-id (one id on two elements),
+   over-ring (text that runs onto the coloured band of a ring chart), ring-caps (the segments of a ring with round caps,
+   each running into the next one). */
 (o) => {
   o = o || {};
   const VW = innerWidth, VH = innerHeight, TOL = 1.5;
@@ -68,6 +70,7 @@
   const lineTops = rs => { const tops = []; rs.forEach(r => { if (!tops.some(t => Math.abs(t - r.top) < r.height / 2)) tops.push(r.top); }); return tops; };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => n.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT});
   let n, count = 0;
+  const TXT = [];  // every text checked, for the rings below
   while ((n = walker.nextNode())) {
     const p = n.parentElement;
     if (!p || p.closest(SKIP) || !shown(p)) continue;
@@ -77,6 +80,7 @@
     count++;
     const bb = union(rects), ps = cs(p), fs = px(ps.fontSize) || 13;
     const text = n.data;
+    TXT.push({p, text, bb});
     // 1. cut by a box that hides its overflow, or spilling out of the box it sits in
     let spillChecked = false;
     for (let a = p; a && a !== document.documentElement; a = a.parentElement) {
@@ -225,6 +229,33 @@
     }
     try { (was && was.focus) ? was.focus({preventScroll: true}) : document.activeElement.blur(); } catch (e) {}
     if (document.activeElement && document.activeElement !== was) document.activeElement.blur();
+  }
+
+  /* ---------------------------------------------------------------- ring charts: text on the band, segments over each other */
+  // 3.33.1: «4,1 млн ₽ / общая стоимость» in the ring of «Структура стоимости» ran onto its coloured band, and its segments
+  // had round caps (a rule for the icons, .eqs svg) that ran into each other. The text sat in its own box, so nothing above saw it.
+  for (const svg of root.querySelectorAll("svg")) {
+    if (svg.closest(SKIP.replace(/(^|,)svg(,|$)/, "$1")) || !shown(svg)) continue;
+    const sr = svg.getBoundingClientRect(), vb = svg.viewBox && svg.viewBox.baseVal;
+    const k = vb && vb.width ? sr.width / vb.width : 1;
+    const bands = [...svg.querySelectorAll("circle")].map(c => ({c, s: cs(c)})).filter(({c, s}) => s.stroke && s.stroke !== "none" && px(s.strokeWidth) > 0 && c.r.baseVal.value * k >= 15);
+    if (!bands.length) continue;
+    const segs = bands.filter(({s}) => s.strokeDasharray && s.strokeDasharray !== "none");
+    const capped = segs.length >= 2 && segs.find(({s}) => s.strokeLinecap !== "butt");
+    if (capped) add("ring-caps", "bug", svg.parentElement || svg, (svg.parentElement || svg).textContent, sr,
+      `${segs.length} segments of a ring with stroke-linecap: ${capped.s.strokeLinecap} — each cap runs into the next segment`);
+    for (const {c, s} of bands) {
+      const r = c.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+      const R = c.r.baseVal.value * k, w = px(s.strokeWidth) * k / 2, rin = R - w, rout = R + w;
+      for (const t of TXT) {
+        const b = t.bb;
+        if (b.right < cx - rout || b.left > cx + rout || b.bottom < cy - rout || b.top > cy + rout) continue;
+        const near = Math.hypot(Math.max(b.left - cx, 0, cx - b.right), Math.max(b.top - cy, 0, cy - b.bottom));
+        const far = Math.hypot(Math.max(Math.abs(b.left - cx), Math.abs(b.right - cx)), Math.max(Math.abs(b.top - cy), Math.abs(b.bottom - cy)));
+        if (far > rin + TOL && near < rout - TOL)
+          add("over-ring", "bug", t.p, t.text, b, `on the band of a ring (${Math.round(rin)}–${Math.round(rout)} px from its centre; the text reaches ${Math.round(far)} px) in ${sel(svg.parentElement || svg)}`);
+      }
+    }
   }
 
   /* ---------------------------------------------------------------- dialogs and menus past the window's edge */

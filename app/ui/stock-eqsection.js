@@ -78,12 +78,16 @@ const eqMoney = v => ((typeof STK !== "undefined" && STK.eq_module) || {}).round
   ? (Math.round((+v || 0) * 100) / 100).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " ₽" : money(Math.round(+v || 0));
 const eqShortMoney = v => { v = +v || 0; return v >= 1e6 ? `${(v / 1e6).toLocaleString("ru-RU", {maximumFractionDigits: 2})} млн ₽` : v >= 1e4 ? `${Math.round(v / 1e3).toLocaleString("ru-RU")} тыс. ₽` : eqMoney(v); };
 const eqShortDate = s => { if (!s) return "—"; const [y, m, d] = s.split("-").map(Number); return `${d} ${["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][m - 1]} ${y}`; };
-/** A ring of shares (SVG, explicit arcs): [{value, cls}] with the total in the middle. */
+/** A ring of shares (SVG, explicit arcs): [{value, cls}] with the total in the middle. 3.33.1: a thin band with flat ends
+ *  and a gap between the segments (round caps ran into each other); the number big and its unit small («4,1 млн ₽»), so the
+ *  middle fits the hole (it ran onto the band). */
 function eqRing(parts, center, sub) {
-  const tot = parts.reduce((s, p) => s + p.value, 0) || 1, R = 52, C = 2 * Math.PI * R;
+  const tot = parts.reduce((s, p) => s + p.value, 0) || 1, R = 60, C = 2 * Math.PI * R;
+  const on = parts.filter(p => p.value > 0), gap = on.length > 1 ? 1.6 : 0;
   let off = 0;
-  const arcs = parts.filter(p => p.value > 0).map(p => { const len = p.value / tot * C, a = `<circle r="${R}" cx="70" cy="70" class="${p.cls}" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}"/>`; off += len; return a; }).join("");
-  return `<div class="eqs-ring"><svg viewBox="0 0 140 140"><circle r="${R}" cx="70" cy="70" class="bg"/>${arcs}</svg><div><b>${center}</b><small>${sub}</small></div></div>`;
+  const arcs = on.map(p => { const len = p.value / tot * C, vis = Math.max(len - gap, .8), a = `<circle r="${R}" cx="70" cy="70" class="${p.cls}" stroke-dasharray="${vis} ${C - vis}" stroke-dashoffset="${-off}"/>`; off += len; return a; }).join("");
+  const m = String(center).match(/^(.*\d)\s+(\D+)$/), num = m ? m[1] : String(center);
+  return `<div class="eqs-ring"><svg viewBox="0 0 140 140">${arcs || `<circle r="${R}" cx="70" cy="70" class="bg"/>`}</svg><div><b${num.length > 5 ? ' class="sm"' : ""}>${num}${m ? `<em> ${m[2]}</em>` : ""}</b><small>${sub}</small></div></div>`;
 }
 
 /* ------------------------------------------------------------ «Обзор» */
@@ -879,9 +883,9 @@ async function eqAnalyticsTab() {
     <div class="eqs-g3a">
       <section class="eqs-card"><h3>${mon ? "Динамика стоимости и амортизации" : "Работы по месяцам"}</h3>${mon ? (r.dynamics.length ? eqLineChart(r.dynamics, [{key: "cost", cls: "s1", title: "Общая стоимость"}, {key: "residual", cls: "s2", title: "Остаточная стоимость"}, {key: "accumulated", cls: "s3", title: "Накопленная амортизация"}]) : `<div class="muted">Год ещё не начался</div>`)
         : `<div class="eqs-bars">${topc.length ? r.by_category.filter(x => x.works).map(x => `<div class="eqs-bar"><span>${esc(x.name)}</span><i><u style="width:${x.works / topMax * 100}%"></u></i><b>${x.works}</b></div>`).join("") : `<div class="muted">Работ за год не было</div>`}</div>`}</section>
-      <section class="eqs-card"><h3>Распределение по категориям <small class="muted">(${mon ? "стоимость" : "количество"})</small></h3>${parts.length ? `<div class="eqs-ringrow">${eqRing(parts.map((x, i) => ({value: pv(x), cls: "c" + (i + 1)})), mon ? eqShortMoney(ptot).replace(" ₽", "") : ptot, mon ? "₽" : "единиц")}
+      <section class="eqs-card"><h3>Распределение по категориям <small class="muted">(${mon ? "стоимость" : "количество"})</small></h3>${parts.length ? `<div class="eqs-ringrow">${eqRing(parts.map((x, i) => ({value: pv(x), cls: "c" + (i + 1)})), mon ? eqShortMoney(ptot) : ptot, mon ? "общая стоимость" : plural(ptot, "единица", "единицы", "единиц"))}
         <ul class="eqs-legend">${parts.map((x, i) => `<li class="c${i + 1}"><span>${esc(x.name)}</span><b>${pct(pv(x), ptot)}</b></li>`).join("")}</ul></div>` : `<div class="muted">Оборудования пока нет</div>`}</section>
-      <section class="eqs-card"><h3>Статус оборудования</h3><div class="eqs-ringrow">${eqRing([{value: c.ok, cls: "ok"}, {value: c.service, cls: "warn"}, {value: c.faulty, cls: "bad"}], tot, "единиц")}
+      <section class="eqs-card"><h3>Статус оборудования</h3><div class="eqs-ringrow">${eqRing([{value: c.ok, cls: "ok"}, {value: c.service, cls: "warn"}, {value: c.faulty, cls: "bad"}], tot, plural(tot, "единица", "единицы", "единиц"))}
         <ul class="eqs-legend"><li class="ok"><span>Исправно</span><b>${c.ok} (${pct(c.ok, tot)})</b></li><li class="warn"><span>На обслуживании</span><b>${c.service} (${pct(c.service, tot)})</b></li><li class="bad"><span>Требует ремонта</span><b>${c.faulty} (${pct(c.faulty, tot)})</b></li></ul></div></section></div>
     <div class="eqs-g3a">
       <section class="eqs-card"><h3>${mon ? "Топ затрат на обслуживание и ремонт" : "Больше всего работ"}</h3>${topc.length ? `<div class="eqs-bars">${topc.map(x => `<div class="eqs-bar"><span>${esc(x.name)}</span><i><u style="width:${(mon ? x.keep : x.works) / topMax * 100}%"></u></i><b>${mon ? eqMoney(x.keep) : x.works + " раб."}</b></div>`).join("")}</div>` : `<div class="muted">За ${r.year} год ${mon ? "затрат" : "работ"} на обслуживание не было</div>`}</section>
