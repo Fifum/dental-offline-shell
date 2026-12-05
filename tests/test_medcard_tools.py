@@ -70,6 +70,8 @@ if vid:
     check("visit shows the allergy", a.visit(vid)["allergies"] == ["Лидокаин"])
 
 # ================================================================ sterilization
+with d.tx() as c:  # 3.33: the demo's journal has a cycle of its sets («Автоклав № 1», № 214); the numbering is checked from an empty one
+    c.execute("DELETE FROM steril_cycles WHERE id LIKE 'demo_%'")
 opt = a.steril_options()
 check("autoclave from equipment", any("Автоклав" in s for s in opt["sterilizers"]), opt["sterilizers"])
 check("needs sterilizer", "стерилизатор" in (raises(a.steril_save, {"chem": "ok"}) or "").lower())

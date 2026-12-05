@@ -118,7 +118,7 @@ refuses("the main stock exists", lambda: a.stock_location_save({"name": "Осн�
 CAB1 = a.stock_location_save({"name": "Кабинет 1", "kind": "cabinet", "chair": "Кресло 1", "branch_id": "1"})
 NORTH = a.stock_location_save({"name": "Филиал Север", "kind": "branch", "branch_id": "2"})
 refuses("a name once", lambda: a.stock_location_save({"name": "кабинет 1"}), "уже есть")
-locs = a.stock_locations()
+locs = [x for x in a.stock_locations() if not str(x["id"]).startswith("demo_")]  # 3.33: the demo has the places of its instruments
 check("main first, then the places", [x["name"] for x in locs] == ["Основной склад", "Кабинет 1", "Филиал Север"], [x["name"] for x in locs])
 check("everything is in the main stock", locs[0]["items"] >= 2 and locs[1]["items"] == 0 and locs[1]["value"] == 0, locs[:2])
 
@@ -318,7 +318,7 @@ a2.stock_auto_settings_save({"mode": "draft"})  # 3.13: the link to Dentist Plus
 replica.install(d2)
 replica.stamp(d, "A")
 st = replica.apply_versions(d2, replica.changes_since(d, 0, 100000), "B")
-check("everything arrives", st["conflicts"] == 0 and d2.one("SELECT COUNT(*) AS n FROM stock_locations")["n"] == 2, st)
+check("everything arrives", st["conflicts"] == 0 and d2.one("SELECT COUNT(*) AS n FROM stock_locations WHERE id NOT LIKE 'demo_%'")["n"] == 2, st)
 d2.replace_visits(Y2, TD, [  # each computer loads the visits from Dentist Plus itself (the mirror is not synced)
     {"id": v["id"], "patient_id": v["patient_id"], "doctor_id": v["doctor_id"], "branch_id": v["branch_id"], "start": v["start"],
      "end": v["end"], "status": v["status"], "title": v["title"], "raw": json.loads(v["data"])}
