@@ -301,6 +301,19 @@ class Api:
                 "number": m["number"] or "", "name": m["name"], "code": m["code"] or "", "barcode": bar, "ean": ean,
                 "ean_svg": barcodes.ean_svg(ean) if ean else "", "ean_internal": bool(ean and ean != bar)}
 
+    def material_stickers(self, ids):
+        """3.32.1 «Печать наклеек»: the stickers of the materials on the screen, in its order (the QR, the number, the name)."""
+        import crm
+        clinic = (config.load_settings().get("clinic") or {}).get("name") or config.BRAND.get("name") or ""
+        out = []
+        for mid in list(ids or [])[:1000]:
+            m = self._stock.db.one("SELECT * FROM materials WHERE id=?", (str(mid),))
+            if m:
+                text = self._stock.material_qr_text(m, clinic)
+                out.append({"id": m["id"], "png": crm.qr_data_uri(text), "number": m["number"] or m["code"] or "",
+                            "name": m["name"], "clinic": clinic, "link": text.startswith("https://")})
+        return out
+
     def material_label(self, mid):
         """«Печать наклейки»: a material without a barcode gets its internal EAN-13 written down first."""
         return self.material_qr(self._stock.material_label(mid))
@@ -563,6 +576,19 @@ class Api:
         text = self._stock.qr_text(e, clinic)
         return {"text": text, "png": crm.qr_data_uri(text), "link": text.startswith("https://"), "clinic": clinic,
                 "inv_number": e["inv_number"], "name": e["name"], "location": e["location_name"]}
+
+    def equipment_stickers(self, ids):
+        """3.32.1 «Печать наклеек»: the stickers of many items at once (the list on the screen), in its order."""
+        import crm
+        clinic = (config.load_settings().get("clinic") or {}).get("name") or config.BRAND.get("name") or ""
+        out = []
+        for eid in list(ids or [])[:1000]:
+            e = self._stock.equipment(str(eid), money=False)
+            if e:
+                text = self._stock.qr_text(e, clinic)
+                out.append({"id": e["id"], "png": crm.qr_data_uri(text), "number": e["inv_number"] or "", "name": e["name"],
+                            "clinic": clinic, "link": text.startswith("https://")})
+        return out
 
     def equipment_overview(self):
         """3.15 «Оборудование → Обзор»; the money only with «Бухгалтерия»."""

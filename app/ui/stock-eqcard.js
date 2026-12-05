@@ -230,10 +230,19 @@ async function eqQrDownload(e) {
 /** The sticker 40 × 30 mm (a label printer): the QR with the number and the clinic beside it, the name under them (3.24.4). */
 async function eqPrintLabel(e) {
   const q = await api.equipment_qr(e.id);
-  $("#printArea").innerHTML = await eqStickerFit(`<div class="eq-sticker"><img src="${q.png}" alt=""><div class="eqs-id"><b>${esc(q.inv_number || "")}</b>` +
-    `<small>${esc(q.clinic || "")}</small></div><span class="eqs-nm">${esc(q.name)}</span></div>`);
-  const img = $("#printArea img");
-  if (img && img.decode) await img.decode().catch(() => null);
+  await printStickers([{png: q.png, number: q.inv_number, clinic: q.clinic, name: q.name}]);
+}
+/** One sticker 40 × 30 mm: equipment and (3.32.1) materials alike — {png, number, clinic, name}. */
+function stickerHtml(s) {
+  return `<div class="eq-sticker"><img src="${s.png}" alt=""><div class="eqs-id"><b>${esc(s.number || "")}</b>` +
+    `<small>${esc(s.clinic || "")}</small></div><span class="eqs-nm">${glueUnits(esc(s.name || ""))}</span></div>`;
+}
+/** 3.32.1 «Печать наклеек»: one sticker or a whole list, each on its own label of the printer. */
+async function printStickers(list) {
+  const out = [];
+  for (const s of list) out.push(await eqStickerFit(stickerHtml(s)));
+  $("#printArea").innerHTML = out.join("");
+  await Promise.all($$("#printArea img").map(i => i.decode ? i.decode().catch(() => null) : null));
   window.print();
 }
 /* 3.24.4: the texts of the sticker fit their boxes, measured in a hidden copy on the screen (the print area is not drawn
@@ -255,10 +264,16 @@ async function eqStickerFit(html) {
     while (over(box2) && pt > least) { pt = Math.max(least, pt - 0.25); el.style.fontSize = pt + "pt"; }
   };
   const id = $(".eqs-id", box), nm = $(".eqs-nm", box);
-  if (id) { const org = $("small", id), num = $("b", id); if (org) shrink(org, id, 4); if (num) shrink(num, id, 6.5); if (org && over(id)) org.remove(); }
+  if (id) {
+    const org = $("small", id), num = $("b", id);
+    // 3.32.1: the number on one line, smaller if it must be («МТ-0006» of a material broke as «МТ-000» / «6»); only a number
+    // too long even at the least size may wrap
+    if (num) { num.style.whiteSpace = "nowrap"; shrink(num, num, 6.5); if (over(num)) num.style.whiteSpace = ""; }
+    if (org) shrink(org, id, 4); if (num) shrink(num, id, 6.5); if (org && over(id)) org.remove();
+  }
   if (nm) {
     shrink(nm, nm, 4.5);
-    const words = nm.textContent.trim().split(/\s+/);
+    const words = nm.textContent.trim().split(/[ \t\r\n]+/);  // a no-break space holds «1,7 мл» together
     while (over(nm) && words.length > 1) { words.pop(); nm.textContent = words.join(" ").replace(/[\s,.;:·–—-]+$/, "") + "…"; }
   }
   const out = box.innerHTML; box.remove();

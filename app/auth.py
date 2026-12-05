@@ -368,7 +368,7 @@ METHOD_PERMS = {
     # 3.20: the photos of a new material card are stored the same way, before the card exists
     "equipment_photo_upload": ("equipment", "stock_edit"), "equipment_photo_add": "equipment", "equipment_photo_main": "equipment",
     "equipment_photo_delete": "equipment",
-    "equipment_settings_save": "accounting", "equipment_qr": ("equipment", "stock_view"),
+    "equipment_settings_save": "accounting", "equipment_qr": ("equipment", "stock_view"), "equipment_stickers": ("equipment", "stock_view"),
     # 3.10: the nurse's stock — requests, consumption waiting for approval, photos, depreciation of equipment.
     # A write-off by someone without «Склад: приход, списание» or «согласование» is only a request (checked in Api)
     "stock_home": ("stock_view", "stock_edit", "stock_ops", "equipment"),
@@ -415,7 +415,7 @@ METHOD_PERMS = {
     "equipment_rights": ("staff", "equipment_approve"), "equipment_integrations": ("equipment", "equipment_approve", "settings"),
     "equipment_doc_save": "equipment", "equipment_doc_archive": "equipment",
     # 3.14: the material card by the mockup — its quick fields, label, documents, analogs and the orders to suppliers
-    "material_set": "stock_edit", "material_qr": ("stock_view", "stock_edit", "stock_ops"),
+    "material_set": "stock_edit", "material_qr": ("stock_view", "stock_edit", "stock_ops"), "material_stickers": ("stock_view", "stock_edit", "stock_ops"),
     "material_label": ("stock_edit", "stock_ops"), "material_doc_add": ("stock_edit", "stock_ops"), "material_doc_delete": "stock_edit",
     "material_doc_open": ("stock_view", "stock_edit", "stock_ops"), "material_analog_add": "stock_edit",
     "material_analog_delete": "stock_edit", "stock_orders": ("stock_view", "stock_edit"), "stock_order": ("stock_view", "stock_edit"),

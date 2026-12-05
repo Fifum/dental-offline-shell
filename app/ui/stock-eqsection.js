@@ -155,6 +155,7 @@ async function stockEquipment() {
       <button class="linkbtn eqs-reset" id="eqFx" ${Object.values(f).some(v => v && v !== "*") ? "" : "hidden"}>${EQX.x}Сбросить</button></section>
     <div class="eqs-bar2"><div class="eqs-seg"><button data-v="list" class="${view === "list" ? "on" : ""}">${EQX.list}Список</button><button data-v="cards" class="${view === "cards" ? "on" : ""}">${EQX.grid}Карточки</button></div>
       <span class="grow"></span><label class="eqs-sort">Сортировка<select class="input" id="eqSort">${[["inv", "Инвентарный номер"], ["name", "Наименование"], ["place", "Кабинет / место"], ...(mon ? [["cost", "Стоимость"], ["residual", "Остаточная стоимость"]] : [])].map(([k, t]) => `<option value="${k}" ${k === sort ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      ${list.length ? `<button class="btn ghost small" id="eqStickers" title="Наклейки 40 × 30 мм с QR для всего списка — по одной на этикетку">${EQX.qr}Печать наклеек</button>` : ""}
       ${view === "cards" && list.length ? `<button class="btn ghost small" id="eqLabels" title="Опись с QR — на печать">${EQX.qr}Печать описи</button>` : ""}</div>
     ${!list.length ? `<div class="empty"><b>${rows.length ? "Ничего не найдено" : "Оборудования пока нет"}</b><span>${edit && !rows.length ? "Внесите кресла, автоклав, компрессор и другую технику с инвентарными номерами" : rows.length ? "Измените фильтры" : ""}</span></div>`
     : view === "cards" ? `<div class="eqs-cards">${list.map(e => `<button class="eqs-ecard" data-e="${esc(e.id)}"><span class="eqs-ph">${phHtml(e.photo_id, "", eqPic(e.name, e.category))}</span><b>${esc(e.name)}</b><small>${esc([e.inv_number, e.location_name || e.location].filter(Boolean).join(" · "))}</small>${condPill(e)}${mon && e.price ? `<em>${eqMoney(e.price)}${e.amort && e.amort.on ? ` · ост. ${eqMoney(e.amort.residual)}` : ""}</em>` : ""}</button>`).join("")}</div>
@@ -174,6 +175,7 @@ async function stockEquipment() {
   $$(".eqs-seg button", body).forEach(b => b.onclick = () => { S.eqView = b.dataset.v; stockEquipment(); });
   const n = $("#eqNew", body); if (n) n.onclick = () => editEquipment({});
   const lb = $("#eqLabels", body); if (lb) lb.onclick = () => printEquipmentSheet(list, "");
+  const st = $("#eqStickers", body); if (st) st.onclick = () => printListStickers("equipment", list);
   $$("[data-e]", body).forEach(tr => tr.onclick = () => openEquipment(tr.dataset.e));
   loadThumbs(body);
 }

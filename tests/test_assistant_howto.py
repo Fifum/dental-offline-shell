@@ -166,8 +166,11 @@ check("…and no staff task to a nurse without the right", not any(e.startswith(
       and "Как подключить телефон?" in h["examples"], h["examples"])
 
 # ------------------------------------------------------------------ what the model says is checked against the question
-inv = {"name": "Смирнову", "doctor": "Смирнов", "date": "2026-12-05", "date_to": "", "time": "14:00", "months": 0, "service": "",
-       "text": "Напомнить Пациенту о необходимости прийти на консультацию к врачу к доктору Смирнову, 2026-12-05, в 14:00"}
+# the model's invented day is never today (a task without a day is due today: on 2026-12-05 the old fixed «2026-12-05» of
+# the model was the task's own due day and the check below failed on that day alone)
+INV_DAY = (date.today() + timedelta(days=400)).isoformat()
+inv = {"name": "Смирнову", "doctor": "Смирнов", "date": INV_DAY, "date_to": "", "time": "14:00", "months": 0, "service": "",
+       "text": f"Напомнить Пациенту о необходимости прийти на консультацию к врачу к доктору Смирнову, {INV_DAY}, в 14:00"}
 g = A._ground("как дать задание медсестре?", inv)
 check("an invented patient, doctor, day, time and text are dropped", not any(g[k] for k in ("name", "doctor", "date", "time", "text")), g)
 g = A._ground("Запишите Смирнову Ольгу на пятницу в 11 к Петрову",
@@ -189,7 +192,7 @@ check("with the AI on, the screenshot's question is still answered from the guid
       and r["engine"] == "rules", r)
 r = ask("медсестра пусть проверит стерилизатор")
 check("the model's invented task: none of its patient, doctor or day reaches the proposal",
-      "action" in r and not re.search(r"Смирнов|консультац|2026-12-05|14:00", str(r["action"])) and r["action"]["args"][0].get("patient_id") is None, r)
+      "action" in r and not re.search(r"Смирнов|консультац|14:00|" + INV_DAY, str(r["action"])) and r["action"]["args"][0].get("patient_id") is None, r)
 REPLY["r"] = '{"tool": "book", "name": "Зарецкая", "doctor": "Гусева"}'
 ast2 = A.Assistant(a)
 ast2._howto_find = lambda text: None

@@ -15,7 +15,7 @@ over the clinic's network.
 
 One `.exe` that installs itself for the current user — no admin rights, no server to run.
 
-**Version 3.32** · 81 releases since 1.3 (December 2026) · 108 test scripts · Python, SQLite and plain HTML/CSS/JS
+**Version 3.32** · 82 releases since 1.3 (December 2026) · 109 test scripts · Python, SQLite and plain HTML/CSS/JS
 
 ![Schedule: doctors' columns, the next patient with an allergy flag, visit statuses as in Dentist Plus](docs/screenshots/01-schedule.png)
 
@@ -131,7 +131,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 |---|---|
 | **Home (3.10, 3.23)** | Four tiles — «Принять поставку», «Выдать в кабинет», «Зафиксировать расход», «Создать заявку»; a search that takes a barcode scanner as a keyboard; balances with photos or pictures; «Мои задачи», critical balances and the nearest expiry dates |
 | **Separate from Dentist Plus (3.13)** | The stock moves only by the program's own operations and the norms of the services billed here — the clinic's stock, not a guess from the visits |
-| **Material card (3.13–3.14)** | Number МТ-…, free balance, reserve for cabinet requests, «в пути», average use and the days the stock will last; balances by cabinet, lots and expiry dates; **every delivery — date, supplier, quantity, price, invoice, lot** — with the last supplier and the best price; analogs; a 40 × 30 mm label with a QR code |
+| **Material card (3.13–3.14)** | Number МТ-…, free balance, reserve for cabinet requests, «в пути», average use and the days the stock will last; balances by cabinet, lots and expiry dates; **every delivery — date, supplier, quantity, price, invoice, lot** — with the last supplier and the best price; analogs; a 40 × 30 mm label with a QR code, the number, the clinic and the name, like the equipment's (3.32.1) |
 | **Deliveries** | Supplier, invoice, lots and expiry dates (a «Честный знак» DataMatrix fills them); «+ Новый поставщик» without leaving the delivery (3.21.5); «Завести карточку» makes a new material or a piece of equipment right inside the delivery (3.20) |
 | **Requests and approvals** | A nurse asks for materials → the stock manager accepts the request («Принята») and issues it; a nurse's consumption or write-off waits for approval — nothing leaves the stock without a manager |
 | **Places** | Main stock, cabinets and branches; transfers as numbered documents |
@@ -147,7 +147,7 @@ All screenshots show the neutral build in demo mode: an invented clinic with inv
 |---|---|
 | **Overview (3.15)** | All the clinic's property on one screen: units, initial and residual value, depreciation per month, service due in 30 days, overdue service, repair requests, planned replacement, condition, value by category, the nearest events and quick actions |
 | **Equipment card (3.13)** | Photos (several, from the computer or the phone), condition, cabinet and chair, ownership (clinic, rent, leasing, founder's, doctor's), service, documents, inventory, history; quick actions — move, send for repair, plan a replacement, dispose |
-| **QR labels** | Inventory numbers continue the clinic's own prefix (СТ-001 → СТ-002); a 40 × 30 mm label for a label printer; the QR opens the card in the phone app |
+| **QR labels** | Inventory numbers continue the clinic's own prefix (СТ-001 → СТ-002); a 40 × 30 mm label for a label printer, one at a time or «Печать наклеек» for the whole list on the screen, one per label (3.32.1); the QR opens the card in the phone app |
 | **Receipt and transfers** | Receipt by steps — documents, equipment, accounting, commissioning — each unit with its own card and number; transfers approved by the director: request → approval → move → confirmation, with an act |
 | **Service and repair** | Repair, maintenance and diagnostics requests with priority and due date; maintenance schedules with checklists; overdue service on the menu badge and in the day report |
 | **Money** | Straight-line depreciation into the P&L every month, the purchase into the cash flow; residual value at disposal; **cost and depreciation are seen with the «Бухгалтерия» right only** |

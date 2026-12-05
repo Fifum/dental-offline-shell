@@ -587,6 +587,7 @@ VIEWS = ["schedule", "patients", "cash", "marketing", "lab", "director", "report
 # screens that are an open menu themselves: checked in both themes as it stands, never probed (a click on its trigger would close it;
 # the trigger is probed on the other screens)
 OPEN_MENU = ("menu/user-break",)
+ASK_SCREENS = ("update-dialog", "stock/stickers-ask")  # a question over the screen: checked alone, closed with Escape
 
 
 async def screen_list(t, ids):
@@ -611,6 +612,11 @@ async def screen_list(t, ids):
           const v = (d.visits || []).find(x => !x.local); if (v) await openPatient(v.patient_id, 'patients'); }""", None))
     if await p.evaluate("() => can('stock_edit')"):
         out.append(("stock/receipt-dialog", "async () => { closeModal(); stockGo('stock', 'docs'); await new Promise(r => setTimeout(r, 400)); openStockDoc('receipt'); }", None))
+    if await p.evaluate("() => canAny('stock_view', 'stock_edit', 'stock_ops')"):  # 3.32.1 «Печать наклеек» asks first
+        out.append(("stock/stickers-ask", """async () => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove());
+          S.matOpen = null; stockGo('stock', 'balance'); let b = null;
+          for (let i = 0; i < 50 && !(b = document.querySelector('#stLabels')); i++) await new Promise(r => setTimeout(r, 100));
+          if (!b) throw new Error('no «Печать наклеек» on «Остатки»'); b.click(); }""", ".ask-wrap"))
     if await p.evaluate("() => can('settings')"):
         out.append(("update-dialog", "async (notes) => { closeModal(); document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); "
                     "ask('Обновить программу до версии 9.9.9?', {ok: 'Обновить', notes, text: 'Программа скачает обновление (около 120 МБ), "
@@ -681,7 +687,7 @@ async def run_screen(t, name, opener, extra, size, ids):
         keys = await p.evaluate(f"() => [...document.querySelectorAll('{extra} button[data-t]')].filter(b => !b.hidden).map(b => [b.dataset.t, b.textContent.trim()])")
         fn = "mtTab" if extra == "#mtTabs" else "eqTab"
         subs = [(f"{name}/{k}", f"() => {{ {fn}('{k}'); document.querySelectorAll('*').forEach(e => {{ if (e.scrollTop) e.scrollTop = 0; }}); }}") for k, _ in keys] or subs
-    root = extra if name == "update-dialog" else None
+    root = extra if name in ASK_SCREENS else None
     for sub, open_sub in subs:
         if open_sub:
             await p.evaluate(open_sub)
@@ -695,9 +701,9 @@ async def run_screen(t, name, opener, extra, size, ids):
             if found:
                 await t.crops(found, size, theme)
                 await p.evaluate("() => document.querySelectorAll('*').forEach(e => { if (e.scrollTop && !e.matches('.ask-notes')) {} })")
-            if theme == "light" and name not in ("update-dialog", *OPEN_MENU):
+            if theme == "light" and name not in (*ASK_SCREENS, *OPEN_MENU):
                 await t.menus(sub, size, theme)
-    if name == "update-dialog":
+    if name in ASK_SCREENS:
         await p.keyboard.press("Escape")
     if name in OPEN_MENU:  # closed again, or it would cover the next screen
         await p.evaluate("() => { const m = document.getElementById('ucMenu'); if (m) m.hidden = true; }")
@@ -784,8 +790,9 @@ async def auth_track(browser, size):
 
 
 async def print_track(browser, ids):
-    """The printed sticker 40 × 30 mm of the equipment (a long name and a short one), the QR label of a material and two A4
-    sheets, as the printer gets them (the print media, the page's own size)."""
+    """The printed sticker 40 × 30 mm of the equipment (a long name and a short one), of a material, the whole lists of
+    «Остатки» and of the equipment register («Печать наклеек», 3.32.1) and two A4 sheets, as the printer gets them (the
+    print media, the page's own size)."""
     ctx = await browser.new_context(viewport={"width": 1366, "height": 768}, device_scale_factor=3, reduced_motion="reduce", locale="ru-RU")
     await ctx.add_init_script(FETCHES)
     page = await ctx.new_page()
@@ -796,10 +803,26 @@ async def print_track(browser, ids):
     await page.wait_for_function("typeof S !== 'undefined' && S.day && ME", timeout=30000)
     await t.settle(300)
     await page.evaluate("() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; }")
+    # the list's button of a screen, «Напечатать N наклеек?» answered «Печать» in the dialog itself (ask is a const of
+    # app.js: a stand-in put on window never reaches it), until window.print() is called
+    await page.evaluate("""() => { window.LIST_STICKERS = async (area, tab, btn) => {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      document.querySelectorAll('.ask-wrap').forEach(a => a.remove()); S.eqOpen = null; S.eqView = 'list'; stockGo(area, tab);
+      let b = null; for (let i = 0; i < 100 && !(b = document.querySelector(btn)); i++) await wait(100);
+      if (!b) throw new Error('no button ' + btn);
+      const n0 = window.__printed || 0; b.click();
+      let y = null; for (let i = 0; i < 50 && !(y = document.querySelector('.ask-wrap [data-a="yes"]')); i++) await wait(100);
+      if (y) y.click();
+      for (let i = 0; i < 300 && (window.__printed || 0) === n0; i++) await wait(100);
+      if ((window.__printed || 0) === n0) throw new Error('nothing printed by ' + btn);
+    }; }""")
     short_eq = await page.evaluate("async (id) => (await api.equipment_list('', false)).find(e => e.id !== id && e.name.length < 30).id", ids["eq"])
     jobs = [("print/sticker-long-name", f"() => eqPrintLabel({{id: {json.dumps(ids['eq'])}}})", (151, 113)),
             ("print/sticker", f"() => eqPrintLabel({{id: {json.dumps(short_eq)}}})", (151, 113)),
-            ("print/material-qr-label", f"() => mtPrintLabel({{id: {json.dumps(ids['mat'])}}})", (151, 113)),
+            ("print/material-sticker", f"() => mtPrintLabel({{id: {json.dumps(ids['mat'])}}})", (151, 113)),
+            # 3.32.1 «Печать наклеек» by the screens' own buttons: the whole list of «Остатки» and of the equipment register
+            ("print/material-list-stickers", f"async () => {{ await LIST_STICKERS('stock', 'balance', '#stLabels'); }}", (151, 113)),
+            ("print/equipment-list-stickers", f"async () => {{ await LIST_STICKERS('equipment', 'equipment', '#eqStickers'); }}", (151, 113)),
             ("print/stock-balance-A4", "async () => { stockGo('stock', 'balance'); await new Promise(r => setTimeout(r, 1200)); await printBalance(false); }", (688, 1000)),
             ("print/equipment-inventory-A4", "async () => printEquipmentSheet(await api.equipment_list('', false), '')", (688, 1000))]
     for name, js, size in jobs:
@@ -814,7 +837,7 @@ async def print_track(browser, ids):
         await page.set_viewport_size({"width": size[0], "height": size[1]})
         await page.wait_for_timeout(150)
         found = await t.check(name, size, "print", root="#printArea")
-        await t.capture(name, size, "print", full=size[0] > 300)
+        await t.capture(name, size, "print", full=size[0] > 300 or "list" in name)
         if found:
             await t.crops(found, size, "print")
     await page.emulate_media(media="screen")

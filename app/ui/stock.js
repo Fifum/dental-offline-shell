@@ -160,6 +160,7 @@ async function stockBalance() {
       <button class="btn ghost" id="stOrder" title="Что и сколько заказать, у кого дешевле">Заказ поставщикам</button>
       ${edit && STK.expired ? `<button class="btn ghost danger-t" id="stExpOut">Списать просроченное</button>` : ""}
       ${edit ? `<button class="btn" id="stIn">Приход</button><button class="btn ghost" id="stOut">Списание</button><button class="btn ghost" id="stInv" title="Раздел «Инвентаризация»">Инвентаризация</button><button class="btn ghost" id="stNew">Новый материал</button>` : ""}
+      ${rows.length ? `<button class="btn ghost" id="stLabels" title="Наклейки 40 × 30 мм с QR для материалов списка — по одной на этикетку">Печать наклеек</button>` : ""}
       <button class="icon-btn" id="stPrint" title="Печать остатков"><svg viewBox="0 0 24 24"><path d="M7 9V3.5h10V9M7 17H4.5V10.5a1.5 1.5 0 0 1 1.5-1.5h12a1.5 1.5 0 0 1 1.5 1.5V17H17"/><rect x="7" y="14" width="10" height="6.5" rx="1"/></svg></button>
       ${acc ? `<button class="btn ghost small" id="stPrintDoc" title="Остатки только по документам — для бухгалтерии">Печать по документам</button>` : ""}</div>
     ${loc != null ? `<div class="note-box">Остатки места «${esc(locName)}». Минимум и «заканчиваются» — по всей клинике; общий остаток — в подсказке у количества.</div>` : ""}
@@ -177,7 +178,7 @@ async function stockBalance() {
   $$("#stockBody tr[data-m]").forEach(tr => tr.onclick = () => openMaterial(tr.dataset.m));
   const on = (id, f) => { const el = $(id); if (el) el.onclick = f; };
   on("#stIn", () => openStockDoc("receipt")); on("#stOut", () => openStockDoc("writeoff")); on("#stInv", () => { S.invLoc = loc; stockGo("inventory", "inv_mat"); });
-  on("#stNew", () => editMaterial({})); on("#stPrint", () => printBalance()); on("#stPrintDoc", () => printBalance(true));
+  on("#stNew", () => editMaterial({})); on("#stPrint", () => printBalance()); on("#stLabels", () => printListStickers("material", rows)); on("#stPrintDoc", () => printBalance(true));
   on("#stOrder", () => openPurchase()); on("#stExpOut", writeOffExpired);
   on("#stMove", () => openTransfer({from: loc ?? ""}));
   loadThumbs(body);
@@ -863,6 +864,17 @@ async function printInventorySheet(mats, place) {
   window.print();
 }
 /** 3.14: the inventory list of the equipment — the commission ticks what it found. */
+/** 3.32.1 «Печать наклеек»: the stickers of the list on the screen (its filters and order), one on each label. */
+async function printListStickers(kind, list) {
+  const ids = list.map(x => x.id);
+  if (ids.length > 1 && !(await ask(`Напечатать ${ids.length} ${plural(ids.length, "наклейку", "наклейки", "наклеек")}?`,
+    {icon: "question", ok: "Печать", text: "Наклейки 40 × 30 мм с QR — по одной на этикетку, в порядке списка на экране. Принтер этикеток выберите в окне печати."}))) return;
+  let items;
+  try { items = await (kind === "equipment" ? api.equipment_stickers(ids) : api.material_stickers(ids)); }
+  catch (x) { return toast(errText(x), true); }
+  if (!items.length) return toast("Нечего печатать", true);
+  await printStickers(items);
+}
 async function printEquipmentSheet(list, where) {
   $("#printArea").innerHTML = `${await clinicHead()}<h2>Инвентаризационная опись основных средств от ${fmtDate(iso(new Date()))}</h2>${where ? `<p>Место: ${esc(where)}</p>` : ""}
     <table><tr><th>№</th><th>Инв. №</th><th>Наименование</th><th>Модель / серийный №</th><th>Место по учёту</th><th style="width:80px">Найдено</th><th style="width:160px">Примечание</th></tr>${

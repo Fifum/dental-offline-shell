@@ -339,11 +339,9 @@
 .eq-sticker,.eq-sticker *{transition:none!important;animation:none!important}
 @media print{#printArea:has(.eq-sticker){padding:0!important;margin:0!important}}
 
-/* 3.18.2: the label of a material is its QR alone — 27 mm, in the middle of the 40 × 30 mm sticker, sharp squares
-   for the phone's camera and a scanner (the number, the name and the barcode crowded it, the barcode ran over the text) */
-.mt-sticker{justify-content:center;align-items:center;padding:1.5mm}
-.eq-sticker.mt-sticker{display:flex}
-.mt-sticker img{width:27mm;height:27mm;flex:none}
+/* 3.32.1: a material's label is the equipment's sticker too (3.18.2–3.32.0: its QR alone); «Печать наклеек» prints a list,
+   one sticker on each label of the printer */
+.eq-sticker+.eq-sticker{break-before:page}
 
 /* 3.18.1: the tabs of a card keep one line in a narrow column (1024–1366 px with the menu): tighter, then without
    icons; the material card's tabs still scroll sideways when even that is not enough */

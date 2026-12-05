@@ -82,14 +82,17 @@ check("«Остаток по местам»: the places above the lots in a narr
 check("…and the amount of a place goes under a long name instead of over it",
       ".mtc-loc{display:flex;flex-wrap:wrap;align-items:center}" in eqcss and ".mtc-loc b{margin-left:auto}" in eqcss)
 
-# ---- 2. the label of a material: the QR alone
+# ---- 2. the label of a material: 3.32.1 the equipment's sticker (the QR, the number, the clinic, the name)
 lab = re.search(r"async function mtPrintLabel\(m\) \{.*?\n\}", mat, re.S)
 body = lab.group(0) if lab else ""
 check("the label takes the QR of the material", "api.material_qr(m.id)" in body)
-check("…and prints the QR alone", '<div class="eq-sticker mt-sticker"><img src="${q.png}"' in body and "ean_svg" not in body and "q.name" not in body)
-check("…after the picture is ready", "img.decode" in body and body.index("img.decode") < body.index("window.print()"))
+check("…and prints the sticker of the equipment with the number and the name",
+      "printStickers([{png: q.png, number: q.number || q.code, clinic: q.clinic, name: q.name}])" in body and "ean_svg" not in body)
+_ps = (ROOT / "app" / "ui" / "stock-eqcard.js").read_text(encoding="utf-8")
+_ps = _ps[_ps.index("async function printStickers("):]
+check("…after the pictures are ready", "i.decode" in _ps and _ps.index("i.decode") < _ps.index("window.print()"))
 check("the button says what it prints", "Печать QR-кода" in mat and "Печать штрихкода" not in mat)
-check("the QR fills the sticker, in the middle", ".mt-sticker img{width:27mm;height:27mm" in eqcss and ".mt-sticker{justify-content:center;align-items:center" in eqcss)
+check("the QR-only label is gone, a list prints one sticker on each label", ".mt-sticker" not in eqcss and ".eq-sticker+.eq-sticker{break-before:page}" in eqcss)
 check("the old parts of the label are gone", "mt-st-ean" not in eqcss and "mt-st-ean" not in mat)
 check("the name on the equipment's sticker wraps between words (3.24.4: across the sticker, never inside a word)",
       ".eq-sticker .eqs-nm{grid-column:1/-1;" in eqcss and "hyphens:auto" not in eqcss and "word-break:break-all" not in eqcss)

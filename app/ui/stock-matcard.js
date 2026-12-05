@@ -265,16 +265,13 @@ async function mtLoadQr() {
   try { const q = await api.material_qr(MT.data.id); MT.qr = q; box.innerHTML = q.png ? `<img src="${q.png}" alt="QR ${esc(q.number)}">` : `<span class="muted">QR недоступен</span>`; }
   catch (e) { box.innerHTML = `<span class="muted">QR недоступен</span>`; }
 }
-/** The sticker 40 × 30 mm. 3.18.2: the QR alone, as big as the sticker allows, in the middle — the phone's camera
-    and a scanner read it at once (the number, the name and the barcode crowded it, and the barcode ran over the text). */
+/** The sticker 40 × 30 mm. 3.32.1: as the equipment's — the QR with the number and the clinic beside it, the name under
+    them (3.18.2–3.32.0 printed the QR alone: the clinic could not tell its stickers apart without a phone). */
 async function mtPrintLabel(m) {
   let q;
   try { q = await api.material_qr(m.id); } catch (x) { return toast(errText(x), true); }
   if (!q.png) return toast("QR недоступен", true);
-  $("#printArea").innerHTML = `<div class="eq-sticker mt-sticker"><img src="${q.png}" alt="QR ${esc(q.number || "")}"></div>`;
-  const img = $("#printArea img");
-  if (img && img.decode) await img.decode().catch(() => null);
-  window.print();
+  await printStickers([{png: q.png, number: q.number || q.code, clinic: q.clinic, name: q.name}]);
 }
 function mtCodesMenu(btn, m) {
   const old = $(".eqc-menu"); if (old) { old.remove(); return; }

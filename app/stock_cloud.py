@@ -293,6 +293,7 @@ class StockCloud:
         self.recog_hot = False                   # 3.32: a phone has «Новый материал» open (or a photo of a package waits)
         self._recog_thread = None
         self.recognize = None                    # tests give a stand-in for mat_recog.recognize
+        self._ensure_phone_url(create=False)     # 3.32.1: the build's own address at start, with or without the cloud
 
     # ------------------------------------------------------------ helpers --
     def _meta(self, k, default=None):
@@ -377,13 +378,15 @@ class StockCloud:
             r = None
         return ((r or {}).get("v") or PHONE_URL).rstrip("/")
 
-    def _ensure_phone_url(self):
+    def _ensure_phone_url(self, create=True):
         """The address of the phone app, once for the clinic (a replicated setting of the stock). 3.24.7: a build with its own
         domain moves the clinic off the neutral address once — the QR codes, the stickers printed from now on and the links
-        then lead there; the old address keeps working for the phones and stickers made before."""
+        then lead there; the old address keeps working for the phones and stickers made before. 3.32.1: that move is made at
+        start too (`create=False`), with or without the cloud; a clinic that never connected the cloud and has no address
+        keeps its stickers without a link (the text of the item)."""
         try:
             r = self.db.one("SELECT v FROM stock_settings WHERE k='phone_url'")
-            if not r or (PHONE_URL != config.DEFAULT_PHONE_URL
+            if (not r and create) or (r and PHONE_URL != config.DEFAULT_PHONE_URL
                          and str(r.get("v") or "").rstrip("/") == config.DEFAULT_PHONE_URL):
                 with self.db.tx() as c:
                     c.execute("INSERT INTO stock_settings(k, v, updated_at) VALUES('phone_url', ?, ?) "

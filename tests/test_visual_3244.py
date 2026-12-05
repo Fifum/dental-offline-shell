@@ -125,7 +125,7 @@ check("…long names smaller, then cut after a whole word", "async function eqSt
       and 'words.pop(); nm.textContent = words.join(" ")' in card)
 check("…measured with the letters of Inter", "document.fonts.load(`400 8px ${ff}`" in card)
 check("…and with no animation of its letter", ".eq-sticker,.eq-sticker *{transition:none!important;animation:none!important}" in eqc)
-check("…the material's label stays the QR alone in the middle", ".eq-sticker.mt-sticker{display:flex}" in eqc)
+check("…the material's label is the same sticker (3.32.1)", ".mt-sticker" not in eqc and "function stickerHtml(s)" in card)
 check("the card's preview of the sticker: the name across the card", '<span class="eqc-label-nm">' in card
       and ".eqc-label-in>.eqc-label-nm{grid-column:1/-1;" in eqc)
 
