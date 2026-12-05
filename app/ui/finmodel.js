@@ -10,7 +10,8 @@ const FM_SLIDERS = [
   ["fixed", "Постоянные расходы", -50, 50, 1, "%"],
 ];
 const fmSign = (v, unit) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("ru-RU")}${unit}`;
-const fmShare = s => s == null ? "—" : `${(+s).toLocaleString("ru-RU", {maximumFractionDigits: 1})} %`;
+// 3.32.1: a no-break space keeps «%» with its number («33,2» / «%» split on the director's tile at 1920)
+const fmShare = s => s == null ? "—" : `${(+s).toLocaleString("ru-RU", {maximumFractionDigits: 1})}\u00a0%`;
 const fmN = v => (+v).toLocaleString("ru-RU");
 const fmGuide = (g, profit) => !g ? "" : profit ? `от ${fmN(g[0])} %` : g[0] ? `${fmN(g[0])}–${fmN(g[1])} %` : `до ${fmN(g[1])} %`;
 const FM_FLAG = {high: "выше ориентира", low: "ниже ориентира"};
