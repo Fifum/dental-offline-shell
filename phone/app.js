@@ -916,6 +916,7 @@ function viewHome() {
    cabinet's chair now (the setting «doc_hours» a computer puts there: the chair, the doctor, the hours — no patients), and
    «Записать расход» in two steps: the material by its picture, then how many. Plain words, big type, big buttons. */
 const nurse = () => { const p = (S.user && S.user.perms) || []; return p.includes("stock_ops") && !p.includes("stock_edit") && !p.includes("stock_approve"); };
+const nmb = (s) => esc(s).replace(/№ (?=\S)/g, "№&nbsp;");  // 3.33: «Зеркало … №&nbsp;5» — the sign stays with its number
 const nb = (s) => esc(s).replace(/ /g, "&nbsp;");                     // a name of a doctor or a time is never broken
 const qn = (x, unit) => `${q3(x).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}&nbsp;${esc(unit || "шт.")}`;  // «6 шт.» in one piece
 const hmNow = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -2137,11 +2138,11 @@ function viewWhat(t, id) {
     const e = obj, n = setCount(e), tt = insTotal(id), where = sec === "set" ? setPlace(e) : insWhere(id);
     const chips = sec === "set" ? `${setChip(e)}${n ? `<span class="chip">${n}&nbsp;${plural(n, "предмет", "предмета", "предметов")}</span>` : ""}`
       : `<span class="chip ${tt > 0 ? "ok" : "bad"}">${tt > 0 ? `${tt}&nbsp;${esc(e.unit || "шт")}` : "нет в&nbsp;наличии"}</span>`;
-    found = `<div class="wfound"><span class="pic ins">${insPic(e)}</span><span class="t"><b>${esc(e.name)}</b><small>${nb(e.inv_number || "—")}${where ? " · " + esc(where) : ""}</small>
+    found = `<div class="wfound"><span class="pic ins">${insPic(e)}</span><span class="t"><b>${nmb(e.name)}</b><small>${nb(e.inv_number || "—")}${where ? " · " + esc(where) : ""}</small>
       <span class="chips">${chips}</span></span></div>`;
   } else if (t === "e") {
     const e = obj;
-    found = `<div class="wfound"><span class="pic eq">${ico("tool")}</span><span class="t"><b>${esc(e.name)}</b><small>ИНВ.&nbsp;№&nbsp;${esc(e.inv_number || "—")}${e.location ? " · " + esc(e.location) : ""}</small>
+    found = `<div class="wfound"><span class="pic eq">${ico("tool")}</span><span class="t"><b>${nmb(e.name)}</b><small>ИНВ.&nbsp;№&nbsp;${esc(e.inv_number || "—")}${e.location ? " · " + esc(e.location) : ""}</small>
       <span class="chips">${chip(EQ_ST, e.status)}${chip(EQ_CO, e.condition || "ok")}</span></span></div>`;
   } else {
     const m = obj, cabUser = nurse() || doctor(), c = cabUser ? cab() : null;
@@ -3324,7 +3325,7 @@ function viewEqList() {
   const list = [...D.eq.values()].filter((e) => e.status !== "written_off" && (!term || [e.name, e.model, e.inv_number, e.serial, e.location].some((x) => String(x || "").toLowerCase().includes(term))))
     .sort((a, b) => String(a.inv_number || "").localeCompare(String(b.inv_number || ""), "ru", { numeric: true }));
   page("Оборудование", `<input id="q" class="inp mb10" type="search" placeholder="Название, инв. № или кабинет" value="${esc(S.eterm || "")}">
-    ${list.length ? `<div class="list">${list.map((e) => `<a class="row" href="#/e/${encodeURIComponent(e.id)}"><span class="t"><b>${esc(e.name)}</b><small><span class="mono">${esc(e.inv_number || "")}</span> · ${esc(e.location || "место не указано")}</small></span>${chip(EQ_ST, e.status)}</a>`).join("")}</div>` : empty("Ничего не найдено")}`, { tab: "#/eq" });
+    ${list.length ? `<div class="list">${list.map((e) => `<a class="row" href="#/e/${encodeURIComponent(e.id)}"><span class="t"><b>${nmb(e.name)}</b><small><span class="mono">${esc(e.inv_number || "")}</span> · ${esc(e.location || "место не указано")}</small></span>${chip(EQ_ST, e.status)}</a>`).join("")}</div>` : empty("Ничего не найдено")}`, { tab: "#/eq" });
   const q = $("#q");
   q.oninput = () => { S.eterm = q.value; clearTimeout(S.tq); S.tq = setTimeout(() => { viewEqList(); const n = $("#q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
 }

@@ -323,7 +323,7 @@ used = set(re.findall(r'ico\("([a-z0-9]+)"\)', ph)) | set(re.findall(r'icon: "([
 check("every icon the phone draws is there", used <= keys, used - keys)
 check("the styles of the new pieces", all(x in css for x in (".pv{", ".pdfi{", ".pdfv{", ".upw{", "svg.ins", ".ins-tag{", ".mrow.md{")))
 check("… no word broken in a title", "word-break:normal" in css.split("3.33 «Инструменты»")[-1] and "hyphens:none" in css.split("3.33 «Инструменты»")[-1])
-check("the service worker: a new cache", int(re.search(r'const V = "dd-stock-(\d+)"', sw).group(1)) >= 16)
+check("the service worker: a new cache", int(re.search(r'const V = "dd-stock-(\d+)"', sw).group(1)) >= 17)
 check("… a clip and a range go straight to the network (never kept)", 'r.headers.has("range")' in sw and "media" in sw.split('r.headers.has("range")')[1][:60])
 if shutil.which("node"):
     for f in ("app.js", "sw.js"):

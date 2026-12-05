@@ -43,6 +43,7 @@ function insPicKey(e) {
   return r ? r[0] : "probe";
 }
 /** A small picture of the register: the photo of the card, else a drawing by the name. */
+const insNm = v => esc(v).replace(/№ (?=\S)/g, "№&nbsp;");  // «Зеркало … №&nbsp;5»: the sign stays with its number
 function insPic(e, big = false) {
   if (e.photo_id && !big) return `<span class="ins-pic ph">${phHtml(e.photo_id)}</span>`;
   const k = insPicKey(e);
@@ -110,7 +111,7 @@ async function insList() {
     ${!r.rows.length ? `<div class="empty"><b>${r.all ? "Ничего не найдено" : "Инструментов пока нет"}</b><span>${r.all ? "Измените поиск или фильтры." : edit ? "Добавьте зеркала, зонды, пинцеты, щипцы и наконечники — с количеством и местом. Оборудование категории «Медицинские инструменты» переносится сюда само." : "Инструменты заносит тот, у кого есть право «Оборудование»."}</span></div>`
     : `<section class="eqs-card eqs-tcard"><table class="tbl eqs-reg ins-reg" id="insReg"><thead><tr><th>Номер</th><th>Наименование</th><th>Вид</th><th>Количество</th><th>Где сейчас</th><th>Наборы</th><th>Как обрабатывать</th></tr></thead><tbody>
       ${r.rows.map(e => `<tr data-i="${esc(e.id)}"><td><b class="ins-num">${esc(e.inv_number || "—")}</b></td>
-        <td class="lnk"><div class="ins-row">${insPic(e)}<span class="tx"><b>${esc(e.name)}</b>${insSub(e) ? `<small>${esc(insSub(e))}</small>` : ""}</span></div></td>
+        <td class="lnk"><div class="ins-row">${insPic(e)}<span class="tx"><b>${insNm(e.name)}</b>${insSub(e) ? `<small>${esc(insSub(e))}</small>` : ""}</span></div></td>
         <td><span class="eqs-cat">${esc(e.ins_kind)}</span></td><td class="ins-qty"><b>${insQty(e.total, e.unit)}</b></td><td>${insPlaces(e.places)}</td>
         <td class="muted ins-insets">${e.sets ? `в ${e.sets} ${plural(e.sets, "наборе", "наборах", "наборах")}` : "—"}</td><td>${insMediaBadges(e)}</td></tr>`).join("")}</tbody></table>
       <div class="eqs-foot muted"><span>Показано: ${r.rows.length} из ${r.all}</span><span class="grow"></span><button class="linkbtn" id="insStk">${INSI.qr}Печать наклеек</button><button class="linkbtn" data-xls="#insReg" data-xls-name="Инструменты">${INSI.down}Экспорт</button></div></section>`}</div>`;
@@ -156,19 +157,19 @@ async function insCard() {
     ${off ? `<div class="warn-line">Инструмент списан${e.writeoff_date ? ` ${fmtDate(e.writeoff_date)}` : ""}${e.writeoff_reason ? `: ${esc(e.writeoff_reason)}` : ""}. Карточка только для просмотра.</div>` : ""}
     <div class="eqc-grid"><div class="eqc-main">
       <section class="eqc-card eqc-top no-money ins-top"><div class="eqc-gal"><div class="eqc-photo ins-photo">${e.photo_id ? phHtml(e.photo_id, "ins-ph") : insPic(e, true)}</div></div>
-        <div class="eqc-id">${badge}<h3>${esc(e.name)}</h3><div class="eqc-inv">Номер: ${esc(e.inv_number || "—")}${insSub(e) ? ` · ${esc(insSub(e))}` : ""}</div>
+        <div class="eqc-id">${badge}<h3>${insNm(e.name)}</h3><div class="eqc-inv">Номер: ${esc(e.inv_number || "—")}${insSub(e) ? ` · ${esc(insSub(e))}` : ""}</div>
           <ul><li>${INSI.layers}<span>${esc(e.ins_kind)} инструменты${e.manufacturer && e.manufacturer !== insSub(e) ? ` · ${esc(e.manufacturer)}` : ""}</span></li>
             <li>${INSI.steam}<span>${esc(steril)}</span></li>
             <li>${INSI.box}<span>Всего ${insQty(e.total, e.unit)}${e.in_sets ? `: в наборах ${e.in_sets}, отдельно ${loose}` : ""}</span></li></ul></div></section>
       ${howHtml("insHow")}
       <section class="eqc-card ins-pad"><h3>Входит в наборы <span class="muted">(${e.sets.length})</span>${edit && !off ? `<button class="linkbtn ins-h3b" id="insAddSet">${INSI.plus}Добавить в набор</button>` : ""}</h3>
-        ${e.sets.length ? `<div class="ins-sets">${e.sets.map(s => `<button class="ins-set" data-set="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.place)}${s.qty > 1 ? ` · ${s.qty} шт` : ""}</small>${insStateChip(s)}</button>`).join("")}</div>`
+        ${e.sets.length ? `<div class="ins-sets">${e.sets.map(s => `<button class="ins-set" data-set="${esc(s.id)}"><b>${insNm(s.name)}</b><small>${esc(s.place)}${s.qty > 1 ? ` · ${s.qty} шт` : ""}</small>${insStateChip(s)}</button>`).join("")}</div>`
           : `<p class="muted ins-none">Ни в одном наборе. ${edit && !off ? "«Добавить в набор» — и стерильность набора будет видна здесь и на телефоне." : ""}</p>`}</section>
       <section class="eqc-card ins-pad"><h3>Движение</h3>${e.moves.length ? `<div class="ins-moves">${e.moves.map(insMoveRow).join("")}</div>` : `<p class="muted ins-none">Движений пока нет.</p>`}</section>
     </div>
     <aside class="eqc-side">
       ${acts.length ? `<section class="eqc-card"><h3>Быстрые действия</h3><div class="eqc-acts">${acts.map(([k, ic, t]) => `<button data-act="${k}">${ic}<span>${t}</span>${INSI.chev}</button>`).join("")}</div></section>` : ""}
-      <section class="eqc-card ins-pad"><h3>Где сейчас</h3>${e.places.length ? `<div class="ins-places">${e.places.map(p => `<div class="ins-place"><span>${esc(p.name)}</span><i><u style="width:${Math.round(p.qty / max * 100)}%"></u></i><b>${insQty(p.qty, e.unit)}</b></div>`).join("")}</div>` : `<p class="muted ins-none">Нет в наличии</p>`}</section>
+      <section class="eqc-card ins-pad"><h3>Где сейчас</h3>${e.places.length ? `<div class="ins-places">${e.places.map(p => `<div class="ins-place"><span>${insNm(p.name)}</span><i><u style="width:${Math.round(p.qty / max * 100)}%"></u></i><b>${insQty(p.qty, e.unit)}</b></div>`).join("")}</div>` : `<p class="muted ins-none">Нет в наличии</p>`}</section>
       <section class="eqc-card ins-pad"><h3>Последняя стерилизация</h3>${lc ? insCycleHtml(lc) : `<p class="muted ins-none">${e.sets.length ? "Наборов с этим инструментом в журнале стерилизации пока нет." : "Стерилизация видна у инструментов в наборах: отметьте наборы загрузки в журнале стерилизации."}</p>`}</section>
     </aside></div></div>`;
   const click = (id, fn) => { const el = $(id, body); if (el) el.onclick = fn; };
@@ -216,7 +217,7 @@ async function eqToInstruments(e) {
 
 /* ------------------------------------------------------------ forms */
 async function insLocations() { INS.locs = INS.locs || await api.stock_locations(); return INS.locs.filter(l => l.id === "" || l.active !== 0); }
-const insLocOpts = (locs, cur = "", skip = null) => locs.filter(l => l.id !== skip).map(l => `<option value="${esc(l.id)}" ${l.id === (cur || "") ? "selected" : ""}>${esc(l.name)}</option>`).join("");
+const insLocOpts = (locs, cur = "", skip = null) => locs.filter(l => l.id !== skip).map(l => `<option value="${esc(l.id)}" ${l.id === (cur || "") ? "selected" : ""}>${insNm(l.name)}</option>`).join("");
 function insModal(title, inner, ok, onSave) {
   const box = modal(`<div class="m-h"><h3>${title}</h3><button class="x" data-close>×</button></div><div class="m-b ins-form">${inner}<div class="auth-err" id="insErr"></div></div>
     <div class="m-f"><span class="grow"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="insOk">${ok}</button></div>`);
@@ -254,7 +255,7 @@ async function insEdit(e) {
 async function insReceipt(e) {
   const locs = await insLocations(), rows = e ? [e] : INS.rows;
   insModal("Поступление инструментов", `
-    ${e ? `<div class="ins-what">${insPic(e)}<span><b>${esc(e.name)}</b><small class="muted">${esc(e.inv_number || "")} · сейчас ${insQty(e.total, e.unit)}</small></span></div>`
+    ${e ? `<div class="ins-what">${insPic(e)}<span><b>${insNm(e.name)}</b><small class="muted">${esc(e.inv_number || "")} · сейчас ${insQty(e.total, e.unit)}</small></span></div>`
       : `<label class="fl">Инструмент<select class="input" id="irE">${rows.map(x => `<option value="${esc(x.id)}">${esc(`${x.inv_number || ""} ${x.name}`.trim())}</option>`).join("")}</select></label>`}
     <div class="grid3"><label class="fl">Количество<input class="input" id="irQ" type="number" min="1" value="1"></label><label class="fl">Куда<select class="input" id="irL">${insLocOpts(locs, "")}</select></label>
       <label class="fl">Дата<input class="input" id="irD" type="date" value="${iso(new Date())}"></label></div>
@@ -268,8 +269,8 @@ async function insReceipt(e) {
 async function insMove(e) {
   if (!e.places.length) return toast("Перемещать нечего: инструмента нет в наличии", true);
   const locs = await insLocations(), from = e.places[0].id;
-  const box = insModal("Переместить", `<div class="ins-what">${insPic(e)}<span><b>${esc(e.name)}</b><small class="muted">${esc(e.inv_number || "")}</small></span></div>
-    <div class="grid3"><label class="fl">Откуда<select class="input" id="imF">${e.places.map(p => `<option value="${esc(p.id)}">${esc(p.name)} — ${p.qty}</option>`).join("")}</select></label>
+  const box = insModal("Переместить", `<div class="ins-what">${insPic(e)}<span><b>${insNm(e.name)}</b><small class="muted">${esc(e.inv_number || "")}</small></span></div>
+    <div class="grid3"><label class="fl">Откуда<select class="input" id="imF">${e.places.map(p => `<option value="${esc(p.id)}">${insNm(p.name)} — ${p.qty}</option>`).join("")}</select></label>
       <label class="fl">Куда<select class="input" id="imT">${insLocOpts(locs, "", from)}</select></label><label class="fl">Количество<input class="input" id="imQ" type="number" min="1" value="1"></label></div>
     <label class="fl">Дата<input class="input" id="imD" type="date" value="${iso(new Date())}"></label>`, "Переместить", async b => {
     await api.instrument_move({id: e.id, qty: insVal(b, "#imQ"), from: insVal(b, "#imF"), to: insVal(b, "#imT"), date: insVal(b, "#imD")});
@@ -279,9 +280,9 @@ async function insMove(e) {
 }
 function insWriteoff(e) {
   if (!e.places.length) return toast("Списывать нечего: инструмента нет в наличии", true);
-  insModal("Списать инструмент", `<div class="ins-what">${insPic(e)}<span><b>${esc(e.name)}</b><small class="muted">${esc(e.inv_number || "")} · всего ${insQty(e.total, e.unit)}</small></span></div>
+  insModal("Списать инструмент", `<div class="ins-what">${insPic(e)}<span><b>${insNm(e.name)}</b><small class="muted">${esc(e.inv_number || "")} · всего ${insQty(e.total, e.unit)}</small></span></div>
     <div class="grid3"><label class="fl">Количество<input class="input" id="iwQ" type="number" min="1" value="1"></label>
-      <label class="fl">Откуда<select class="input" id="iwF">${e.places.map(p => `<option value="${esc(p.id)}">${esc(p.name)} — ${p.qty}</option>`).join("")}</select></label>
+      <label class="fl">Откуда<select class="input" id="iwF">${e.places.map(p => `<option value="${esc(p.id)}">${insNm(p.name)} — ${p.qty}</option>`).join("")}</select></label>
       <label class="fl">Причина<select class="input" id="iwR">${(e.reasons || ["Сломан", "Затупился"]).map(x => `<option>${esc(x)}</option>`).join("")}</select></label></div>
     <label class="fl">Подробности<input class="input" id="iwT" placeholder="Сломан шип клюва"></label>
     <label class="fl">Дата<input class="input" id="iwD" type="date" value="${iso(new Date())}"></label>`, "Списать", async b => {
@@ -293,7 +294,7 @@ function insWriteoff(e) {
 async function insAddToSet(e) {
   const sets = (await api.instrument_sets("")).rows;
   if (!sets.length) return insSetEdit(null, [{id: e.id, qty: 1}]);
-  insModal("Добавить в набор", `<div class="ins-what">${insPic(e)}<span><b>${esc(e.name)}</b><small class="muted">${esc(e.inv_number || "")}</small></span></div>
+  insModal("Добавить в набор", `<div class="ins-what">${insPic(e)}<span><b>${insNm(e.name)}</b><small class="muted">${esc(e.inv_number || "")}</small></span></div>
     <div class="grid2"><label class="fl">Набор<select class="input" id="iaS">${sets.map(s => `<option value="${esc(s.id)}">${esc(`${s.inv_number} ${s.name}`)}</option>`).join("")}<option value="_new">+ Новый набор…</option></select></label>
       <label class="fl">Сколько в наборе<input class="input" id="iaQ" type="number" min="1" max="100" value="1"></label></div>`, "Добавить", async b => {
     const sid = insVal(b, "#iaS"), qty = +insVal(b, "#iaQ") || 1;
@@ -322,7 +323,7 @@ async function insSets() {
       <span class="grow"></span><span class="muted ins-days">Срок стерильности после цикла: <b>${r.default_days} ${plural(r.default_days, "сутки", "суток", "суток")}</b>${edit ? ` <button class="linkbtn" id="isDays">изменить</button>` : ""}</span></section>
     ${!r.rows.length ? `<div class="empty"><b>${INS.setQ ? "Ничего не найдено" : "Наборов пока нет"}</b><span>${edit && !INS.setQ ? "Соберите набор (зеркало, зонд, пинцет…), наклейте его QR на кассету или пакет и отмечайте наборы загрузки в журнале стерилизации — «Стерилен до…» посчитается сам." : ""}</span></div>`
     : `<section class="eqs-card eqs-tcard"><table class="tbl eqs-reg ins-reg" id="isReg"><thead><tr><th>Номер</th><th>Набор</th><th>Где</th><th>Состав</th><th>Состояние</th></tr></thead><tbody>
-      ${r.rows.map(s => `<tr data-s="${esc(s.id)}"><td><b class="ins-num">${esc(s.inv_number || "—")}</b></td><td class="lnk"><div class="ins-row">${insPic({section: "set"})}<span class="tx"><b>${esc(s.name)}</b>${s.lines.length ? `<small>${esc(s.lines.slice(0, 4).map(l => l.name.split(/[ ,]/)[0]).join(", "))}${s.lines.length > 4 ? "…" : ""}</small>` : ""}</span></div></td>
+      ${r.rows.map(s => `<tr data-s="${esc(s.id)}"><td><b class="ins-num">${esc(s.inv_number || "—")}</b></td><td class="lnk"><div class="ins-row">${insPic({section: "set"})}<span class="tx"><b>${insNm(s.name)}</b>${s.lines.length ? `<small>${esc(s.lines.slice(0, 4).map(l => l.name.split(/[ ,]/)[0]).join(", "))}${s.lines.length > 4 ? "…" : ""}</small>` : ""}</span></div></td>
         <td>${esc(s.place)}</td><td class="ins-qty"><b>${s.count} ${plural(s.count, "предмет", "предмета", "предметов")}</b></td><td>${insStateChip(s)}</td></tr>`).join("")}</tbody></table>
       <div class="eqs-foot muted"><span>Показано: ${r.rows.length}</span><span class="grow"></span><button class="linkbtn" id="isStk">${INSI.qr}Печать наклеек</button></div></section>`}</div>`;
   const q = $("#isQ");
@@ -356,12 +357,12 @@ async function insSetCard() {
     ${off ? `<div class="warn-line">Набор разобран${s.writeoff_date ? ` ${fmtDate(s.writeoff_date)}` : ""}. Карточка только для просмотра.</div>` : ""}
     <div class="eqc-grid"><div class="eqc-main">
       <section class="eqc-card eqc-top no-money ins-top"><div class="eqc-gal"><div class="eqc-photo ins-photo">${insPic({section: "set"}, true)}</div></div>
-        <div class="eqc-id">${insStateChip(s)}<h3>${esc(s.name)}</h3><div class="eqc-inv">Номер: ${esc(s.inv_number || "—")} · ${esc(s.place)}</div>
+        <div class="eqc-id">${insStateChip(s)}<h3>${insNm(s.name)}</h3><div class="eqc-inv">Номер: ${esc(s.inv_number || "—")} · ${esc(s.place)}</div>
           <ul><li>${INSI.layers}<span>${s.count} ${plural(s.count, "предмет", "предмета", "предметов")} в наборе</span></li>
             <li>${INSI.steam}<span>Стерилен ${days} ${plural(days, "сутки", "суток", "суток")} после цикла${s.steril_days ? "" : " (срок клиники)"}</span></li>
             <li>${INSI.pin}<span>${esc(s.place)}</span></li></ul></div></section>
       <section class="eqc-card ins-pad"><h3>Состав набора</h3>${s.lines.length ? `<table class="tbl compact ins-lines"><thead><tr><th>Номер</th><th>Инструмент</th><th class="num">Количество</th></tr></thead><tbody>
-        ${s.lines.map(l => `<tr data-i="${esc(l.id)}"><td><b class="ins-num">${esc(l.number || "—")}</b></td><td class="lnk">${esc(l.name)}</td><td class="num">${insQty(l.qty, l.unit)}</td></tr>`).join("")}</tbody></table>`
+        ${s.lines.map(l => `<tr data-i="${esc(l.id)}"><td><b class="ins-num">${esc(l.number || "—")}</b></td><td class="lnk">${insNm(l.name)}</td><td class="num">${insQty(l.qty, l.unit)}</td></tr>`).join("")}</tbody></table>`
         : `<p class="muted ins-none">Набор пустой. ${edit ? "«Изменить состав» — и добавьте инструменты." : ""}</p>`}</section>
       ${howHtml("isHow")}
       <section class="eqc-card ins-pad"><h3>История</h3>${s.events.length ? `<div class="ins-moves">${s.events.map(x => `<div class="ev-row"><span class="mv mv-${x.kind === "writeoff" ? "writeoff" : x.kind === "note" ? "inventory" : "status"}">${esc(evTitle[x.kind] || x.kind)}</span><b>${fmtDate(x.date)}</b><span class="grow">${esc(x.text || "")}</span><small class="muted">${esc(howShortName(x.user_name))}</small></div>`).join("")}</div>` : `<p class="muted ins-none">Записей пока нет.</p>`}</section>
@@ -427,7 +428,7 @@ async function insMedia() {
     <div class="ins-note-line">${HOWI.info}<span>Видео снимают на телефон (30 секунд – 2 минуты) и загружают в карточку инструмента, набора, оборудования или материала — блок «Как обрабатывать». На телефоне их открывают после сканирования наклейки.</span></div>
     ${r.latest.length ? `<section class="eqs-card ins-pad"><h3>Новые видео</h3><div class="ins-latest">${r.latest.slice(0, 12).map(v => `<button class="ins-it" data-e="${esc(v.equipment_id)}">${howVideoTile(v, "s")}<span class="tx"><b>${esc(v.title)}</b><small>${esc([v.item, v.created_at ? fmtDate(v.created_at.slice(0, 10)) : ""].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</div></section>` : ""}
     ${total ? `<section class="eqs-card eqs-tcard"><table class="tbl eqs-reg ins-reg" id="imReg"><thead><tr><th>Номер</th><th>Наименование</th><th>Видео</th><th>Инструкции</th><th>Как обрабатывать</th></tr></thead><tbody>
-      ${r.rows.map(x => `<tr data-e="${esc(x.id)}" data-sec="${esc(x.section)}"><td><b class="ins-num">${esc(x.inv_number || "—")}</b></td><td class="lnk"><div class="ins-row">${insPic(x)}<span class="tx"><b>${esc(x.name)}</b><small>${x.section === "set" ? "Набор" : esc(x.ins_kind || "Инструмент")}</small></span></div></td>
+      ${r.rows.map(x => `<tr data-e="${esc(x.id)}" data-sec="${esc(x.section)}"><td><b class="ins-num">${esc(x.inv_number || "—")}</b></td><td class="lnk"><div class="ins-row">${insPic(x)}<span class="tx"><b>${insNm(x.name)}</b><small>${x.section === "set" ? "Набор" : esc(x.ins_kind || "Инструмент")}</small></span></div></td>
         <td>${x.videos || "—"}</td><td>${x.docs || "—"}</td><td>${insMediaBadges({videos: x.videos, docs: x.docs, video_dur: x.videos ? String(x.videos) + " видео" : ""})}</td></tr>`).join("")}</tbody></table></section>`
       : `<div class="empty"><b>Инструментов пока нет</b><span>Видео и инструкции добавляются в карточки инструментов и наборов.</span></div>`}</div>`;
   $$("[data-e]", body).forEach(b => b.onclick = () => insOpenAny(b.dataset.e, b.dataset.sec || (r.rows.find(x => x.id === b.dataset.e) || {}).section));
