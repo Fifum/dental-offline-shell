@@ -87,6 +87,12 @@ TABLES = [
     T("equipment_events", intpk=True, title="Обслуживание оборудования"),
     T("equipment_docs", title="Документ оборудования"),  # 3.13: the documents and photos of the equipment card
     T("instrument_moves", title="Движение инструментов"),  # 3.33: «Инструменты» — how many came, went where, were written off
+    # 3.34 «База знаний»: lessons, their versions (video, PDFs, subtitles), links to cards, progress, the journal
+    T("kb_lessons", title="Урок базы знаний"),
+    T("kb_versions", title="Версия урока"),
+    T("kb_links", title="Привязка урока"),
+    T("kb_progress", title="Прогресс урока", quiet=True),
+    T("kb_journal", title="Журнал базы знаний"),
     # 3.15: the section «Оборудование» — receipts, moves, service requests, the service schedule, the purchase plan
     T("equipment_receipts", title="Поступление оборудования"),
     T("equipment_moves", title="Перемещение оборудования"),
@@ -230,7 +236,8 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.33"  # 3.33: «Инструменты» — instrument_moves, the section, sets and sterility of equipment, the videos of the
+CATCHUP = "3.34"  # 3.34: «База знаний» — kb_lessons, kb_versions, kb_links, kb_progress, kb_journal;
+                  # 3.33: «Инструменты» — instrument_moves, the section, sets and sterility of equipment, the videos of the
                   # cards (equipment_docs / material_docs.media), the sets of a cycle of the sterilization journal;
                   # 3.30: stock_orders from the cloud of the stock — the order of a purchase approved on a phone, which a
                   # computer still on 3.29 skipped (it did not take that table from the cloud);

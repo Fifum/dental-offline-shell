@@ -437,6 +437,10 @@ class DB:
                             # 3.33 «Инструменты»: the demo's places, moves and cycle (its documents and their files go
                             # with the leftovers of demo_sandbox, which removes the files too)
                             "DELETE FROM instrument_moves WHERE equipment_id LIKE 'demo_%'",
+                            # 3.34: the lessons the migration made of the demo's card videos (KL-Mdemo_ed…)
+                            "DELETE FROM kb_lessons WHERE id LIKE 'KL-Mdemo%'", "DELETE FROM kb_versions WHERE id LIKE 'KV-Mdemo%'",
+                            "DELETE FROM kb_links WHERE id LIKE 'KK-Mdemo%' OR (kind<>'model' AND target LIKE 'demo_%')",
+                            "DELETE FROM kb_journal WHERE id LIKE 'KJ-Mdemo%'", "DELETE FROM kb_progress WHERE lesson_id LIKE 'KL-Mdemo%'",
                             "DELETE FROM steril_cycles WHERE id LIKE 'demo_%'",
                             "DELETE FROM stock_locations WHERE id LIKE 'demo_%'",
                             # demo accounting, shifts and marketing (patients are gone, so are their sources and calls)

@@ -173,3 +173,19 @@ def transcribe(audio: bytes, suffix=".webm", extra_prompt="", words=False) -> di
             os.remove(path)  # the sound is not kept
         except OSError:
             pass
+
+
+LESSON_PROMPT = ("Обучающее видео клиники: уход за оборудованием, стерилизация, автоклав, наконечник, скалер, материалы, "
+                 "композит, полимеризация, дезинфекция, инструкция производителя.")
+
+
+def subtitles(path, extra_prompt="") -> list:
+    """3.34 «База знаний»: the speech of a lesson's video (an MP4 on this computer) → [(start, end, text)] for WebVTT.
+    ValueError — no engine or no model (the subtitles are then written by hand)."""
+    if not engine_available():
+        raise ValueError("Модуль распознавания речи не установлен в этой сборке программы")
+    with _lock:  # one recognition at a time: the CPU is the limit
+        model = _get_model()
+        segments, _info = model.transcribe(str(path), language="ru", beam_size=5, vad_filter=True,
+                                           initial_prompt=_prompt(LESSON_PROMPT, extra_prompt))
+        return [(float(s.start), float(s.end), s.text.strip()) for s in segments if (s.text or "").strip()]

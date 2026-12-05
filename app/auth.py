@@ -75,6 +75,11 @@ PERMS = [
     ("stock_control_all", "Склад: закупки и недостачи дороже порога"),
     # 3.31: the doctor orders for his cabinet and records what he used; a write-off is only a request (as the nurse's)
     ("stock_request", "Склад: заявки и расход своего кабинета (списание — после согласования)"),
+    # 3.34 «База знаний»: lessons (video, PDF, subtitles) linked to the cards; only the director approves (the role, no right)
+    ("kb_view", "База знаний: смотреть уроки и учиться"),
+    ("kb_propose", "База знаний: предложить видео (уходит на проверку)"),
+    ("kb_edit", "База знаний: готовить уроки (черновики; администратор — для своей должности)"),
+    ("kb_manage", "База знаний: загрузка, привязка к карточкам, отправка на утверждение"),
 ]
 PERM_KEYS = [k for k, _ in PERMS]
 PERM_KEYS_2_13 = PERM_KEYS[:PERM_KEYS.index("expenses_day")]   # what a permission list saved before 2.14 knew about
@@ -86,6 +91,7 @@ PERM_GROUPS = [
     ("Управление", ["reports", "accounting", "marketing", "shifts_edit", "export", "tasks_assign"]),
     ("Склад", ["stock_view", "stock_request", "stock_ops", "stock_edit", "stock_approve", "stock_control", "stock_control_all",
               "equipment", "equipment_approve"]),
+    ("База знаний", ["kb_view", "kb_propose", "kb_edit", "kb_manage"]),
     ("Настройки", ["refs", "settings", "staff"]),
 ]
 
@@ -95,21 +101,24 @@ ROLES = {
         "schedule_view", "schedule_edit", "patients_view", "patients_edit", "medcard_view", "docs",
         "billing", "payments", "cash_report", "fiscal", "transfer", "refs", "stock_view", "stock_edit",
         "marketing", "shifts_edit", "sterilization", "lab", "expenses_day", "export", "stock_approve",
-        "cash_transfer", "cash_receive"]},  # 3.22: hands money over by an act; takes the drawer from another administrator
+        "cash_transfer", "cash_receive", "kb_view", "kb_propose", "kb_edit"]},  # 3.22: hands money over by an act; takes the drawer from another administrator
     "doctor": {"title": "Врач", "perms": [
         "schedule_view", "patients_view", "patients_edit", "medcard_view", "medcard_edit", "docs", "billing", "stock_view",
-        "sterilization", "lab", "export", "stock_request"]},  # 3.31: orders and consumption of his cabinet (the phone)
-    "assistant": {"title": "Ассистент", "perms": ["schedule_view", "patients_view", "medcard_view", "stock_view", "sterilization", "export"]},
+        "sterilization", "lab", "export", "stock_request", "kb_view", "kb_propose", "kb_edit"]},  # 3.31: orders and consumption of his cabinet (the phone)
+    "assistant": {"title": "Ассистент", "perms": ["schedule_view", "patients_view", "medcard_view", "stock_view", "sterilization", "export",
+                                                 "kb_view", "kb_propose"]},
     # 3.10.1: the nurse's write-offs are approved by the administrator (and the director), not by the storekeeper
-    "storekeeper": {"title": "Кладовщик", "perms": ["stock_view", "stock_edit", "equipment", "export"]},
+    "storekeeper": {"title": "Кладовщик", "perms": ["stock_view", "stock_edit", "equipment", "export", "kb_view", "kb_propose"]},
     # 3.13: the stock manager takes the cabinets' requests, checks and approves what the nurses write off, receives and counts
-    "stock_manager": {"title": "Менеджер склада", "perms": ["stock_view", "stock_edit", "stock_approve", "export"]},
+    "stock_manager": {"title": "Менеджер склада", "perms": ["stock_view", "stock_edit", "stock_approve", "export", "kb_view", "kb_propose"]},
     # 3.10: the nurse takes deliveries, issues to the cabinets and records what was used; a write-off waits for approval
-    "nurse": {"title": "Медсестра", "perms": ["schedule_view", "patients_view", "stock_view", "stock_ops", "sterilization", "export"]},
+    "nurse": {"title": "Медсестра", "perms": ["schedule_view", "patients_view", "stock_view", "stock_ops", "sterilization", "export",
+                                             "kb_view", "kb_propose"]},
     # 3.30: the управляющий controls the stock and the staff — the stock in full, the approvals of write-offs, purchases and
     # shortages up to the director's limit, the reports, the work schedules and the tasks
     "chief": {"title": "Управляющий", "perms": ["schedule_view", "reports", "shifts_edit", "export", "tasks_assign", "stock_view",
-                                               "stock_edit", "stock_approve", "stock_control", "equipment"]},
+                                               "stock_edit", "stock_approve", "stock_control", "equipment",
+                                               "kb_view", "kb_propose", "kb_edit", "kb_manage"]},  # 3.34: uploads and links lessons
 }
 BASE_ROLES = [k for k in ROLES if k != "director"]   # a position the director makes is built on one of these
 _DB = {"db": None}   # the clinic database, for positions the director changed (set by Auth)
@@ -256,6 +265,8 @@ def current_user_name() -> str:
 # Which permission each Api method needs. A tuple means "any of these". Methods that are not listed
 # are refused: a new method stays closed until someone decides who may call it.
 ANY_USER = "*"
+KB_ANY = ("kb_view", "kb_propose", "kb_edit", "kb_manage")   # 3.34 «База знаний»
+KB_ADD = ("kb_propose", "kb_edit", "kb_manage")
 METHOD_PERMS = {
     "status": ANY_USER, "ui_settings": ANY_USER, "reference": ANY_USER, "offline_snapshot": ANY_USER,
     "day": "schedule_view", "month_counts": "schedule_view", "visit": ("schedule_view", "patients_view"),
@@ -377,6 +388,14 @@ METHOD_PERMS = {
     "instrument_sets": ("equipment", "stock_view", "stock_ops", "sterilization"), "instrument_set": ("equipment", "stock_view", "stock_ops"),
     "instrument_set_save": "equipment", "instrument_set_mark": ("equipment", "sterilization"), "instrument_set_delete": "equipment",
     "instrument_media": ("equipment", "stock_view", "stock_ops"), "instrument_settings_save": "equipment", "steril_sets": ("sterilization", "equipment"),
+    # 3.34 «База знаний»: who may do what with a lesson is checked by knowledge.py (its author, the position, the director)
+    "kb_library": KB_ANY, "kb_lesson": KB_ANY, "kb_card": KB_ANY, "kb_play": KB_ANY, "kb_progress": KB_ANY, "kb_open": KB_ANY,
+    "kb_subs": KB_ANY, "kb_create": KB_ADD, "kb_save": KB_ADD, "kb_version_new": KB_ADD, "kb_upload_begin": KB_ADD,
+    "kb_upload_chunk": KB_ADD, "kb_upload_end": KB_ADD, "kb_upload_cancel": KB_ADD, "kb_job": KB_ADD, "kb_pdf_add": KB_ADD,
+    "kb_pdf_remove": KB_ADD, "kb_subs_save": KB_ADD, "kb_subs_make": KB_ADD, "kb_send": ("kb_edit", "kb_manage"),
+    "kb_approve": KB_ANY, "kb_return": "kb_manage", "kb_archive": "kb_manage", "kb_delete": KB_ADD,
+    "kb_link_add": KB_ADD, "kb_link_remove": KB_ADD, "kb_outside": "kb_manage", "kb_journal": ("kb_edit", "kb_manage"),
+    "kb_storage": KB_ANY, "kb_storage_save": "settings", "kb_targets": KB_ADD,
     "media_docs": ("equipment", "stock_view", "stock_ops", "stock_edit", "stock_request"), "media_open": ("equipment", "stock_view", "stock_ops", "stock_edit", "stock_request"), "media_job": ("equipment", "stock_edit"),
     "media_upload_begin": ("equipment", "stock_edit"), "media_upload_chunk": ("equipment", "stock_edit"),
     "media_upload_end": ("equipment", "stock_edit"), "media_upload_cancel": ("equipment", "stock_edit"),
@@ -527,6 +546,12 @@ METHOD_PERMS = {
 
 # Changes worth keeping in the action journal, with a human label.
 AUDITED = {
+    # 3.34 «База знаний»
+    "kb_create": "Урок базы знаний", "kb_save": "Урок базы знаний изменён", "kb_version_new": "Новая версия урока",
+    "kb_upload_end": "Видео урока", "kb_pdf_add": "PDF урока", "kb_pdf_remove": "PDF урока убран", "kb_subs_save": "Субтитры урока",
+    "kb_send": "Урок отправлен на утверждение", "kb_approve": "Урок утверждён и опубликован", "kb_return": "Урок возвращён на доработку",
+    "kb_archive": "Урок в архиве", "kb_delete": "Урок удалён", "kb_link_add": "Урок привязан к карточке",
+    "kb_link_remove": "Урок отвязан от карточки", "kb_outside": "Урок вне клиники", "kb_storage_save": "Хранение видео базы знаний",
     "save_visit": "Запись на приём", "set_visit_status": "Статус приёма", "revert_visit": "Отмена изменения записи",
     "lab_save": "Заказ-наряд в лабораторию", "lab_status": "Статус заказ-наряда", "labs_save": "Лаборатория в справочнике",
     "lab_pay": "Оплата лаборатории", "loyalty_settings_save": "Настройки бонусов и сертификатов", "cert_sell": "Продажа сертификата",

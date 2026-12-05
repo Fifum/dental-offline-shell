@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 import threading
+from pathlib import Path
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +89,8 @@ class Api:
         self._files = Files(db)
         from instruments import Instruments  # 3.33: «Инструменты» — instruments, sets, their sterility; videos of the cards
         self._ins = Instruments(db, self._stock)
+        from knowledge import Knowledge  # 3.34 «База знаний»: lessons linked to the cards (moves the 3.33 videos in)
+        self._kb = Knowledge(db, self._files)
         self._steril.on_saved = lambda row, who: self._ins.on_cycle(row, who)
         self._steril.sets_named = lambda: {x["id"]: f"{x['inv_number']} {x['name']}" for x in self._ins._set_rows(True)}
         from forms import Forms
@@ -544,6 +547,286 @@ class Api:
         with self._db.tx() as c:
             c.execute(f"UPDATE {table} SET title=? WHERE id=?", (t, d["id"]))
         return self.media_docs(owner, oid)
+
+    # ----------------------------------------------------------------------------------- 3.34 «База знаний» --
+    def _kb_me(self):
+        """The person acting, as knowledge.py checks them: rights, the role (only the director approves), the position."""
+        from auth import role_base, roles
+        from knowledge import Me
+        perms, u = self._my_perms()
+        if u is None:
+            return Me("", self._who(), perms, "director", "director", "Директор")
+        role = u.get("role") or ""
+        pos = (roles().get(role) or {}).get("title") or u.get("position") or ""
+        return Me(u.get("login") or "", u.get("name") or self._who(), perms, role, role_base(role), pos)
+
+    def kb_library(self, f=None):
+        f = f or {}
+        from auth import roles
+        out = self._kb.library(self._kb_me(), **{k: str(f.get(k) or "") for k in ("q", "category", "model", "topic", "position", "status")})
+        out["positions_all"] = sorted({v["title"] for k, v in roles().items() if v.get("title")})
+        out["storage"] = self.kb_storage()
+        return out
+
+    def kb_lesson(self, lid):
+        from auth import roles
+        r = self._kb.lesson(self._kb_me(), lid)
+        r["positions_all"] = sorted({v["title"] for v in roles().values() if v.get("title")})
+        r["cloud"] = self._kb_cloud_usage()
+        return r
+
+    def kb_card(self, owner, oid):
+        """The tab «Обучение и инструкции»: the lessons of the card and the card's own instructions (PDF)."""
+        owner = "material" if owner == "material" else "equipment"
+        self._media_owner(owner, oid)
+        out = self._kb.for_card(self._kb_me(), owner, oid)
+        out["pdfs"] = [d for d in self._ins.media_docs(owner, str(oid or "")) if not d["video"]]
+        return out
+
+    def kb_play(self, lid, vid=""):
+        """The player: the version's signed address on this computer (or, «скачивать по запросу», from another computer of
+        the clinic), the poster, where one stopped; the subtitles come by kb_subs."""
+        import media
+        r = self._kb.play(self._kb_me(), lid, vid)
+        fid = r.get("video") or ""
+        r["url"] = media.url(fid) if fid and self._kb_file_ready(fid) else ""
+        if fid and not r["url"]:
+            r["wait"] = "Видео ещё не пришло на этот компьютер — подождите обмена с другими компьютерами клиники"
+        return r
+
+    def _kb_file_ready(self, fid):
+        if self._files.stock_file_path(fid):
+            return True
+        try:
+            import kb_stream
+            return kb_stream.available(self._db, fid)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def kb_subs(self, vid):
+        v = self._kb._version(vid)
+        self._kb.play(self._kb_me(), v["lesson_id"], v["id"])
+        return {"vtt": v.get("subs") or "", "state": v.get("subs_state") or ""}
+
+    def kb_progress(self, vid, pos, dur=0, ended=False):
+        return self._kb.progress_save(self._kb_me(), vid, pos, dur, bool(ended))
+
+    def kb_open(self, file_id):
+        """A PDF of a lesson (or of the card) for the viewer."""
+        fid = str(file_id or "")
+        known = any(p.get("file_id") == fid for v in self._db.q("SELECT pdfs FROM kb_versions WHERE pdfs LIKE ?", (f"%{fid}%",))
+                    for p in (json.loads(v["pdfs"] or "[]") or []))
+        if not fid or not known:
+            raise ValueError("Файл не найден")
+        return self._files.stock_photo(fid)
+
+    def kb_create(self, f):
+        """«Добавить урок» — from the library or from a card (`owner`/`oid`: the lesson is linked to it, an equipment card by
+        its model if it has one and «по модели» is chosen)."""
+        f = dict(f or {})
+        links = []
+        owner, oid = str(f.get("owner") or ""), str(f.get("oid") or "")
+        if owner and oid:
+            owner, oid = self._media_owner("material" if owner == "material" else "equipment", oid)
+            if owner == "material":
+                links.append(("material", oid))
+                f.setdefault("category", "material")
+            else:
+                e = self._db.one("SELECT model, section FROM equipment WHERE id=?", (oid,)) or {}
+                if f.get("by_model") and (e.get("model") or "").strip():
+                    links.append(("model", e["model"]))
+                    f.setdefault("model", e["model"])
+                else:
+                    links.append(("equipment", oid))
+                f.setdefault("category", "instrument" if (e.get("section") or "") in ("instrument", "set") else "equipment")
+        return self._kb.create(self._kb_me(), f, links)
+
+    def kb_save(self, lid, f):
+        return self._kb.save(self._kb_me(), lid, f or {})
+
+    def kb_version_new(self, lid, note=""):
+        return self._kb.version_new(self._kb_me(), lid, note)
+
+    def kb_upload_begin(self, vid, name, size):
+        """The video of a version comes in pieces (media.UPLOADS), then it is made small in the background (kb_job)."""
+        import media
+        me = self._kb_me()
+        v, _l = self._kb._editable_version(me, vid)
+        return {"id": media.UPLOADS.begin(name, size, {"kb": v["id"]}, self._who()), "chunk": 4 * 1024 * 1024}
+
+    def kb_upload_chunk(self, uid, offset, data_b64):
+        import files
+        import media
+        if "kb" not in (media.UPLOADS.get(uid).get("meta") or {}):
+            raise ValueError("Загрузка не найдена")
+        return {"got": media.UPLOADS.chunk(uid, offset, files.b64_bytes(data_b64))}
+
+    def kb_upload_cancel(self, uid):
+        import media
+        media.UPLOADS.drop(uid)
+        return True
+
+    def kb_upload_end(self, uid):
+        import media
+        me = self._kb_me()
+        u = media.UPLOADS.finish(uid)
+        vid = (u.get("meta") or {}).get("kb")
+        if not vid:
+            raise ValueError("Загрузка не найдена")
+        self._kb._editable_version(me, vid)
+
+        def done(path, info, u=u, me=me, vid=vid):
+            fr = self._files.add_stock_video(path, u["name"], info, u["who"])
+            r = self._kb.set_video(me, vid, fr["id"], media.media_json(info, fr["size"]))
+            self._kb_subs_job(vid)
+            return {**r, "size": fr["size"]}
+        return {"job": media.JOBS.add(u["path"], u["name"], u["size"], done, Path(u["name"]).stem)}
+
+    def kb_job(self, jid):
+        import media
+        return media.JOBS.get(jid)
+
+    def kb_pdf_add(self, vid, name, data_b64, title=""):
+        import files
+        import media
+        me = self._kb_me()
+        self._kb._editable_version(me, vid)
+        data = files.b64_bytes(data_b64)
+        if not data.startswith(b"%PDF"):
+            raise ValueError("Инструкцию добавьте в PDF")
+        fr = self._files.add_stock_file(name, data, self._who())
+        return self._kb.pdf_add(me, vid, fr["id"], str(title or "").strip() or Path(str(name or "")).stem or "Инструкция",
+                                media.pdf_pages(data), len(data))
+
+    def kb_pdf_remove(self, vid, file_id):
+        return self._kb.pdf_remove(self._kb_me(), vid, file_id)
+
+    def kb_subs_save(self, vid, vtt):
+        return self._kb.subs_set(self._kb_me(), vid, vtt, "edited")
+
+    def kb_subs_make(self, vid):
+        """«Сделать субтитры заново» from the speech of the video (in the background)."""
+        v, _l = self._kb._editable_version(self._kb_me(), vid)
+        if not v.get("video_file_id"):
+            raise ValueError("Сначала загрузите видео")
+        self._kb_subs_job(v["id"])
+        return {"state": "work"}
+
+    def _kb_subs_job(self, vid):
+        """The subtitles of a new video, made from its speech in the background (faster-whisper); a computer without the
+        model leaves them for a person to write."""
+        import threading
+
+        def run():
+            from knowledge import make_vtt
+            try:
+                v = self._kb._version(vid)
+                found = self._files.stock_file_path(v.get("video_file_id") or "")
+                if not found:
+                    return
+                self._kb.subs_state(vid, "work")
+                import speech
+                segs = speech.subtitles(found[0])
+                if segs:
+                    self._kb.subs_set(None, vid, make_vtt(segs), "auto")
+                else:
+                    self._kb.subs_state(vid, "none")
+            except ValueError as e:
+                log.info("subtitles of %s: %s", vid, e)
+                self._kb.subs_state(vid, "nomodel")
+            except Exception:  # noqa: BLE001
+                log.exception("subtitles of %s", vid)
+                self._kb.subs_state(vid, "error")
+        threading.Thread(target=run, name="kb-subs", daemon=True).start()
+
+    def kb_send(self, lid):
+        return self._kb.send(self._kb_me(), lid)
+
+    def kb_approve(self, lid):
+        return self._kb.approve(self._kb_me(), lid)
+
+    def kb_return(self, lid, note=""):
+        return self._kb.return_back(self._kb_me(), lid, note)
+
+    def kb_archive(self, lid, on=True):
+        return self._kb.archive(self._kb_me(), lid, bool(on))
+
+    def kb_delete(self, lid):
+        return self._kb.delete(self._kb_me(), lid)
+
+    def kb_link_add(self, lid, kind, target):
+        return self._kb.link_add(self._kb_me(), lid, kind, target)
+
+    def kb_link_remove(self, link_id):
+        return self._kb.link_remove(self._kb_me(), link_id)
+
+    def kb_targets(self, q=""):
+        """What a lesson can be linked to: materials, equipment, instruments and sets, models — by a search."""
+        qk = " ".join(str(q or "").lower().replace("ё", "е").split())
+        out = []
+        for e in self._db.q("SELECT id, name, inv_number, model, section FROM equipment WHERE status<>'written_off' ORDER BY name"):
+            hay = f"{e['name']} {e['inv_number'] or ''} {e['model'] or ''}".lower().replace("ё", "е")
+            if not qk or qk in hay:
+                out.append({"kind": "equipment", "target": e["id"], "title": e["name"], "sub": e["inv_number"] or "",
+                            "kind_title": {"instrument": "Инструмент", "set": "Набор"}.get(e.get("section") or "", "Оборудование")})
+        models = sorted({(e["model"] or "").strip() for e in self._db.q("SELECT model FROM equipment WHERE status<>'written_off'") if (e["model"] or "").strip()})
+        out += [{"kind": "model", "target": m, "title": f"Модель «{m}»", "sub": "все единицы этой модели", "kind_title": "Модель"}
+                for m in models if not qk or qk in m.lower().replace("ё", "е")]
+        for m in self._db.q("SELECT id, name, number FROM materials WHERE active=1 ORDER BY name"):
+            if not qk or qk in f"{m['name']} {m['number'] or ''}".lower().replace("ё", "е"):
+                out.append({"kind": "material", "target": m["id"], "title": m["name"], "sub": m["number"] or "", "kind_title": "Материал"})
+        return out[:60]
+
+    def _kb_cloud_usage(self):
+        """What the lessons open outside the clinic take in the cloud of the stock (stock_cloud measures it) and its limit."""
+        try:
+            sc = self._scloud()
+            return sc.kb_usage() if sc else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def kb_outside(self, lid, on=True):
+        """«Доступно вне клиники»: refused when the cloud of the stock would go past its limit."""
+        usage = self._kb_cloud_usage()
+
+        def fits(l):
+            if not usage or not usage.get("limit"):
+                return None
+            v = self._kb._cur(l)
+            if not v:
+                return "Урок ещё не опубликован — открыть его вне клиники можно после утверждения"
+            size = int(json.loads(v.get("media") or "{}").get("size") or 0)
+            need = int(size * 0.45)  # the 480 px copy is about half of the 720 px video
+            if usage.get("used", 0) + need > usage["limit"]:
+                mb = lambda b: f"{b / 1024 ** 2:.0f} МБ"  # noqa: E731
+                return (f"В облаке склада занято {mb(usage['used'])} из {mb(usage['limit'])} — копия этого урока (около "
+                        f"{mb(need)}) не поместится. Выключите «Вне клиники» у другого урока.")
+            return None
+        return self._kb.outside_set(self._kb_me(), lid, bool(on), fits)
+
+    def kb_journal(self):
+        return self._kb.journal(self._kb_me())
+
+    def kb_storage(self):
+        """«Хранение»: the library on this computer, the disk, the mode «скачивать по запросу», the cloud."""
+        import shutil
+        from config import data_dir
+        st = self._kb.storage()
+        du = shutil.disk_usage(str(data_dir()))
+        st.update({"disk_free": du.free, "disk_total": du.total, "mode": self._kb_mode(), "cloud": self._kb_cloud_usage()})
+        return st
+
+    def _kb_mode(self):
+        r = self._db.one("SELECT v FROM sync_state WHERE k='kb_mode'")
+        return (r or {}).get("v") or "all"
+
+    def kb_storage_save(self, f):
+        """«Хранить все видео» or «Скачивать по запросу» — of this computer only (not replicated)."""
+        mode = "demand" if str((f or {}).get("mode") or "") == "demand" else "all"
+        with self._db.tx() as c:
+            c.execute("INSERT OR REPLACE INTO sync_state(k, v) VALUES('kb_mode', ?)", (mode,))
+        return self.kb_storage()
+
 
     def material_analog_add(self, mid, other):
         self._stock.analog_add(mid, other, self._who())
