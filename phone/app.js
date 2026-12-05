@@ -26,7 +26,12 @@
    3.31: the doctor's home (variant 1 «Крупные плитки», as the nurse's): his hours of today and the nurse of his cabinet on the
    card «Моя смена», «Заказать материалы» (the frequent ones with «−» / «+» in the row, one «Отправить заявку»), «Мои заявки»,
    «Нормы расхода» without money, «Материалы кабинета», «Испорчено или просрочено»; no prices anywhere. «Что сделать?» after a
-   scan for everyone (#/w/<m|e>/<id>): what was found and the actions this person's rights allow, the likeliest one red. */
+   scan for everyone (#/w/<m|e>/<id>): what was found and the actions this person's rights allow, the likeliest one red.
+   3.32.1: the phone remembers its person. On one's own phone the session lasts 30 days since the last use (the cloud and the
+   computer move it on), so the workplace opens at once; the storage asks the browser to keep it (navigator.storage.persist).
+   The personal QR of someone who has a PIN asks only for that PIN (no «придумайте» / «повторите»; «Не помню ПИН — придумать
+   новый» is still there); on a phone of theirs already signed in it just opens. The app reads the QR itself («Сканировать
+   QR-код»): on an iPhone the app on the home screen keeps its data apart from Safari, where the camera opens a link. */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -519,18 +524,27 @@ async function takeLink(code) {
 /* ------------------------------------------------------------------------------------------------ sign-in */
 const PIN_WHERE = "в программе на компьютере: «Мой профиль» → «Мой телефон» → «ПИН для общего QR клиники»";
 const MY_QR = "на компьютере клиники войдите в программу под своим именем и нажмите «Подключить мой телефон»";
+/* 3.32.1: «Сканировать QR-код» — the app reads the personal QR itself: on an iPhone the app on the home screen keeps its own
+   data, apart from Safari, where the ordinary camera would open the link (and bind Safari, not this app) */
+function joinTop() {  // the variant «А» of 3.32.1: one line, the button, a hint for the home screen
+  if (!CAM) return `<ol class="steps"><li><b>На компьютере</b> клиники войдите в программу под своим именем и нажмите <b>«Подключить мой телефон»</b>
+        (меню с вашим именем).</li>
+      <li>Наведите <b>камеру</b> телефона на QR-код и откройте ссылку.</li>
+      <li>Введите <b>свой ПИН</b> — или придумайте его, если ПИН-кода ещё нет. Телефон запомнит, что он ваш.</li></ol>`;
+  return `<p>На компьютере клиники войдите в программу под своим именем и нажмите <b>«Подключить мой телефон»</b>. Затем отсканируйте QR-код здесь.</p>
+    <button class="btn" id="jscan">${ico("scan")}Сканировать QR-код</button>
+    <p class="small muted">Можно и обычной камерой телефона. Но если склад открыт с экрана «Домой», сканируйте этой кнопкой — иначе QR-код откроется в браузере, а не здесь.</p>`;
+}
 function viewCode(err) {
   gate(`${brand()}<h1>Подключите свой телефон</h1>
-    <ol class="steps"><li><b>На компьютере</b> клиники войдите в программу под своим именем и нажмите <b>«Подключить мой телефон»</b>
-        (Склад → Телефон или «Мой профиль»).</li>
-      <li>Наведите <b>обычную камеру</b> телефона на QR-код и откройте ссылку.</li>
-      <li>Придумайте <b>свой ПИН</b> из 6 цифр — телефон запомнит, что он ваш.</li></ol>
+    ${joinTop()}
     <details class="more"${err || S.code ? " open" : ""}><summary>Есть код клиники?</summary>
     <label class="fld"><span>Код клиники</span><input id="code" class="inp codein" maxlength="9" autocomplete="off" autocapitalize="characters"
       spellcheck="false" placeholder="XXXX-XXXX" value="${esc(S.code)}"></label>
     ${err ? `<div class="note bad">${esc(err)}</div>` : ""}
     <button class="btn ghost" id="join">Подключить по коду</button>
     <p class="small muted">Код клиники и общий QR — для тех, кто создал ПИН на компьютере.</p></details>`);
+  if ($("#jscan")) $("#jscan").onclick = joinScan;
   const inp = $("#code");
   inp.oninput = () => { const v = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8); inp.value = v.length > 4 ? v.slice(0, 4) + "-" + v.slice(4) : v; };
   $("#join").onclick = async () => {
@@ -677,6 +691,7 @@ async function signedIn(r) {
   if (LS.get("owner") !== login) { S.rows = new Map(); S.since = 0; LS.set("since", 0); await idbClear("rows").catch(() => {}); index(); }
   S.session = r.session; S.user = r.user; S.pick = null;
   LS.set("session", S.session); LS.set("user", S.user); LS.set("owner", login);
+  keepStorage();
   go(desk() ? S.after || "#/" : "#/"); S.after = null; sync();
 }
 
@@ -725,7 +740,7 @@ async function viewPair() {
   const tok = S.pair;
   gate(`${brand("")}<h1>Подключаю телефон…</h1><p class="muted">Проверяю QR-код.</p>`);
   let info;
-  try { info = await call("/p/pair_info", { token: tok }); }
+  try { info = await call("/p/pair_info", { token: tok }, S.device && !LOCAL ? "device" : undefined); }  // 3.32.1: is it theirs already
   catch (e) {
     S.pair = null;
     gate(`${brand()}<h1>QR-код не подошёл</h1><div class="note bad">${esc(e.net ? "Нет связи. Для подключения нужен интернет — попробуйте ещё раз." : e.message)}</div>
@@ -733,59 +748,108 @@ async function viewPair() {
     $("#ok").onclick = () => route();
     return;
   }
+  // 3.32.1: this phone is theirs and signed in — the QR just opens the stock, nothing to type
+  if (info.mine && S.session && await call("/p/me", {}, "session").then((r) => { S.user = r.user; LS.set("user", S.user); return true; }, () => false)) {
+    S.pair = null; toast("Это ваш телефон — вход сохранён"); keepStorage();
+    go(S.after || "#/"); S.after = null; sync();
+    return;
+  }
   const first = greetName(info.name, true);
-  let one = "";
+  let one = "", known = !!info.has_pin;  // known: the person has a PIN — only that one, once
   const draw = (again, err) => {
     let pin = "";
     const n = S.queue.length;
     gate(`${brand(info.clinic)}<h1>Здравствуйте${first ? ", " + esc(first) : ""}!</h1>
-      <p>${again ? "Повторите ПИН-код, чтобы не ошибиться." : "Придумайте ПИН-код из 6 цифр — им вы будете открывать склад на этом телефоне."}</p>
+      <p>${known ? "Введите свой ПИН-код — тот, которым вы уже входите в склад."
+        : again ? "Повторите ПИН-код, чтобы не ошибиться." : "Придумайте ПИН-код из 6 цифр — им вы будете открывать склад на этом телефоне."}</p>
       <div class="who own"><span class="av">${esc(initials(info.name))}</span><span class="t"><b>${esc(info.name || "")}</b>
         <small>${esc(info.role_title || "Сотрудник")}${info.demo ? " · демо-склад" : ""}</small></span></div>
-      ${S.device && n ? `<div class="note warn">На телефоне в очереди ${n} ${plural(n, "операция", "операции", "операций")} прежнего входа — если это другой человек или другая клиника, они пропадут.</div>` : ""}
+      ${S.device && n && !info.mine ? `<div class="note warn">На телефоне в очереди ${n} ${plural(n, "операция", "операции", "операций")} прежнего входа — если это другой человек или другая клиника, они пропадут.</div>` : ""}
       <div class="dots" id="dots">${"<i></i>".repeat(6)}</div><div id="err" class="note bad"${err ? "" : " hidden"}>${esc(err || "")}</div>
       ${padHtml()}
-      <p class="small muted mt18 center">${again ? `<a href="#" id="back">Начать заново</a>` : "Не берите дату рождения или 123456 — ПИН знаете только вы."}</p>`);
+      <p class="small muted mt18 center">${known ? `<a href="#" id="forgot">Не помню ПИН — придумать новый</a>`
+        : again ? `<a href="#" id="back">Начать заново</a>` : "Не берите дату рождения или 123456 — ПИН знаете только вы."}</p>`);
     const dots = () => $$("#dots i").forEach((d, i) => d.classList.toggle("on", i < pin.length));
     const fail = (m) => { pin = ""; dots(); const d = $("#dots"); d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake"); const er = $("#err"); er.hidden = false; er.textContent = m; };
-    const b = $("#back");
+    const b = $("#back"), fg = $("#forgot");
     if (b) b.onclick = (e) => { e.preventDefault(); one = ""; draw(false); };
+    if (fg) fg.onclick = (e) => { e.preventDefault(); known = false; one = ""; draw(false); };
     $$(".pad button").forEach((x) => (x.onclick = async () => {
       const k = x.dataset.k;
       if (k === "del") pin = pin.slice(0, -1); else if (pin.length < 6) pin += k;
       dots();
       if (pin.length < 6) return;
-      if (!again) {
+      if (!known && !again) {
         if (weakPin(pin)) return fail("Слишком простой ПИН-код (одинаковые цифры или подряд) — придумайте другой");
         one = pin; return draw(true);
       }
-      if (pin !== one) { one = ""; return draw(false, "ПИН-коды не совпали — придумайте ещё раз"); }
+      if (!known && pin !== one) { one = ""; return draw(false, "ПИН-коды не совпали — придумайте ещё раз"); }
       $$(".pad button").forEach((y) => (y.disabled = true));
-      try { await bind(pin); }
+      try { await bind(pin, known); }
       catch (e) {
         $$(".pad button").forEach((y) => (y.disabled = false));
-        if (e.status === 410 || e.status === 403) { S.pair = null; gate(`${brand(info.clinic)}<h1>QR-код не подошёл</h1><div class="note bad">${esc(e.message)}</div><button class="btn" id="ok">Понятно</button>`); $("#ok").onclick = () => route(); return; }
+        if (known && e.status === 409) { known = false; return draw(false, e.message); }  // no PIN after all: make one up
+        if (e.status === 410 || (e.status === 403 && !/Неверный ПИН/.test(e.message))) { S.pair = null; gate(`${brand(info.clinic)}<h1>QR-код не подошёл</h1><div class="note bad">${esc(e.message)}</div><button class="btn" id="ok">Понятно</button>`); $("#ok").onclick = () => route(); return; }
         fail(e.net ? "Нет связи. Для подключения нужен интернет." : e.message);
       }
     }));
   };
-  const bind = async (pin) => {
-    const r = await call("/p/pair", { token: tok, pin, name: phoneName() });
+  const bind = async (pin, keep) => {
+    const r = await call("/p/pair", { token: tok, pin, name: phoneName(), keep }, S.device && !LOCAL ? "device" : undefined);
     const same = LS.get("owner") === r.login && S.clinic === r.clinic;
-    if (S.device) await call("/p/leave", {}, "device").catch(() => {});  // the phone's previous connection ends
+    if (r.same) {  // 3.32.1: this phone was theirs already — it stays as it is, a new session only
+      S.device = { ...S.device, login: r.login, name: r.user.name, role_title: r.user.role_title };
+    } else {
+      if (S.device) await call("/p/leave", {}, "device").catch(() => {});  // the phone's previous connection ends
+      S.device = { id: r.device, token: r.token, login: r.login, name: r.user.name, role_title: r.user.role_title };
+    }
     if (!same) {
       S.rows = new Map(); S.since = 0; S.queue = []; S.photos = [];
       await idbClear("rows").catch(() => {}); await idbClear("queue").catch(() => {}); await idbClear("photos").catch(() => {});
       index();
     }
-    S.device = { id: r.device, token: r.token, login: r.login, name: r.user.name, role_title: r.user.role_title };
     S.session = r.session; S.user = r.user; S.clinic = r.clinic || ""; S.staff = []; S.pair = null; S.pick = null;
     LS.set("device", S.device); LS.set("session", S.session); LS.set("user", S.user); LS.set("clinic", S.clinic);
     LS.set("owner", r.login); LS.set("since", S.since); LS.del("staff");
-    toast("Телефон подключён — теперь он ваш");
+    keepStorage();
+    toast(r.same ? "Вход сохранён — это ваш телефон" : "Телефон подключён — теперь он ваш");
     go(S.after || "#/"); S.after = null; sync();
   };
   draw(false);
+}
+
+/* 3.32.1: the browser keeps this site's data (the phone's binding, the rows, the queue) even when space runs short; an app on
+   the home screen or a site used often gets it without a question */
+function keepStorage() {
+  try {
+    const st = navigator.storage;
+    if (st && st.persist && st.persisted) st.persisted().then((on) => on || st.persist()).catch(() => {});
+  } catch { /* an old browser */ }
+}
+
+/* 3.32.1: a code read by the app's own scanner before the phone is connected (or for another person / a new PIN): the personal
+   QR (…/j#<20 letters>) or the clinic's QR (…/j#<8>). Its address may be either of the app's addresses: the token is the cloud's. */
+function joinCode(text) {
+  const s = String(text || "").trim(), m = s.match(/\/j\/?#([A-Za-z0-9-]+)/);
+  const code = (m ? m[1] : "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length === 20) { S.pair = code; route(); return true; }
+  if (code.length === 8 && !S.device) { S.code = code.slice(0, 4) + "-" + code.slice(4); route(); return true; }
+  return false;
+}
+function joinScan() {
+  sheet(`<h3>Сканировать QR-код</h3>
+    <p class="small muted">Наведите на QR-код «Подключить мой телефон» на экране компьютера.</p>
+    <div class="cam"><video playsinline muted></video><div class="aim"></div><div class="msg">Наведите на QR-код</div></div>
+    <div class="acts"><label class="btn ghost">Сфотографировать<input type="file" accept="image/*" capture="environment" hidden></label>
+      <button class="btn ghost" data-close>Закрыть</button></div>`, (el, close) => {
+    const onCode = (c) => {
+      if (joinCode(c)) return close();
+      toast(/\/(e|m)\/[^/]/.test(c) ? "Это этикетка склада. Сначала подключите телефон своим QR-кодом с компьютера." : "Это не QR-код подключения телефона", true);
+      camera($(".cam", el), onCode);
+    };
+    camera($(".cam", el), onCode);
+    $("input[type=file]", el).onchange = (e) => e.target.files[0] && fromPhoto(e.target.files[0], onCode);
+  });
 }
 
 /* ------------------------------------------------------------------------------------------------ home */
@@ -2405,6 +2469,7 @@ function viewScan() {
   bindCam(app, found);
 }
 function found(code) {
+  if (!LOCAL && /\/j\/?#[A-Za-z0-9-]{20,30}$/.test(String(code).trim()) && joinCode(code)) return;  // 3.32.1: a personal QR
   const r = resolve(code);
   if (r) return go(`#/w/${r.t}/${encodeURIComponent(r.id)}`);  // 3.31 «Что сделать?» (it opens the card when there is nothing else)
   const own = `#/inv/${encodeURIComponent(code)}`;  // its own address, so a redraw after a sync keeps this screen
@@ -3019,7 +3084,7 @@ function viewMe() {
       <p class="small muted">В клинике без интернета склад открывается через Wi-Fi клиники, прямо с компьютера, — тем же ПИН-кодом.</p>
       <button class="btn soft mb10" id="lan">Склад через Wi-Fi клиники</button>` : ""}
     <button class="btn bad mt10" id="leave">${LOCAL ? "Забыть телефон здесь" : "Отключить телефон от клиники"}</button>
-    <p class="small muted">${bound() ? "Это ваш телефон: он открывается вашим ПИН-кодом. Выйти — закрыть склад до следующего ввода ПИН." : "Выйти — вернуться ко входу по ПИН-коду (например, чтобы вошёл другой сотрудник)."}
+    <p class="small muted">${bound() ? "Это ваш телефон: вход сохраняется, пока вы открываете склад хотя бы раз в 30 дней. Выйти — закрыть склад до следующего ввода ПИН." : "Выйти — вернуться ко входу по ПИН-коду (например, чтобы вошёл другой сотрудник)."}
       ${LOCAL ? "Забыть — стереть данные склада через Wi-Fi с этого телефона; в складе через интернет он останется подключён." : "Отключить — стереть данные склада с этого телефона."}</p>`, { tab: "#/me" });
   if ($("#newpin")) $("#newpin").onclick = newPinSheet;
   if ($("#lan")) $("#lan").onclick = lanSheet;
@@ -3049,7 +3114,7 @@ function newPinSheet() {
       if (a.length !== 6 || b.length !== 6) return err("ПИН-код — 6 цифр");
       if (b !== c) return err("Новые ПИН-коды не совпали");
       if (weakPin(b)) return err("Слишком простой ПИН-код (одинаковые цифры или подряд) — придумайте другой");
-      try { await call("/p/pin", { old: a, pin: b }, "session"); close(); toast("ПИН-код изменён"); }
+      try { await call("/p/pin", { old: a, pin: b }, "session"); close(); toast("ПИН-код изменён — на всех ваших телефонах"); }
       catch (e) { if (!signedOut(e)) err(e.net ? "Нет связи. Для смены ПИН нужен интернет." : e.message); }
     };
   });
@@ -3163,6 +3228,7 @@ async function boot() {
   setInterval(() => navigator.onLine && document.visibilityState === "visible" && sync(), 60000);
   route();
   if (S.session) sync();
+  if (bound()) keepStorage();  // 3.32.1 (phones bound before it ask once now)
   // no service worker on http (the clinic's Wi-Fi without the certificate): a browser keeps them only for secure pages
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register(BASE + "sw.js").catch(() => {});
   setTimeout(warmScanner, 4000);

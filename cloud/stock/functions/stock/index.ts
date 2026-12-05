@@ -48,6 +48,13 @@
 //          claimed for a while · /v1/recog_done {id, result}. Nothing of the photo is read here. /p/op kind «material_new»
 //          {name, unit, category, manufacturer, description, form, barcode, recog | data, qty, lot, expires} — the card (the
 //          next number «МТ-…»), the photo of recognition becomes its photo, `qty` a receipt to the main stock.
+// Remember: 3.32.1 the phone remembers its person. A session on a phone bound to its person lasts OWN_DAYS since the last use
+//          (every request moves it on); a phone of the clinic code (anyone's) keeps SESSION_H. The PIN is one per person: a new
+//          one (made at pairing or /p/pin) reaches every phone of theirs. The personal QR of someone who has a PIN already
+//          asks only for it: /p/pair_info says `has_pin` and `mine` (X-DD-Device — this phone is theirs already), /p/pair {keep}
+//          checks that PIN (5 wrong — the pause of the person, as at sign-in) and binds the phone with it; on a phone of theirs
+//          the same device stays (`same`, no new token). A PIN reset by the director, a dismissal or /p/leave revoke the
+//          phones — a revoked phone's PIN is never taken again.
 import postgres from "npm:postgres@3.4.5";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
@@ -71,7 +78,8 @@ const PASS_MAX = 256;
 const MAX_PUSH = 500;
 const PIN_FAILS = 5;
 const LOCK_MIN = 15;
-const SESSION_H = 12;
+const SESSION_H = 12;                 // a session of a phone of the clinic code (anyone's)
+const OWN_DAYS = 30;                  // 3.32.1: a session on one's own phone, since its last use
 const MAIN = "Основной склад";
 const BUCKET = "dd-photos";
 const PHOTO_MAX = 3_000_000;          // bytes of one photo (the phone sends ~1200 px JPEG, 150–300 KB)
@@ -301,7 +309,10 @@ async function phone(req: Request): Promise<Ctx> {
   const way = r && (r.via === "password" ? !!r.staff.pass_hash : !!(r.staff.pin_hash || bound));
   if (!r || !r.staff.active || !way || r.device.revoked || r.tenant.status !== "active")
     throw new E("Войдите заново", 401);
-  sql`update dd.sessions set last_seen = now() where token_hash = ${r.token_hash}`.catch(() => {});
+  // 3.32.1: on one's own phone the session goes on while it is used (a dismissal and the rights still end it above, at once)
+  (bound ? sql`update dd.sessions set last_seen = now(), expires_at = greatest(expires_at, now() + ${OWN_DAYS + " days"}::interval)
+               where token_hash = ${r.token_hash}`
+    : sql`update dd.sessions set last_seen = now() where token_hash = ${r.token_hash}`).catch(() => {});
   return { tenant: r.tenant, device: r.device, user: r.staff, perms: new Set(r.staff.perms || []), node: "p" + r.device.id };
 }
 
@@ -698,10 +709,10 @@ async function login(req: Request, f: any) {
   }
   await sql`update dd.devices set fails = 0, locked_until = null, last_seen = now() where id = ${d.id}`;
   await sql`update dd.staff set fails = 0, locked_until = null where tenant_id = ${u.tenant_id} and login = ${u.login}`;
-  const tok = token(), via = byPass ? "password" : own ? "own" : "pin";
+  const tok = token(), via = byPass ? "password" : own ? "own" : "pin", hours = own ? OWN_DAYS * 24 : SESSION_H;
   await sql`insert into dd.sessions(token_hash, tenant_id, device_id, login, expires_at, last_seen, via)
-            values (${await sha(tok)}, ${d.tenant_id}, ${d.id}, ${u.login}, now() + ${SESSION_H + " hours"}::interval, now(), ${via})`;
-  return { session: tok, hours: SESSION_H, user: me({ user: u, perms: new Set(u.perms), tenant: d.tenant } as Ctx) };
+            values (${await sha(tok)}, ${d.tenant_id}, ${d.id}, ${u.login}, now() + ${hours + " hours"}::interval, now(), ${via})`;
+  return { session: tok, hours, user: me({ user: u, perms: new Set(u.perms), tenant: d.tenant } as Ctx) };
 }
 
 // 3.18.3: the personal QR. Wrong tokens count against the address, as wrong clinic codes do.
@@ -730,28 +741,76 @@ async function pairOf(req: Request, f: any) {
   return p;
 }
 
-async function pairInfo(req: Request, f: any) {
-  const p = await pairOf(req, f);
-  return { clinic: p.tenant.name, demo: !!p.tenant.demo, name: p.staff.name, role_title: p.staff.role_title,
-    minutes: Math.max(1, Math.ceil((new Date(p.expires_at).getTime() - Date.now()) / 60000)) };
+// 3.32.1: this phone (X-DD-Device), when it is bound to the person of the QR already
+async function myPhone(req: Request, p: any) {
+  const t = req.headers.get("x-dd-device") || "";
+  if (!t) return null;
+  const [d] = await sql`select * from dd.devices where token_hash = ${await sha(t)} and kind = 'phone' and not revoked
+                        and tenant_id = ${p.tenant_id} and login = ${p.login} and pin_hash is not null`;
+  return d || null;
+}
+// the person's PIN: that of their newest phone still connected (a reset, a dismissal or «Отключить» revoke the phones — a PIN
+// of a revoked phone is never taken again)
+async function personPin(tenant: string, login: string) {
+  const [d] = await sql`select id, pin_hash from dd.devices where tenant_id = ${tenant} and kind = 'phone' and login = ${login}
+                        and pin_hash is not null and not revoked order by bound_at desc nulls last, created_at desc limit 1`;
+  return d || null;
 }
 
-// The person made up a PIN: the token is spent (one phone per QR), the phone is bound to them and signed in.
-async function pairPhone(req: Request, f: any) {
+async function pairInfo(req: Request, f: any) {
   const p = await pairOf(req, f);
-  const pin = checkNewPin(f.pin);
+  const mine = await myPhone(req, p);
+  return { clinic: p.tenant.name, demo: !!p.tenant.demo, name: p.staff.name, role_title: p.staff.role_title,
+    minutes: Math.max(1, Math.ceil((new Date(p.expires_at).getTime() - Date.now()) / 60000)),
+    has_pin: !!(mine || await personPin(p.tenant_id, p.login)), mine: !!mine };
+}
+
+// The person made up a PIN (or, 3.32.1 `keep`, typed the one they have): the token is spent (one phone per QR), the phone is
+// bound to them and signed in. On a phone of theirs already the same device stays (`same`).
+async function pairPhone(req: Request, f: any) {
+  const p = await pairOf(req, f), st = p.staff;
+  let mine: any = null, hash = "";
+  if (f.keep) {
+    mine = await myPhone(req, p);
+    const left = [st.locked_until, mine && mine.locked_until].map((u) => u ? new Date(u).getTime() - Date.now() : 0);
+    if (Math.max(...left) > 0) throw new E(LOCKED(Math.ceil(Math.max(...left) / 60000)), 429);
+    const cur = mine || await personPin(p.tenant_id, p.login);
+    if (!cur) throw new E("У вас ещё нет ПИН-кода — придумайте его", 409);
+    const pin = String(f.pin ?? "");
+    if (!/^\d{6}$/.test(pin) || !(await checkPin(pin, cur.pin_hash))) {
+      // as at sign-in: 5 wrong ones — the pause of the person (and of this phone)
+      await sql`update dd.staff set fails = case when fails + 1 >= ${PIN_FAILS} then 0 else fails + 1 end,
+                locked_until = case when fails + 1 >= ${PIN_FAILS} then now() + interval '15 minutes' else locked_until end
+                where tenant_id = ${p.tenant_id} and login = ${p.login}`;
+      if (mine) await sql`update dd.devices set fails = case when fails + 1 >= ${PIN_FAILS} then 0 else fails + 1 end,
+                          locked_until = case when fails + 1 >= ${PIN_FAILS} then now() + interval '15 minutes' else locked_until end
+                          where id = ${mine.id}`;
+      throw new E("Неверный ПИН-код", 403);
+    }
+    hash = cur.pin_hash;
+  } else hash = await makePin(checkNewPin(f.pin));
   const [ok] = await sql`update dd.pairs set used_at = now() where hash = ${p.hash} and used_at is null and expires_at > now()
                          returning hash`;
   if (!ok) throw new E("Этот QR-код уже использован. " + AGAIN, 410);
-  const id = hid(8), tok = token(), st = p.staff;
-  await sql`insert into dd.devices(id, tenant_id, kind, name, token_hash, last_seen, login, pin_hash, bound_at)
-            values (${id}, ${p.tenant_id}, 'phone', ${clean(f.name, 80) || "Телефон"}, ${await sha(tok)}, now(), ${st.login},
-                    ${await makePin(pin)}, now())`;
+  if (f.keep) await sql`update dd.staff set fails = 0, locked_until = null where tenant_id = ${p.tenant_id} and login = ${p.login}`;
+  let id = "", tok = "";
+  if (mine) {
+    id = mine.id;
+    await sql`update dd.devices set fails = 0, locked_until = null, last_seen = now() where id = ${id}`;
+  } else {
+    id = hid(8); tok = token();
+    await sql`insert into dd.devices(id, tenant_id, kind, name, token_hash, last_seen, login, pin_hash, bound_at)
+              values (${id}, ${p.tenant_id}, 'phone', ${clean(f.name, 80) || "Телефон"}, ${await sha(tok)}, now(), ${st.login},
+                      ${hash}, now())`;
+  }
+  // one PIN per person: a new one reaches the other phones of theirs too
+  if (!f.keep) await sql`update dd.devices set pin_hash = ${hash} where tenant_id = ${p.tenant_id} and kind = 'phone'
+                         and login = ${p.login} and not revoked and pin_hash is not null and id <> ${id}`;
   const ses = token();
   await sql`insert into dd.sessions(token_hash, tenant_id, device_id, login, expires_at, last_seen, via)
-            values (${await sha(ses)}, ${p.tenant_id}, ${id}, ${st.login}, now() + ${SESSION_H + " hours"}::interval, now(), 'own')`;
-  return { device: id, token: tok, clinic: p.tenant.name, demo: !!p.tenant.demo, login: st.login, session: ses, hours: SESSION_H,
-    user: me({ user: st, perms: new Set(st.perms), tenant: p.tenant } as Ctx) };
+            values (${await sha(ses)}, ${p.tenant_id}, ${id}, ${st.login}, now() + ${OWN_DAYS + " days"}::interval, now(), 'own')`;
+  return { device: id, token: tok, same: !!mine, clinic: p.tenant.name, demo: !!p.tenant.demo, login: st.login, session: ses,
+    hours: OWN_DAYS * 24, user: me({ user: st, perms: new Set(st.perms), tenant: p.tenant } as Ctx) };
 }
 
 // A new PIN on a bound phone: the old one first (5 wrong ones lock the phone, as at sign-in).
@@ -767,8 +826,11 @@ async function newPin(ctx: Ctx, f: any) {
               where id = ${d.id}`;
     throw new E("Текущий ПИН-код указан неверно", 403);
   }
-  const pin = checkNewPin(f.pin);
-  await sql`update dd.devices set pin_hash = ${await makePin(pin)}, fails = 0, locked_until = null where id = ${d.id}`;
+  const pin = checkNewPin(f.pin), h = await makePin(pin);
+  // 3.32.1: one PIN per person — every phone of theirs still connected opens by the new one
+  await sql`update dd.devices set pin_hash = ${h} where tenant_id = ${ctx.tenant.id} and kind = 'phone' and login = ${d.login}
+            and not revoked and pin_hash is not null`;
+  await sql`update dd.devices set pin_hash = ${h}, fails = 0, locked_until = null where id = ${d.id}`;
   return { ok: true, message: "ПИН-код изменён" };
 }
 

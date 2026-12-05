@@ -4,7 +4,9 @@
    director; in the demo a demo clinic of this computer) and shows the QR at once. A computer outside the clinic's network
    joins by a code a connected one makes.
    3.18.3: «Подключить мой телефон» first — a one-time QR of the employee signed in here: the camera of the phone opens it, the
-   person makes up a PIN of their own, and that phone is theirs. The clinic's QR with a PIN made at the computer is second. */
+   person makes up a PIN of their own, and that phone is theirs. The clinic's QR with a PIN made at the computer is second.
+   3.32.1: someone with a PIN types that one (no new PIN); the phone stays signed in 30 days since its last use; the app on the
+   home screen reads the QR itself («Сканировать QR-код»). */
 const SP_PIN = "«Мой профиль» → «Мой телефон» → «ПИН для общего QR клиники»";
 /* 3.25: every employee binds their own phone (the phone shows what their position has there) */
 const spMine = () => !!(ME && ME.login);
@@ -22,9 +24,9 @@ async function spPair(box) {
   const until = Date.now() + (r.minutes || 15) * 60000;
   box.innerHTML = `<div class="sp-qr sp-mine"><img src="${r.qr}" alt="Ваш QR-код для телефона">
     <div><ol class="sp-steps">
-        <li>Откройте <b>обычную камеру</b> телефона, наведите на этот QR-код и нажмите на ссылку.</li>
-        <li>Придумайте <b>свой ПИН из 6 цифр</b> и повторите его. Телефон запомнит, что он ваш${r.name ? ` (${esc(r.name)})` : ""}.</li>
-        <li>Дальше приложение на этом телефоне открывается только вашим ПИН-кодом. «Поделиться» → «На экран Домой» — как приложение.</li></ol>
+        <li>Наведите <b>камеру</b> телефона на этот QR-код и нажмите на ссылку. Склад уже на экране «Домой» — откройте его и нажмите «Сканировать QR-код».</li>
+        <li>Введите <b>свой ПИН-код</b>. Нет ПИН-кода — придумайте его из 6 цифр. Телефон запомнит, что он ваш${r.name ? ` (${esc(r.name)})` : ""}.</li>
+        <li>Дальше склад на этом телефоне открывается сразу — вход сохраняется 30 дней с последнего открытия. «Поделиться» → «На экран Домой» — как приложение.</li></ol>
       <p class="hint sp-left" data-left></p>
       <div class="row"><button class="btn ghost small" data-new>Новый QR-код</button></div></div></div>`;
   const left = $("[data-left]", box), img = $("img", box);
@@ -42,7 +44,7 @@ async function spPair(box) {
 
 /* «Мой профиль» and the tab: the block «Подключить мой телефон» (one press — the QR) */
 function spMyPhoneHtml(id) {
-  return `<p class="hint">Наведите камеру телефона на ваш личный QR-код и придумайте свой ПИН из 6 цифр — больше ничего не нужно.
+  return `<p class="hint">Наведите камеру телефона на ваш личный QR-код и введите свой ПИН-код (нет его — придумайте) — больше ничего не нужно.
     Войти можно и логином и паролем программы. Забыли ПИН или новый телефон — подключите ещё раз.</p>
     <div id="${id}"><div class="row"><button class="btn" data-pair>Подключить мой телефон</button></div></div>`;
 }

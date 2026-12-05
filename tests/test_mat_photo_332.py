@@ -9,6 +9,7 @@ only a «stock_edit» right does (the stock manager, the управляющий,
 import base64
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -354,7 +355,7 @@ check("… nothing waits for the reading: by hand without a photo", "Запол�
 check("the styles: no motion for whoever asked for less", "@media (prefers-reduced-motion:reduce){.mp-bar i{animation:none" in css)
 check("… the new rules before the narrowest phone's (the last ones win)",
       css.index(".mp-box{") < css.index("/* the narrowest phone (320 px):"))
-check("the app's files are new for every phone", 'const V = "dd-stock-15";' in sw)
+check("the app's files are new for every phone", int(re.search(r'const V = "dd-stock-(\d+)";', sw).group(1)) >= 15)
 check("visual QA: the manager's «Новый материал» — the box, the reading, the card filled",
       all(x in vq for x in ('look("phone/manager-newmat")', 'look("phone/manager-newmat-reading")', 'look("phone/manager-newmat-filled")',
                             "def package_jpg()", "await newmat_flow(t, page, look, size, theme)")))
