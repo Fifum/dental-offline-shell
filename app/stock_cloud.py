@@ -89,7 +89,8 @@ TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_move
           "shift_marks",  # 3.26: «Я на месте» / «Ухожу» of the phones
           "staff_tasks",  # 3.27: «Задачи» — a phone sees its own and the ones its person set (every one with tasks_assign)
           "shift_days", "shift_checks",  # 3.29: «Моя смена» — each phone sees only its own person's days and ticks
-          "stock_orders")  # 3.30: the order of a purchase approved on a phone is written by the cloud (no phone pulls them)
+          "stock_orders",  # 3.30: the order of a purchase approved on a phone is written by the cloud (no phone pulls them)
+          "instrument_moves")  # 3.33: «Инструменты» — where the instruments are; a phone writes one off («Сломан или затупился»)
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")  # what the phone's `can` reads
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 STAFF_V = 3            # 3.25: the list of the staff — everyone active, every right, the password's hash

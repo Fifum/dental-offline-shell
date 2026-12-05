@@ -41,7 +41,7 @@ BROWSER_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp"}  # shown as they are
 ALLOWED = IMAGE_EXT | {".dcm", ".pdf", ".stl"}
 MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp",
         ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff", ".dcm": "application/dicom",
-        ".pdf": "application/pdf", ".stl": "model/stl"}
+        ".pdf": "application/pdf", ".stl": "model/stl", ".mp4": "video/mp4"}
 MAX_BYTES = 15 * 1024 * 1024
 THUMB = 320
 STOCK_OWNER = "_stock"      # 3.10: the «patient» of the stock photos
@@ -116,6 +116,10 @@ def make_previews(path: Path, ext: str) -> dict:
     from PIL import Image, ImageOps  # noqa: PLC0415
     base = path.with_suffix("")
     info = {"width": None, "height": None, "meta": {}, "view": None}
+    if ext == ".mp4":  # 3.33: a video of a card — its poster frame is the preview (made on every computer it reaches)
+        import media  # noqa: PLC0415
+        media.poster(path, base.parent / (base.name + ".thumb.jpg"))
+        return info
     if ext not in IMAGE_EXT and ext != ".dcm":
         return info
     if ext == ".dcm":
@@ -284,6 +288,43 @@ class Files:
                        "application/pdf", len(data), sha, None, None, "{}", _now(), who or "", _now()))
         return self.get_row(fid)
 
+    def add_stock_video(self, path, name, info, who="", owner=STOCK_OWNER) -> dict:
+        """3.33: a video of a card, already made small (media.compress): moved into the files of the stock as <id>.mp4, its
+        poster frame is the preview. A video put in twice is the same row."""
+        path = Path(path)
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        sha, size = h.hexdigest(), path.stat().st_size
+        dup = self.db.one("SELECT id FROM patient_files WHERE patient_id=? AND sha256=? AND deleted=0", (owner, sha))
+        if dup:
+            return self.get_row(dup["id"])
+        fid = "F-" + uuid.uuid4().hex[:12]
+        dst = _pdir(owner) / (fid + ".mp4")
+        shutil.move(str(path), str(dst))
+        make_previews(dst, ".mp4")
+        meta = json.dumps({"dur": (info or {}).get("dur")}, ensure_ascii=False)
+        with self.db.tx() as c:
+            c.execute("""INSERT INTO patient_files(id, patient_id, kind, title, tooth, taken_at, note, orig_name, ext, mime, size,
+                         sha256, width, height, meta, created_at, created_by, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (fid, owner, "video", Path(str(name or "видео")).stem[:200], "", None, "", str(name or "")[:200], ".mp4",
+                       "video/mp4", size, sha, (info or {}).get("w"), (info or {}).get("h"), meta, _now(), who or "", _now()))
+        return self.get_row(fid)
+
+    def stock_file_path(self, fid, owner=STOCK_OWNER):
+        """3.33: (path, mime) of a file of the stock that is whole on this computer — what /media/<id> sends; None — not here."""
+        r = self.db.one("SELECT * FROM patient_files WHERE id=? AND deleted=0", (str(fid or ""),))
+        if not r or r["patient_id"] != owner:
+            return None
+        p = _pdir(owner) / (r["id"] + (r["ext"] or ""))
+        try:
+            if not p.is_file() or (r["size"] and p.stat().st_size != r["size"]):
+                return None
+        except OSError:
+            return None
+        return str(p), r["mime"] or MIME.get(r["ext"] or "", "application/octet-stream")
+
     def stock_thumbs(self, ids) -> dict:
         """Small previews of stock photos only (never a patient's file, whatever id is asked for)."""
         ids = [str(x) for x in list(ids or [])[:300] if x]
@@ -309,8 +350,11 @@ class Files:
         return r
 
     def content(self, fid, which="view") -> dict:
-        """The file for the viewer: which = view | thumb | orig. Returned as a data: URL."""
+        """The file for the viewer: which = view | thumb | orig. Returned as a data: URL (3.33: a video — its signed address)."""
         r = self.get_row(fid)
+        if r["ext"] == ".mp4" and which != "thumb":
+            import media  # noqa: PLC0415
+            return {"id": fid, "name": r["orig_name"], "mime": "video/mp4", "url": media.url(fid), "video": True}
         d = _pdir(r["patient_id"])
         orig = d / (fid + r["ext"])
         cand = {"thumb": [d / f"{fid}.thumb.jpg"], "view": [d / f"{fid}.view.png", d / f"{fid}.view.jpg", orig], "orig": [orig]}[which]

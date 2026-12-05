@@ -186,6 +186,47 @@ def save_file(p, data: bytes):
     _whole.pop(str(p), None)
 
 
+# 3.33: a video of a card is 10–60 MB — it goes in parts (the cloud server takes 40 MB a request, p2p answers in JSON)
+PART = 16 * 1024 * 1024
+
+
+def parts(size) -> int:
+    return max(1, -(-int(size or 0) // PART))
+
+
+def save_parts(p, sha, pieces) -> bool:
+    """Write a file received in parts (`pieces` yields bytes, None — a part is not there yet): a .part on the disk first, the
+    file takes its place only when it is whole and its checksum matches. False — not whole (taken again later)."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    part = p.with_name(p.name + ".part")
+    h = hashlib.sha256()
+    try:
+        with open(part, "wb") as f:
+            for data in pieces:
+                if data is None:
+                    raise FileNotFoundError
+                h.update(data)
+                f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    except FileNotFoundError:
+        part.unlink(missing_ok=True)
+        return False
+    if h.hexdigest() != sha:
+        log.warning("file %s: checksum mismatch", p.name)
+        part.unlink(missing_ok=True)
+        return False
+    os.replace(part, p)
+    _whole.pop(str(p), None)
+    return True
+
+
+def read_part(p, i) -> bytes:
+    with open(p, "rb") as f:
+        f.seek(i * PART)
+        return f.read(PART)
+
+
 class Http:
     def __init__(self, url, token=""):
         import requests
@@ -450,13 +491,21 @@ class Cloud:
         for it in items:
             p = self._file_path(it["row"])
             if it["row"].get("sha256") and file_whole(p, it["row"]):  # В15: a damaged file never becomes the shared copy
-                want[keys.blob_id(it["row"]["sha256"])] = p
+                sha, n = it["row"]["sha256"], parts(p.stat().st_size)
+                if n == 1:
+                    want[keys.blob_id(sha)] = (p, None)
+                else:  # 3.33: a big video goes as parts, each a blob of its own
+                    for i in range(n):
+                        want[keys.blob_id(f"{sha}#{i}")] = (p, i)
         if not want:
             return
-        have = set(h.post("/v1/blob_has", {"ids": list(want)})["have"])
-        for bid, p in want.items():
+        ids = list(want)
+        have = set()
+        for k in range(0, len(ids), 500):
+            have |= set(h.post("/v1/blob_has", {"ids": ids[k:k + 500]})["have"])
+        for bid, (p, i) in want.items():
             if bid not in have:
-                h.put_blob(bid, keys.seal(p.read_bytes(), bid))
+                h.put_blob(bid, keys.seal(p.read_bytes() if i is None else read_part(p, i), bid))
 
     def _fetch_files(self, h, keys):
         """Download files of patient cards that other computers added (rows arrived, files not yet here)."""
@@ -469,17 +518,31 @@ class Cloud:
             p = self._file_path(r)
             if file_whole(p, r):  # В15: a file cut by a power cut is taken again
                 continue
-            bid = keys.blob_id(r["sha256"])
-            try:
-                data = keys.open(h.get_blob(bid), bid)
-            except CloudError as e:
-                if e.code == 404:
-                    continue  # the other computer has not sent it yet
-                raise
-            if hashlib.sha256(data).hexdigest() != r["sha256"]:
-                log.warning("file %s: checksum mismatch", r["id"])
-                continue
-            save_file(p, data)
+            if parts(r.get("size")) > 1:  # 3.33: a big video comes in parts
+                def pieces(r=r):
+                    for i in range(parts(r.get("size"))):
+                        pid = keys.blob_id(f"{r['sha256']}#{i}")
+                        try:
+                            yield keys.open(h.get_blob(pid), pid)
+                        except CloudError as e:
+                            if e.code == 404:
+                                yield None
+                                return
+                            raise
+                if not save_parts(p, r["sha256"], pieces()):
+                    continue
+            else:
+                bid = keys.blob_id(r["sha256"])
+                try:
+                    data = keys.open(h.get_blob(bid), bid)
+                except CloudError as e:
+                    if e.code == 404:
+                        continue  # the other computer has not sent it yet
+                    raise
+                if hashlib.sha256(data).hexdigest() != r["sha256"]:
+                    log.warning("file %s: checksum mismatch", r["id"])
+                    continue
+                save_file(p, data)
             try:
                 files.make_previews(p, r.get("ext") or "")
             except Exception as e:  # noqa: BLE001

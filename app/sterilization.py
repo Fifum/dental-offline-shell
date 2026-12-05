@@ -2,9 +2,13 @@
 
 Inspections ask for this journal on paper; the program keeps it and prints it for any period. A cycle
 with a failed indicator is marked «брак»: its load must be sterilized again.
+
+3.33: a cycle names the sets of instruments of its load (`sets`, their ids): `on_saved` (instruments.Instruments.on_cycle)
+makes them sterile until the cycle's day + their days, or — «брак» — marks them to be sterilized again.
 """
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import date, datetime
 
@@ -42,7 +46,12 @@ class Sterilization:
         self.db = db
         with db._lock:
             db.conn.executescript(SCHEMA)
+            if "sets" not in {r[1] for r in db.conn.execute("PRAGMA table_info(steril_cycles)")}:  # 3.33: the sets of the load
+                db.conn.execute("ALTER TABLE steril_cycles ADD COLUMN sets TEXT")
             db.conn.commit()
+
+    on_saved = None  # 3.33: callable(cycle row, user) — the sets of the load become sterile (or «брак»)
+    sets_named = None  # 3.33: callable() → {set id: «ИН-Н03 Набор терапевтический № 3»} for the journal's rows
 
     def options(self) -> dict:
         eq = []
@@ -71,8 +80,15 @@ class Sterilization:
             sql += " AND sterilizer=?"
             args.append(sterilizer)
         rows = self.db.q(sql + " ORDER BY at DESC, cycle_no DESC", args)
+        named = self.sets_named() if self.sets_named else {}
         for r in rows:
             r["chem_text"], r["bio_text"] = INDICATOR.get(r["chem"] or "", r["chem"]), INDICATOR.get(r["bio"] or "", r["bio"])
+            try:
+                ids = [i for i in json.loads(r.get("sets") or "[]") if isinstance(i, str)]
+            except ValueError:
+                ids = []
+            r["sets"] = ids
+            r["set_names"] = [named[i] for i in ids if i in named]
         return {"from": a, "to": b, "rows": rows, "count": len(rows), "failed": sum(1 for r in rows if r["result"] == "брак"),
                 "packs": sum(int(r["packs"] or 0) for r in rows)}
 
@@ -99,6 +115,9 @@ class Sterilization:
             "result": "брак" if "fail" in (chem, bio) else "годно",
             "operator": str(f.get("operator") or who or "").strip()[:120], "note": str(f.get("note") or "").strip()[:500],
         }
+        if "sets" in f:  # 3.33: the sets of instruments in the load
+            sets = [str(x)[:40] for x in (f.get("sets") or []) if x][:100]
+            vals["sets"] = json.dumps(list(dict.fromkeys(sets)), ensure_ascii=False)
         cid = f.get("id")
         with self.db.tx() as c:
             if cid:
@@ -116,7 +135,10 @@ class Sterilization:
             with self.db.tx() as c:  # numbering per sterilizer and year
                 n = self.next_no(sterilizer, int(at[:4]))
                 c.execute("UPDATE steril_cycles SET cycle_no=? WHERE id=?", (n, cid))
-        return self.db.one("SELECT * FROM steril_cycles WHERE id=?", (cid,))
+        row = self.db.one("SELECT * FROM steril_cycles WHERE id=?", (cid,))
+        if self.on_saved and row.get("sets"):
+            self.on_saved(row, who)
+        return row
 
     def delete(self, cid: str) -> bool:
         with self.db.tx() as c:

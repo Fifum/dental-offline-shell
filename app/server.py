@@ -6,6 +6,7 @@ HTTP  :8765  — UI files, /api/<method> (data), /auth/<method> (login, staff), 
                GET /p2p/upd/<sha256> (3.12: a checked update file for another computer of the clinic)
 UDP   :8766  — answers "who is there?" broadcasts: this computer's node id and the clinic id (no patient data)
 HTTPS :8767  — 3.19: only the stock app of the phones (/s/...), with the certificate of the clinic (clinic_ca.py)
+GET /media/<file>?e&s, /s/media/… — 3.33: a video or an instruction of a card by a short-lived signed address (media.py)
 
 3.19: /s/ — the stock app of a phone on the clinic's Wi-Fi, without the internet (the files of phone/, the same as on Vercel;
 its API /s/api/p/... is answered by phone_lan.py). On http (:8765) there is no camera scanner (a phone's browser gives the
@@ -352,6 +353,9 @@ class ClinicServer:
 
             def do_GET(self):
                 p = self.path.split("?")[0].split("#")[0]
+                if p.startswith(("/media/", "/s/media/")):  # 3.33: a video or an instruction of a card, by a signed address
+                    import media
+                    return media.serve(self, p, srv.api._files.stock_file_path)
                 if p == "/s" or p.startswith("/s/"):
                     return self._phone_get(p)
                 if self.secure:  # the https port is only for the stock app

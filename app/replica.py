@@ -86,6 +86,7 @@ TABLES = [
     T("equipment", title="Оборудование"),
     T("equipment_events", intpk=True, title="Обслуживание оборудования"),
     T("equipment_docs", title="Документ оборудования"),  # 3.13: the documents and photos of the equipment card
+    T("instrument_moves", title="Движение инструментов"),  # 3.33: «Инструменты» — how many came, went where, were written off
     # 3.15: the section «Оборудование» — receipts, moves, service requests, the service schedule, the purchase plan
     T("equipment_receipts", title="Поступление оборудования"),
     T("equipment_moves", title="Перемещение оборудования"),
@@ -229,7 +230,9 @@ def install(db):
 #  * the new columns are filled from the last synced copy of the row (sync_rows.base keeps the whole row as it came);
 #  * every peer and the cloud are asked for everything again: versions already here are skipped at once, the rows of the
 #    new tables arrive.
-CATCHUP = "3.30"  # 3.30: stock_orders from the cloud of the stock — the order of a purchase approved on a phone, which a
+CATCHUP = "3.33"  # 3.33: «Инструменты» — instrument_moves, the section, sets and sterility of equipment, the videos of the
+                  # cards (equipment_docs / material_docs.media), the sets of a cycle of the sterilization journal;
+                  # 3.30: stock_orders from the cloud of the stock — the order of a purchase approved on a phone, which a
                   # computer still on 3.29 skipped (it did not take that table from the cloud);
                   # 3.29: shift_days, shift_checks and time_marks.break_min of «Моя смена» on the phone;
                   # 3.28: users.writeoff_approve — «Может утверждать списания» a computer still on 3.27 dropped;
@@ -249,10 +252,15 @@ CATCHUP_COLS = {"materials": ["photo_id",
                               # 3.15: the accounting, someone else's property, the person responsible, the quantity
                               "accounting", "contractor", "use_start", "use_end", "contract_no", "receipt_id",
                               "responsible_login", "qty", "disposal_responsible", "disposal_basis",
-                              "pic"],  # 3.18: the picture the AI chose
+                              "pic",  # 3.18: the picture the AI chose
+                              # 3.33: «Инструменты»
+                              "section", "ins_kind", "unit", "steril_mode", "steril_pack", "steril_days", "set_items",
+                              "set_state", "sterile_until", "set_cycle"],
                 "equipment_events": ["data"],
                 # 3.16: the documents' number, date, term, counterparty and archive; the regulation of a plan of service
-                "equipment_docs": ["number", "doc_date", "valid_until", "counterparty", "archived", "updated_at"],
+                "equipment_docs": ["number", "doc_date", "valid_until", "counterparty", "archived", "updated_at",
+                                   "media"],  # 3.33: the duration and size of a video, the pages of an instruction
+                "material_docs": ["media"], "steril_cycles": ["sets"],  # 3.33
                 "equipment_plans": ["reg_id"],
                 "users": ["phone_pin_hash", "phone_pin_at",  # 3.13: the PIN of the stock app on a phone
                           "writeoff_approve"],  # 3.28: «Может утверждать списания» of one employee

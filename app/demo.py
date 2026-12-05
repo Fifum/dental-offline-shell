@@ -447,3 +447,88 @@ def ensure_crm(db):
                 c.execute("""INSERT OR IGNORE INTO expenses(id, date, category, amount, method, person, period, comment, source, user_name, created_at)
                              VALUES(?,?,?,?,?,?,?,?,?,?,?)""", (f"demo_ad{n}", today.replace(day=1).isoformat(), "Реклама", amount,
                                                                 "Безналичный перевод", None, None, f"Реклама: {src}", src, "Демо", now))
+
+DEMO_PLACES = [("demo_l1", "Кабинет терапии № 1", "cabinet"), ("demo_l2", "Кабинет терапии № 2", "cabinet"),
+               ("demo_l3", "Стерилизационная", "store"), ("demo_l4", "Кабинет хирургии", "cabinet")]
+DEMO_INSTRUMENTS = [  # id, number, name, kind, unit, manufacturer, places {place: qty}, mode, pack
+    ("i1", "ИН-0001", "Зеркало стоматологическое № 5, плоское", "Ручные", "шт", "Hu-Friedy", {"demo_l1": 6, "demo_l2": 6, "demo_l3": 12}),
+    ("i2", "ИН-0002", "Зонд стоматологический угловой", "Ручные", "шт", "Двусторонний, № 23/6", {"demo_l1": 5, "demo_l2": 5, "demo_l3": 10}),
+    ("i3", "ИН-0003", "Пинцет стоматологический изогнутый", "Ручные", "шт", "", {"demo_l1": 4, "demo_l2": 4, "": 10}),
+    ("i4", "ИН-0004", "Экскаватор двусторонний № 17", "Ручные", "шт", "", {"demo_l1": 3, "demo_l2": 3, "": 2}),
+    ("i5", "ИН-0005", "Щипцы для удаления моляров верхней челюсти", "Хирургические", "шт", "Правые, клюв с шипом", {"demo_l4": 4}),
+    ("i6", "ИН-0006", "Наконечник угловой 1:1", "Наконечники", "шт", "NSK", {"demo_l1": 3, "demo_l2": 3}),
+    ("i7", "ИН-0007", "Насадки для ультразвукового скалера G1–G4", "Насадки", "компл.", "", {"demo_l2": 3}),
+]
+DEMO_SETS = [  # id, number, name, place, state, days to the end of sterility (None — not sterile), contents
+    ("n1", "ИН-Н01", "Набор терапевтический № 1", "demo_l1", "sterile", 19, [("i1", 1), ("i2", 1), ("i3", 1), ("i4", 1)]),
+    ("n2", "ИН-Н02", "Набор терапевтический № 2", "demo_l1", "sterile", 19, [("i1", 1), ("i2", 1), ("i3", 1), ("i4", 1)]),
+    ("n3", "ИН-Н03", "Набор терапевтический № 3", "demo_l3", "processing", None, [("i1", 1), ("i2", 1), ("i3", 1), ("i4", 1)]),
+    ("n4", "ИН-Н04", "Набор терапевтический № 4", "demo_l2", "sterile", 2, [("i1", 1), ("i2", 1), ("i3", 1)]),
+    ("n5", "ИН-Н05", "Набор хирургический № 1", "demo_l4", "sterile", 12, [("i5", 2), ("i1", 1)]),
+]
+DEMO_HOW = [  # equipment or set, title, seconds, MB, author, days ago, kind
+    ("i1", "Предстерилизационная очистка: замочить, щётка, промыть", 84, 18, "Петрова А. В.", 3, "video"),
+    ("i1", "Упаковка в крафт-пакет и маркировка", 48, 11, "", 7, "video"),
+    ("i1", "Как понять, что зеркало пора заменить", 70, 15, "", 21, "video"),
+    ("i1", "Инструкция производителя по обработке", 0, 1.2, "", 30, "manual"),
+    ("i2", "Обработка зонда после приёма", 84, 17, "", 9, "video"), ("i2", "Инструкция по обработке", 0, 0.9, "", 30, "manual"),
+    ("i3", "Инструкция по обработке", 0, 0.8, "", 30, "manual"),
+    ("i5", "Обработка щипцов после удаления", 123, 24, "Петрова А. В.", 5, "video"), ("i5", "Инструкция по эксплуатации", 0, 2.1, "", 30, "manual"),
+    ("i6", "Смазка и чистка наконечника", 112, 21, "", 4, "video"), ("i6", "Инструкция NSK по уходу", 0, 3.4, "", 40, "manual"),
+    ("n3", "Упаковка набора в крафт-пакет", 48, 10, "", 6, "video"),
+    ("e3", "Загрузка автоклава и запуск цикла", 95, 19, "", 12, "video"), ("e3", "Инструкция по эксплуатации", 0, 4.2, "", 60, "manual"),
+]
+
+
+def ensure_instruments(stock):
+    """3.33: the section «Инструменты» of the demo — instruments with their places, sets and their sterility, a cycle of the
+    journal, videos and instructions (rows only: the demo has no clips of its own, the player says so)."""
+    import json as _json
+    db = stock.db
+    if not db.one("SELECT 1 AS x FROM equipment WHERE id='demo_e1'") or db.one("SELECT 1 AS x FROM equipment WHERE id='demo_i1'"):
+        return
+    today = date.today()
+    with db.tx() as c:
+        for lid, name, kind in DEMO_PLACES:
+            if not c.execute("SELECT 1 FROM stock_locations WHERE name=?", (name,)).fetchone():
+                c.execute("INSERT OR IGNORE INTO stock_locations(id, name, kind, branch_id, chair, active, sort, comment, created_at, updated_at) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)", (lid, name, kind, "", "", 1, 0, "", utcnow(), utcnow()))
+        loc = {r["name"]: r["id"] for r in [dict(x) for x in c.execute("SELECT id, name FROM stock_locations")]}
+        lid = {k: loc.get(n, k) for k, n, _ in DEMO_PLACES}
+        for iid, num, name, kind, unit, man, places in DEMO_INSTRUMENTS:
+            total = sum(places.values())
+            c.execute("""INSERT INTO equipment(id, inv_number, name, category, model, serial, location, responsible, purchase_date, price,
+                         warranty_until, next_service, status, comment, created_at, section, ins_kind, unit, steril_mode, steril_pack,
+                         steril_days, qty, accounting, manufacturer) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      ("demo_" + iid, num, name, "Медицинские инструменты", "", "", "", "", "2025-02-10", 0, "", "", "in_use", "",
+                       utcnow(), "instrument", kind, unit, "Автоклав 134 °C, 5 мин", "крафт-пакет", 20, total, "qty", man))
+            for k, q in places.items():
+                c.execute("INSERT INTO instrument_moves(id, equipment_id, kind, from_loc, to_loc, qty, reason, at, user_name, created_at) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)", (f"demo_im_{iid}_{k or 'main'}", "demo_" + iid, "receipt", "", lid.get(k, k) if k else "",
+                                                           q, "Поставлено на учёт", "2025-02-10", "Демо", utcnow()))
+        c.execute("INSERT INTO instrument_moves(id, equipment_id, kind, from_loc, to_loc, qty, reason, at, user_name, created_at) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?)", ("demo_im_w1", "demo_i4", "writeoff", "", "", 1, "Затупился",
+                                                   (today - timedelta(days=8)).isoformat(), "Демо", utcnow()))
+        c.execute("INSERT INTO instrument_moves(id, equipment_id, kind, from_loc, to_loc, qty, reason, at, user_name, created_at) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?)", ("demo_im_w0", "demo_i4", "receipt", "", "", 1, "Поставлено на учёт",
+                                                   "2025-02-10", "Демо", utcnow()))
+        cyc_day = (today - timedelta(days=1)).isoformat()
+        sets = []
+        for sid, num, name, place, state, left, items in DEMO_SETS:
+            until = (today + timedelta(days=left)).isoformat() if left is not None else None
+            sets.append("demo_" + sid)
+            c.execute("""INSERT INTO equipment(id, inv_number, name, category, location, location_id, status, comment, created_at, price, section,
+                         unit, set_items, set_state, sterile_until, set_cycle, qty, accounting) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      ("demo_" + sid, num, name, "Медицинские инструменты", "", lid[place], "in_use", "", utcnow(), 0, "set", "набор",
+                       _json.dumps([{"id": "demo_" + i, "qty": q} for i, q in items]), state, until,
+                       "demo_sc1" if state == "sterile" and left == 19 else None, 1, "qty"))
+        c.execute("""INSERT OR IGNORE INTO steril_cycles(id, at, sterilizer, cycle_no, method, program, temp, pressure, minutes, chem, bio,
+                     load, packs, result, operator, note, created_at, created_by, updated_at, sets) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                  ("demo_sc1", f"{cyc_day} 09:40", "Автоклав № 1", 214, "Паровой (автоклав)", "134 °C, 0,21 МПа, 5 мин", 134, 0.21, 5,
+                   "ok", "", "Наборы терапевтические № 1, 2", 2, "годно", "Петрова А. В.", "", utcnow(), "Демо", utcnow(),
+                   _json.dumps(["demo_n1", "demo_n2"])))
+        for n, (oid, title, sec, mb, who, ago, kind) in enumerate(DEMO_HOW):
+            media = {"dur": sec, "size": int(mb * 1024 * 1024)} if kind == "video" else {"size": int(mb * 1024 * 1024), "pages": 4 + n % 5}
+            c.execute("""INSERT INTO equipment_docs(id, equipment_id, kind, title, file_id, created_by, created_at, deleted, media)
+                         VALUES(?,?,?,?,?,?,?,0,?)""", (f"demo_ed{n}", "demo_" + oid, kind, title, f"demo_f{n}", who,
+                                                        f"{(today - timedelta(days=ago)).isoformat()} 12:00:00", _json.dumps(media)))

@@ -434,6 +434,11 @@ class DB:
                             "DELETE FROM materials WHERE id LIKE 'demo_%'", "DELETE FROM suppliers WHERE id LIKE 'demo_%'",
                             "DELETE FROM equipment_events WHERE equipment_id LIKE 'demo_%'",
                             "DELETE FROM equipment WHERE id LIKE 'demo_%'",
+                            # 3.33 «Инструменты»: the demo's places, moves and cycle (its documents and their files go
+                            # with the leftovers of demo_sandbox, which removes the files too)
+                            "DELETE FROM instrument_moves WHERE equipment_id LIKE 'demo_%'",
+                            "DELETE FROM steril_cycles WHERE id LIKE 'demo_%'",
+                            "DELETE FROM stock_locations WHERE id LIKE 'demo_%'",
                             # demo accounting, shifts and marketing (patients are gone, so are their sources and calls)
                             "DELETE FROM expenses WHERE id LIKE 'demo_%'", "DELETE FROM work_shifts WHERE user_name='Демо'",
                             "DELETE FROM salary_schemes WHERE person IN ('d:11','d:12','d:13','d:14','d:15')",

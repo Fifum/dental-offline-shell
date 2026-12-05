@@ -133,14 +133,15 @@ EQ_DOC_KINDS = {"contract": "Договор купли-продажи", "waybill
                 # 3.16 «Документы» (mockup 13)
                 "lease_contract": "Договор аренды или лизинга", "service_contract": "Договор на обслуживание",
                 "manual": "Инструкция по эксплуатации", "cert": "Сертификат соответствия", "license": "Лицензия или разрешение",
-                "report": "Отчёт или заключение", "other": "Другое"}
+                "report": "Отчёт или заключение", "other": "Другое",
+                "video": "Видео"}  # 3.33: «Как обрабатывать» — a video of the clinic (media.py)
 EQ_DOC_MAIN = ["contract", "waybill", "act", "passport", "reg", "warranty", "service_act", "photo"]   # «Документы (n/8)»
 # 3.16: the categories of the section «Документы» (the photos live in the card's gallery, not here)
 EQ_DOC_CATS = {"contracts": ("Договоры", ("contract", "lease_contract", "service_contract", "waybill")),
                "acts": ("Акты", ("act", "service_act")), "passports": ("Паспорта / инструкции", ("passport", "manual")),
                "certs": ("Сертификаты", ("cert", "reg")), "warranty": ("Гарантии", ("warranty",)),
                "licenses": ("Лицензии / разрешения", ("license",)), "reports": ("Отчёты и заключения", ("report",)),
-               "other": ("Прочие", ("other",))}
+               "video": ("Видео", ("video",)), "other": ("Прочие", ("other",))}
 EQ_DOC_COLS_316 = ("number TEXT", "doc_date TEXT", "valid_until TEXT", "counterparty TEXT", "archived INTEGER DEFAULT 0", "updated_at TEXT")
 DOC_SOON_DAYS = 30
 # the money of a piece of equipment: only someone with «Бухгалтерия» sees it, and only they may change it
@@ -222,7 +223,8 @@ MAT_NEW_COLS = ("number TEXT", "manufacturer TEXT", "description TEXT", "form TE
                 "opt_qty REAL DEFAULT 0", "lead_days INTEGER DEFAULT 0", "supplier_id TEXT")
 MAT_TEXT = {"manufacturer": 120, "description": 200, "form": 120, "shelf_life": 80, "storage": 200}
 MAT_DOC_KINDS = {"reg": "Регистрационное удостоверение", "cert": "Сертификат или декларация", "manual": "Инструкция",
-                 "msds": "Паспорт безопасности", "waybill": "Накладная", "photo": "Фото", "other": "Другое"}
+                 "msds": "Паспорт безопасности", "waybill": "Накладная", "photo": "Фото", "other": "Другое",
+                 "video": "Видео"}  # 3.33: «Как обрабатывать»
 ORDER_STATUS = {"ordered": "Заказан", "partial": "Получен частично", "received": "Получен", "cancelled": "Отменён"}
 ORDER_OPEN = ("ordered", "partial")
 REQ_OPEN = ("new", "accepted", "partial")   # stock_flow.OPEN: the cabinets' requests still to be issued — the reserve
@@ -539,6 +541,14 @@ class Stock:
             for col in EQ_DOC_COLS_316:  # 3.16 «Документы»: the number, the date, the term, the counterparty, the archive
                 if col.split()[0] not in dcols:
                     db.conn.execute(f"ALTER TABLE equipment_docs ADD COLUMN {col}")
+            from instruments import EQ_COLS as INS_COLS  # 3.33: «Инструменты» — the section of a card, its sets and sterility
+            ecols = {r[1] for r in db.conn.execute("PRAGMA table_info(equipment)")}
+            for col in INS_COLS:
+                if col.split()[0] not in ecols:
+                    db.conn.execute(f"ALTER TABLE equipment ADD COLUMN {col}")
+            for t in ("equipment_docs", "material_docs"):  # 3.33: the duration, size and pages of a video or an instruction
+                if "media" not in {r[1] for r in db.conn.execute(f"PRAGMA table_info({t})")}:
+                    db.conn.execute(f"ALTER TABLE {t} ADD COLUMN media TEXT")
             mcols = {r[1] for r in db.conn.execute("PRAGMA table_info(materials)")}
             for col in MAT_NEW_COLS:  # 3.14: the material card
                 if col.split()[0] not in mcols:
@@ -1757,8 +1767,11 @@ class Stock:
             r["money"] = False
         return e
 
-    def equipment_list(self, q="", show_written_off=False, money=True):
+    def equipment_list(self, q="", show_written_off=False, money=True, section=""):
+        """3.33: `section` «» — the equipment (without the instruments and sets of «Инструменты»), «all» — every row."""
         rows = self.db.q("SELECT * FROM equipment ORDER BY CASE status WHEN 'written_off' THEN 1 ELSE 0 END, location, name")
+        if section != "all":
+            rows = [r for r in rows if (r.get("section") or "") == section]
         today = date.today().isoformat()
         last = {r["equipment_id"]: r["d"] for r in self.db.q(  # 3.14: «Инвентаризация → Оборудование»
             "SELECT equipment_id, MAX(date) AS d FROM equipment_events WHERE kind='inventory' GROUP BY equipment_id")}
@@ -1905,6 +1918,8 @@ class Stock:
                              price, warranty_until, next_service, status, comment, id, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                           (*vals, eid, _now()))
                 c.execute(ev, (eid, "created", today, f"Инв. № {inv}" + (f" · {loc}" if loc else ""), user, _now()))
+            if not old:
+                extra["section"] = ""  # 3.33: a new card is never moved into «Инструменты» by the migration
             c.execute(f"UPDATE equipment SET {', '.join(k + '=?' for k in extra)} WHERE id=?", (*extra.values(), eid))
             if amort is not None:
                 c.execute("UPDATE equipment SET in_service=?, useful_months=?, salvage=?, amort_method=? WHERE id=?", (*amort, eid))
@@ -2049,11 +2064,14 @@ class Stock:
         """The next inventory number: the prefix of the last numbered piece goes on (СТ-001 → СТ-002, the width of the
         digits kept); numbers of digits only go on as before (00001 → 00002); the very first one is ОБ-001.
         3.16: a category in an inventory group («Справочники») takes the group's code: СТ-001, СТ-002…"""
-        rows = self.db.q("SELECT inv_number, created_at FROM equipment WHERE COALESCE(inv_number,'')<>'' ORDER BY created_at, rowid")
+        # 3.33: the numbers of «Инструменты» (ИН-0001, ИН-Н01) go on by themselves, never as the next number of equipment
+        rows = self.db.q("SELECT inv_number, created_at FROM equipment WHERE COALESCE(inv_number,'')<>'' "
+                         "AND COALESCE(section,'')='' ORDER BY created_at, rowid")
+        taken = {str(r["inv_number"]).strip() for r in self.db.q("SELECT inv_number FROM equipment WHERE COALESCE(inv_number,'')<>''")}
         grp = next((g for g in self.eq_groups() if category and category in g["categories"]), None)
         if grp:
             prefix = f"{grp['code']}-"
-            used = {str(r["inv_number"]).strip() for r in rows}
+            used = taken
             same = [m[2] for r in rows if (m := self._INV.match(str(r["inv_number"]).strip())) and m[1] == prefix]
             nxt, width = max((int(n) for n in same), default=0) + 1, max((len(n) for n in same), default=3)
             while f"{prefix}{str(nxt).zfill(width)}" in used:
@@ -2067,7 +2085,7 @@ class Stock:
             prefix = pref[-1][0]
             same = [n for p, n in pref if p == prefix]
             nxt, width = max(int(n) for n in same) + 1, max(len(n) for n in same)
-            used = {str(r["inv_number"]).strip() for r in rows}
+            used = taken
             while f"{prefix}{str(nxt).zfill(width)}" in used:
                 nxt += 1
             return f"{prefix}{str(nxt).zfill(width)}"
@@ -3097,7 +3115,7 @@ class Stock:
         months = [f"{y}-{m:02d}" for m in range(1, 13)]
         amort_y = 0.0
         for e in eqs.values():
-            if e["status"] == "written_off":
+            if e["status"] == "written_off" or (e.get("section") or "") in ("instrument", "set"):  # 3.33: «Инструменты» apart
                 continue
             c = cats.setdefault(e["category"] or "Без категории", {"name": e["category"] or "Без категории", "count": 0, "keep": 0.0, "repairs": 0,
                                                                   "amort": 0.0, "works": 0})
@@ -3579,7 +3597,7 @@ class Stock:
     def eq_refs(self):
         cats = self.eq_categories()
         counts = {r["category"] or "": r["n"] for r in self.db.q(
-            "SELECT category, COUNT(*) AS n FROM equipment WHERE status<>'written_off' GROUP BY category")}
+            "SELECT category, COUNT(*) AS n FROM equipment WHERE status<>'written_off' AND COALESCE(section,'')='' GROUP BY category")}
         life = self.eq_life()
         live = self.db.q("SELECT id, category, manufacturer, model, location_id, ownership, accounting FROM equipment WHERE status<>'written_off'")
         # models: the clinic's list and what the cards already have

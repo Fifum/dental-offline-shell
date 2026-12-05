@@ -42,7 +42,7 @@ import urllib.request
 
 import config
 import replica
-from cloud import CloudError, Keys, clinic_key, file_whole, save_file, set_clinic_key
+from cloud import CloudError, Keys, clinic_key, file_whole, parts, read_part, save_file, save_parts, set_clinic_key
 
 log = logging.getLogger("p2p")
 
@@ -601,6 +601,15 @@ class Node(threading.Thread):
         p = _file_path(r)
         if not file_whole(p, r):  # В15: a damaged file is never given to another computer
             raise P2PError("Файл не найден", 404)
+        if "part" in f:  # 3.33: a big video goes in parts (an older computer asks for the whole file)
+            try:
+                i = int(f.get("part"))
+            except (TypeError, ValueError):
+                raise P2PError("Неверный запрос", 400) from None
+            size = p.stat().st_size
+            if i < 0 or i >= parts(size):
+                raise P2PError("Неверный запрос", 400)
+            return {"data": _b64(read_part(p, i)), "size": size, "part": i}
         return {"data": _b64(p.read_bytes())}
 
     def on_upd_have(self, node, f, ip):
@@ -679,6 +688,25 @@ class Node(threading.Thread):
         for r in rows:
             p = _file_path(r)
             if file_whole(p, r):  # В15: a file cut by a power cut is taken again
+                continue
+            if parts(r.get("size")) > 1:  # 3.33: a big video comes in parts
+                def pieces(r=r):
+                    for i in range(parts(r.get("size"))):
+                        try:
+                            got = call(url, "blob", {"sha": r["sha256"], "part": i}, timeout=120)
+                        except P2PError as e:
+                            if e.code == 404:
+                                yield None
+                                return
+                            raise
+                        yield base64.b64decode(got["data"])
+                        if "part" not in got:  # a computer before 3.33 sent the whole file at once
+                            return
+                if save_parts(p, r["sha256"], pieces()):
+                    try:
+                        files.make_previews(p, r.get("ext") or "")
+                    except Exception as e:  # noqa: BLE001
+                        log.info("previews for %s: %s", r["id"], e)
                 continue
             try:
                 data = base64.b64decode(call(url, "blob", {"sha": r["sha256"]}, timeout=120)["data"])

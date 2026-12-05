@@ -86,6 +86,10 @@ class Api:
         self._perio = Perio(db)
         from files import Files
         self._files = Files(db)
+        from instruments import Instruments  # 3.33: «Инструменты» — instruments, sets, their sterility; videos of the cards
+        self._ins = Instruments(db, self._stock)
+        self._steril.on_saved = lambda row, who: self._ins.on_cycle(row, who)
+        self._steril.sets_named = lambda: {x["id"]: f"{x['inv_number']} {x['name']}" for x in self._ins._set_rows(True)}
         from forms import Forms
         from tablet import Tablets
         self._forms = Forms(db, self._local)
@@ -157,6 +161,7 @@ class Api:
         import demo
         demo.ensure_stock(self._stock)
         demo.ensure_stock_lots(self._stock)
+        demo.ensure_instruments(self._stock)  # 3.33
         self._stock.fill_numbers()  # 3.14: the demo puts its materials in directly
 
     # ------------------------------------------------- stock and equipment --
@@ -335,6 +340,206 @@ class Api:
     def material_doc_open(self, did):
         d = self._stock.material_doc_file(did)
         return {**self._files.stock_photo(d["file_id"]), "title": d["title"]}
+
+    # ---------------------------------------- 3.33 «Инструменты» and «Как обрабатывать» (videos and instructions) --
+    def instruments(self, q="", kind="", place="", media=""):
+        return self._ins.register(q, kind, place, media)
+
+    def instrument(self, eid):
+        e = self._ins.card(eid, money=self._eq_money())
+        perms = set(self._my_perms()[0])
+        e["can_edit"] = "equipment" in perms
+        e["locations"] = [{"id": x["id"], "name": x["name"]} for x in self._stock.locations()]
+        return e
+
+    def instrument_save(self, f):
+        return self.instrument(self._ins.save(f if isinstance(f, dict) else {}, self._who(), self._eq_money()))
+
+    def instrument_receipt(self, f):
+        return self.instrument(self._ins.receipt(f if isinstance(f, dict) else {}, self._who()))
+
+    def instrument_move(self, f):
+        return self.instrument(self._ins.move(f if isinstance(f, dict) else {}, self._who()))
+
+    def instrument_writeoff(self, f):
+        return self.instrument(self._ins.writeoff(f if isinstance(f, dict) else {}, self._who()))
+
+    def instrument_to_equipment(self, eid):
+        return {"id": self._ins.to_equipment(eid, self._who())}
+
+    def equipment_to_instruments(self, eid):
+        return {"id": self._ins.to_instruments(eid, self._who())}
+
+    def instrument_moves(self, kind="", year=None):
+        return self._ins.moves(kind=kind or None, year=year or None)
+
+    def instrument_sets(self, q=""):
+        return self._ins.sets(q)
+
+    def instrument_set(self, sid):
+        s = self._ins.set_card(sid)
+        s["can_edit"] = "equipment" in set(self._my_perms()[0])
+        s["locations"] = [{"id": x["id"], "name": x["name"]} for x in self._stock.locations()]
+        return s
+
+    def instrument_set_save(self, f):
+        return self.instrument_set(self._ins.set_save(f if isinstance(f, dict) else {}, self._who()))
+
+    def instrument_set_mark(self, sid, state, note=""):
+        return self._ins.set_mark(sid, state, self._who(), note)
+
+    def instrument_set_delete(self, sid):
+        return {"id": self._ins.set_delete(sid, self._who())}
+
+    def instrument_media(self):
+        return self._ins.media_overview()
+
+    def instrument_settings_save(self, f):
+        return {"sterile_days": self._ins.set_sterile_days((f or {}).get("sterile_days"), self._who())}
+
+    def steril_sets(self):
+        return self._ins.steril_sets()
+
+    def _media_owner(self, owner, oid, write=False):
+        """The card a video or an instruction belongs to, checked: equipment (instruments and sets too) by «Оборудование»,
+        a material by the rights of the stock (to add: «Склад: справочник»)."""
+        perms = set(self._my_perms()[0])
+        oid = str(oid or "")
+        if owner == "material":
+            if write and "stock_edit" not in perms:
+                raise ValueError("Видео и инструкции материала загружает кладовщик или администратор склада")
+            if not perms & {"stock_view", "stock_edit", "stock_ops", "stock_request", "equipment"}:
+                raise ValueError("Нет доступа к складу")
+            if not self._db.one("SELECT 1 AS x FROM materials WHERE id=? AND active=1", (oid,)):
+                raise ValueError("Материал не найден или убран из справочника")
+            return "material", oid
+        if write and "equipment" not in perms:
+            raise ValueError("Видео и инструкции загружает тот, у кого есть право «Оборудование»")
+        if not perms & {"equipment", "stock_view", "stock_ops", "stock_edit", "stock_request"}:
+            raise ValueError("Нет доступа к оборудованию")
+        if write:
+            self._stock._eq_live(oid)
+        elif not self._db.one("SELECT 1 AS x FROM equipment WHERE id=?", (oid,)):
+            raise ValueError("Карточка не найдена")
+        return "equipment", oid
+
+    def media_docs(self, owner, oid):
+        owner, oid = self._media_owner(owner, oid)
+        rows = self._ins.media_docs(owner, oid)
+        thumbs = self._files.stock_thumbs([r["file_id"] for r in rows if r["video"] and r.get("file_id")])
+        for r in rows:
+            r["thumb"] = thumbs.get(r.get("file_id"))
+            r["here"] = bool(r.get("file_id") and self._files.stock_file_path(r["file_id"]))
+        return {"rows": rows, "can_edit": "equipment" in set(self._my_perms()[0]) if owner == "equipment"
+                else "stock_edit" in set(self._my_perms()[0])}
+
+    def media_upload_begin(self, owner, oid, name, size, title=""):
+        import media
+        owner, oid = self._media_owner(owner, oid, True)
+        return {"id": media.UPLOADS.begin(name, size, {"owner": owner, "oid": oid, "title": str(title or "")[:200]}, self._who()),
+                "chunk": 4 * 1024 * 1024}
+
+    def media_upload_chunk(self, uid, offset, data_b64):
+        import files
+        import media
+        return {"got": media.UPLOADS.chunk(uid, offset, files.b64_bytes(data_b64))}
+
+    def media_upload_cancel(self, uid):
+        import media
+        media.UPLOADS.drop(uid)
+        return True
+
+    def media_upload_end(self, uid):
+        """The whole clip is here: it is made small in the background (media_job says how far); then it is a document «Видео»
+        of the card."""
+        import media
+        u = media.UPLOADS.finish(uid)
+        return {"job": media.JOBS.add(u["path"], u["name"], u["size"], self._video_done(u), u["meta"].get("title") or "")}
+
+    def _video_done(self, u):
+        def done(path, info):
+            import media
+            from pathlib import Path
+            m = u["meta"]
+            title = (m.get("title") or Path(u["name"]).stem or "Видео")[:200]
+            fr = self._files.add_stock_video(path, u["name"], info, u["who"])
+            if m["owner"] == "material":
+                did = self._stock.material_doc_add(m["oid"], "video", title, fr["id"], u["who"])
+                table = "material_docs"
+            else:
+                did = self._stock.equipment_doc_add(m["oid"], "video", title, fr["id"], u["who"])
+                table = "equipment_docs"
+            with self._db.tx() as c:
+                c.execute(f"UPDATE {table} SET media=? WHERE id=?", (media.media_json(info, fr["size"]), did))
+            return {"doc": did, "owner": m["owner"], "id": m["oid"], "size": fr["size"]}
+        return done
+
+    def media_job(self, jid):
+        import media
+        return media.JOBS.get(jid)
+
+    def media_pdf_add(self, owner, oid, name, data_b64, title=""):
+        """«Загрузить видео или инструкцию» — an instruction (PDF): a document «Инструкция» of the card with its pages."""
+        import files
+        import media
+        owner, oid = self._media_owner(owner, oid, True)
+        data = files.b64_bytes(data_b64)
+        if not data.startswith(b"%PDF"):
+            raise ValueError("Инструкцию добавьте в PDF (видео — файлом MP4 или MOV)")
+        fr = self._files.add_stock_file(name, data, self._who())
+        t = str(title or "").strip()[:200] or fr.get("title") or "Инструкция"
+        if owner == "material":
+            did = self._stock.material_doc_add(oid, "manual", t, fr["id"], self._who())
+            table = "material_docs"
+        else:
+            did = self._stock.equipment_doc_add(oid, "manual", t, fr["id"], self._who())
+            table = "equipment_docs"
+        with self._db.tx() as c:
+            c.execute(f"UPDATE {table} SET media=? WHERE id=?", (media.media_json({}, len(data), media.pdf_pages(data)), did))
+        return self.media_docs(owner, oid)
+
+    def media_open(self, owner, did):
+        """A video: its signed address on this computer (and the poster); an instruction: the PDF for the viewer."""
+        import media
+        table = "material_docs" if owner == "material" else "equipment_docs"
+        col = "material_id" if owner == "material" else "equipment_id"
+        d = self._db.one(f"SELECT * FROM {table} WHERE id=? AND deleted=0", (str(did or ""),))
+        if not d:
+            raise ValueError("Видео или инструкция не найдены")
+        self._media_owner(owner, d[col])
+        if d["kind"] != "video":
+            return {**self._files.stock_photo(d["file_id"]), "title": d["title"], "video": False}
+        if not self._files.stock_file_path(d["file_id"]):
+            raise ValueError("Видео ещё не пришло на этот компьютер — подождите обмена с другими компьютерами клиники")
+        thumb = self._files.stock_thumbs([d["file_id"]]).get(d["file_id"])
+        return {"id": d["id"], "title": d["title"], "video": True, "url": media.url(d["file_id"]), "poster": thumb, "mime": "video/mp4"}
+
+    def media_doc_delete(self, owner, did):
+        table = "material_docs" if owner == "material" else "equipment_docs"
+        col = "material_id" if owner == "material" else "equipment_id"
+        d = self._db.one(f"SELECT * FROM {table} WHERE id=? AND deleted=0", (str(did or ""),))
+        if not d:
+            raise ValueError("Видео или инструкция не найдены")
+        owner, oid = self._media_owner(owner, d[col], True)
+        if owner == "material":
+            self._stock.material_doc_delete(d["id"])
+        else:
+            self._stock.equipment_doc_delete(d["id"], self._who())
+        return self.media_docs(owner, oid)
+
+    def media_doc_rename(self, owner, did, title):
+        table = "material_docs" if owner == "material" else "equipment_docs"
+        col = "material_id" if owner == "material" else "equipment_id"
+        d = self._db.one(f"SELECT * FROM {table} WHERE id=? AND deleted=0", (str(did or ""),))
+        if not d:
+            raise ValueError("Видео или инструкция не найдены")
+        owner, oid = self._media_owner(owner, d[col], True)
+        t = " ".join(str(title or "").split())[:200]
+        if not t:
+            raise ValueError("Напишите название")
+        with self._db.tx() as c:
+            c.execute(f"UPDATE {table} SET title=? WHERE id=?", (t, d["id"]))
+        return self.media_docs(owner, oid)
 
     def material_analog_add(self, mid, other):
         self._stock.analog_add(mid, other, self._who())

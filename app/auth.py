@@ -369,6 +369,19 @@ METHOD_PERMS = {
     "equipment_photo_upload": ("equipment", "stock_edit"), "equipment_photo_add": "equipment", "equipment_photo_main": "equipment",
     "equipment_photo_delete": "equipment",
     "equipment_settings_save": "accounting", "equipment_qr": ("equipment", "stock_view"), "equipment_stickers": ("equipment", "stock_view"),
+    # 3.33 «Инструменты»: the rights of «Оборудование» (no right of its own); the videos and instructions of every card — the
+    # owner of the card is checked by the method (equipment: «Оборудование», a material: the stock's rights)
+    "instruments": ("equipment", "stock_view", "stock_ops"), "instrument": ("equipment", "stock_view", "stock_ops"), "instrument_save": "equipment",
+    "instrument_receipt": "equipment", "instrument_move": "equipment", "instrument_writeoff": "equipment",
+    "instrument_to_equipment": "equipment", "equipment_to_instruments": "equipment", "instrument_moves": ("equipment", "stock_view", "stock_ops"),
+    "instrument_sets": ("equipment", "stock_view", "stock_ops", "sterilization"), "instrument_set": ("equipment", "stock_view", "stock_ops"),
+    "instrument_set_save": "equipment", "instrument_set_mark": ("equipment", "sterilization"), "instrument_set_delete": "equipment",
+    "instrument_media": ("equipment", "stock_view", "stock_ops"), "instrument_settings_save": "equipment", "steril_sets": ("sterilization", "equipment"),
+    "media_docs": ("equipment", "stock_view", "stock_ops", "stock_edit", "stock_request"), "media_open": ("equipment", "stock_view", "stock_ops", "stock_edit", "stock_request"), "media_job": ("equipment", "stock_edit"),
+    "media_upload_begin": ("equipment", "stock_edit"), "media_upload_chunk": ("equipment", "stock_edit"),
+    "media_upload_end": ("equipment", "stock_edit"), "media_upload_cancel": ("equipment", "stock_edit"),
+    "media_pdf_add": ("equipment", "stock_edit"), "media_doc_delete": ("equipment", "stock_edit"),
+    "media_doc_rename": ("equipment", "stock_edit"),
     # 3.10: the nurse's stock — requests, consumption waiting for approval, photos, depreciation of equipment.
     # A write-off by someone without «Склад: приход, списание» or «согласование» is only a request (checked in Api)
     "stock_home": ("stock_view", "stock_edit", "stock_ops", "equipment"),
@@ -563,6 +576,13 @@ AUDITED = {
     "equipment_doc_add": "Документ оборудования", "equipment_doc_delete": "Документ оборудования убран",
     "equipment_photo_add": "Фото оборудования", "equipment_photo_main": "Главное фото оборудования",
     "equipment_photo_delete": "Фото оборудования убрано",
+    # 3.33 «Инструменты»
+    "instrument_save": "Инструмент", "instrument_receipt": "Поступление инструментов", "instrument_move": "Перемещение инструментов",
+    "instrument_writeoff": "Списание инструментов", "instrument_to_equipment": "Инструмент возвращён в оборудование",
+    "equipment_to_instruments": "Оборудование перенесено в инструменты", "instrument_set_save": "Набор инструментов",
+    "instrument_set_mark": "Состояние набора инструментов", "instrument_set_delete": "Набор инструментов разобран",
+    "instrument_settings_save": "Срок стерильности наборов", "media_upload_end": "Видео карточки",
+    "media_pdf_add": "Инструкция карточки", "media_doc_delete": "Видео или инструкция убраны", "media_doc_rename": "Название видео",
     "equipment_settings_save": "Часы работы кресла в месяц",
     "stock_request_save": "Заявка на выдачу материалов", "stock_request_cancel": "Заявка на материалы отменена",
     "stock_request_reject": "Заявка на материалы отклонена", "stock_request_accept": "Заявка на материалы принята", "stock_use": "Расход материалов (медсестра — на согласование)",

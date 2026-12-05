@@ -359,8 +359,13 @@ def leftovers(db, orphans=False) -> dict:
         run("material_analogs", "substr(a,1,5)='demo_' OR substr(b,1,5)='demo_'")
         run("materials", "substr(id,1,5)='demo_'")
         run("suppliers", "substr(id,1,5)='demo_'")
-        for t in ("equipment_events", "equipment_docs", "equipment_moves", "equipment_requests", "equipment_plans"):
+        for t in ("equipment_events", "equipment_docs", "equipment_moves", "equipment_requests", "equipment_plans",
+                  "instrument_moves"):  # 3.33
             run(t, "substr(equipment_id,1,5)='demo_'")
+        run("steril_cycles", "substr(id,1,5)='demo_'")  # 3.33: the demo's cycle of the sets
+        run("stock_locations", "substr(id,1,5)='demo_' AND id NOT IN (SELECT COALESCE(location_id,'') FROM equipment "
+                               "WHERE substr(id,1,5)<>'demo_') AND id NOT IN (SELECT COALESCE(location_id,'') FROM stock_moves "
+                               "WHERE substr(COALESCE(material_id,''),1,5)<>'demo_')")
         run("equipment_purchases", "substr(COALESCE(replace_id,''),1,5)='demo_'")
         run("equipment", "substr(id,1,5)='demo_'")
         # the demo's money, shifts, plans and CRM (as DB.wipe has them)
