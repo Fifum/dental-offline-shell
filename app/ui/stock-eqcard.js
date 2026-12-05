@@ -54,6 +54,7 @@ async function eqCard() {
   const body = $("#stockBody");
   let r;
   try { r = await api.equipment_card(EQ.id); } catch (e) { toast(errText(e), true); S.eqOpen = null; return stockEquipment(); }
+  if (r.e.section === "instrument" || r.e.section === "set") { S.eqOpen = null; EQ.id = null; return insOpenAny(r.e.id, r.e.section); }  // 3.33: a scan of an instrument or a set
   EQ.data = r;
   const e = r.e, c = r.can, withMoney = !!e.money, off = e.status === "written_off";
   if (!withMoney && EQ.tab === "finance") EQ.tab = "main";
@@ -85,6 +86,7 @@ async function eqCard() {
             ${tile(EQI.cal, "Амортизация в месяц", a.on ? eqMoney0(a.monthly) : "—")}${tile(EQI.sigma, "Накопленная амортизация", a.on ? eqMoney0(a.accumulated) : "—")}</div>
           <div class="eqc-amort"><div><span>Амортизировано</span><b>${a.on ? eqPct(a.percent) : "—"}</b></div><i><u style="width:${a.on ? Math.min(100, a.percent) : 0}%"></u></i>${a.on ? "" : `<small class="muted">Укажите срок полезного использования — в «Редактировать»</small>`}</div></div>` : ""}
       </section>
+      ${howHtml("eqHow")}
       <div class="eqc-tabs" id="eqTabs" role="tablist">${tabs.map(([k, ic, t]) => `<button data-t="${k}" class="${k === EQ.tab ? "on" : ""}">${ic}${t}</button>`).join("")}</div>
       <section class="eqc-card eqc-pane" id="eqPane"></section>
       <div class="eqc-access">${EQI.info}<span>${withMoney ? "Доступ к стоимости и амортизации: директор и учредитель (право «Бухгалтерия»). Остальные сотрудники видят карточку без денег." : "Стоимость и амортизацию видят директор и учредитель (право «Бухгалтерия»)."}</span></div>
@@ -106,6 +108,7 @@ async function eqCard() {
   $$("#eqTabs button", body).forEach(b => b.onclick = () => eqTab(b.dataset.t));
   $$("[data-act]", body).forEach(b => b.onclick = () => eqAction(b.dataset.act));
   eqPane();
+  howMount("eqHow", "equipment", e.id, {slim: true, hideEmpty: true});  // 3.33 «Как обрабатывать»
   await eqGalleryWire(body, e, c, $(".eqc-top", body));  // 3.16: several photos, the main one, dropping files on the card
 }
 const eqMoney0 = v => money(Math.round(+v || 0));
@@ -400,6 +403,7 @@ function eqMoreMenu(btn, e, r) {
   const items = [["qr", "Скачать QR (PNG)"], ["label", "Печать наклейки 40×30 мм"]];
   if (e.status === "written_off" && (e.disposal_kind || "writeoff") === "writeoff") items.push(["act", "Печать акта списания"]);
   if (r.can.edit) items.push(["dispose", "Оформить выбытие"]);
+  if (r.can.edit && e.status !== "written_off" && !e.third_party) items.push(["ins", "Перенести в инструменты"]);  // 3.33
   if (e.money) items.push(["amort", "Амортизация всего оборудования"]);
   const old = $(".eqc-menu"); if (old) { old.remove(); return; }
   const m = document.createElement("div"); m.className = "eqc-menu";
@@ -409,7 +413,7 @@ function eqMoreMenu(btn, e, r) {
   const out = ev => { if (!m.contains(ev.target) && !btn.contains(ev.target)) close(); };
   setTimeout(() => document.addEventListener("click", out, true));
   $$("[data-m]", m).forEach(b => b.onclick = () => { close();
-    ({qr: () => eqQrDownload(e), label: () => eqPrintLabel(e), act: () => printEquipmentAct(e), dispose: () => eqDispose(e), amort: () => openAmortReport()})[b.dataset.m](); });
+    ({qr: () => eqQrDownload(e), label: () => eqPrintLabel(e), act: () => printEquipmentAct(e), dispose: () => eqDispose(e), amort: () => openAmortReport(), ins: () => eqToInstruments(e)})[b.dataset.m](); });
 }
 
 /* ------------------------------------------------------------ the form «Карточка оборудования» */

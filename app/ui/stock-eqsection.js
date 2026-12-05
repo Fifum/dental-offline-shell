@@ -30,7 +30,7 @@ function eqNavWire() {
   b.onclick = ev => { ev.stopPropagation(); m.hidden = !m.hidden; if (!m.hidden) popOpen(m, b, {align: "end"}); if (!m.hidden) setTimeout(() => document.addEventListener("click", () => { m.hidden = true; }, {once: true})); };
   const bb = $("#eqBell"), bm = $("#eqBellMenu");
   if (bb) bb.onclick = ev => { ev.stopPropagation(); bm.hidden = !bm.hidden; if (!bm.hidden) popOpen(bm, bb, {align: "end"}); if (!bm.hidden) setTimeout(() => document.addEventListener("click", e => { if (!bm.contains(e.target)) bm.hidden = true; }, {once: true})); };
-  eqBellDraw();
+  if (S.stockArea === "equipment") eqBellDraw();  // 3.33: not in «Инструменты»
 }
 /** 3.16 «Контроль сроков ТО и уведомления»: the bell of the section — what is overdue and what comes within the set days. */
 async function eqBellDraw() {

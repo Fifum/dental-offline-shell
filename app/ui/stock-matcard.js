@@ -96,6 +96,7 @@ async function mtCard() {
           <div class="eqc-amort mtc-cover"><div><span>Обеспеченность запасом</span><b>${cover}<button class="mtc-tip" title="${esc(coverTip)}" tabindex="-1">${EQI.info}</button></b></div>
             <i><u class="${stCls !== "ok" ? "low" : ""}" style="width:${m.cover_pct}%"></u></i></div></div>
       </section>
+      ${howHtml("mtHow")}
       <div class="eqc-tabs" id="mtTabs" role="tablist">${tabs.map(([k, ic, t]) => `<button data-t="${k}" class="${k === MT.tab ? "on" : ""}">${ic}${t}</button>`).join("")}</div>
       <section class="eqc-card eqc-pane" id="mtPane"></section>
       <button class="eqc-access mtc-used" id="mtUsed">${EQI.info}<span>${used.length ? `Используется в услугах: ${esc(used.join(", "))}` : "Не привязан к услугам — нормы списания задаются в «Нормы списания»"}</span>${EQI.chev}</button>
@@ -119,6 +120,7 @@ async function mtCard() {
   $$("#mtTabs button", body).forEach(b => b.onclick = () => mtTab(b.dataset.t));
   $$("[data-act]", body).forEach(b => b.onclick = () => mtAction(b.dataset.act));
   mtPane();
+  howMount("mtHow", "material", m.id, {slim: true, hideEmpty: true});  // 3.33 «Как обрабатывать»
   const big = $("#mtPhoto", body);
   if (big && big.dataset.big) {
     try { const ph = await api.stock_photo(big.dataset.big); big.insertAdjacentHTML("afterbegin", `<img src="${ph.url}" alt="">`); big.classList.add("has");

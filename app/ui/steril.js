@@ -16,7 +16,7 @@ async function sterilJournal() {
         <th>Хим. индикатор</th><th>Биол. индикатор</th><th>Результат</th><th>Ответственный</th><th class="no-print"></th></tr></thead><tbody>
       ${r.rows.map((x, i) => `<tr class="${x.result === "брак" ? "neg" : ""}"><td>${esc(x.cycle_no ?? "")}</td><td class="nowrap">${esc(fmtDT(x.at))}</td><td>${esc(x.sterilizer)}</td>
         <td>${esc(x.method || "")}<small class="muted" style="display:block">${esc(x.program || [x.temp ? x.temp + " °C" : "", x.pressure ? x.pressure + " МПа" : "", x.minutes ? x.minutes + " мин" : ""].filter(Boolean).join(", "))}</small></td>
-        <td>${esc(x.load || "")}${x.packs ? `<small class="muted" style="display:block">упаковок: ${x.packs}</small>` : ""}</td>
+        <td>${esc(x.load || "")}${x.set_names && x.set_names.length ? `<small class="muted" style="display:block">наборы: ${esc(x.set_names.join(", "))}</small>` : ""}${x.packs ? `<small class="muted" style="display:block">упаковок: ${x.packs}</small>` : ""}</td>
         <td>${esc(x.chem_text)}</td><td>${esc(x.bio_text)}</td><td><span class="pill ${x.result === "брак" ? "st-cancel" : "st-ok"}">${esc(x.result)}</span></td>
         <td>${esc(x.operator || "")}</td><td class="row-acts no-print">${edit ? `<button class="linkbtn" data-ed="${i}">изменить</button>` : ""}</td></tr>`).join("")}</tbody></table>`
       : `<div class="empty"><b>За период циклов нет</b><span>${edit ? "Нажмите «Записать цикл» после каждой загрузки автоклава." : ""}</span></div>`}</div>
@@ -50,15 +50,22 @@ function sterilForm(x = null) {
         <label class="fl">Упаковок<input class="input" id="sfN" type="number" min="0" value="${esc(v.packs ?? "")}"></label>
         <label class="fl">Ответственный<input class="input" id="sfO" value="${esc(v.operator || (ME && ME.name) || "")}"></label>
       </div>
+      <div class="fl st-sets" id="sfSetsW" hidden><span>Наборы в закладке <small class="muted">— «годно» сделает их стерильными, «брак» отправит на повтор</small></span><div class="st-setlist" id="sfSets"></div></div>
       <label class="fl">Примечание<input class="input" id="sfNote" value="${esc(v.note || "")}"></label>
       <div class="warn-line bad" id="sfFail" hidden>Индикатор не соответствует — цикл будет записан как брак. Загрузку нужно простерилизовать заново.</div>
     </div>
     <div class="m-f">${x ? `<button class="btn ghost small danger" id="sfDel">Удалить</button>` : ""}<span class="muted"></span><button class="btn ghost" data-close>Отмена</button><button class="btn" id="sfSave">Сохранить</button></div>`, {wide: true});
   const fail = () => { $("#sfFail", box).hidden = ![$("#sfC", box).value, $("#sfB", box).value].includes("fail"); };
   $("#sfC", box).onchange = fail; $("#sfB", box).onchange = fail; fail();
+  sterilSetsDraw(box, (x && x.sets) || []);  // 3.33: the sets of instruments of the load
   $("#sfSave", box).onclick = async () => {
     const f = {id: x ? x.id : null, sterilizer: $("#sfS", box).value, at: $("#sfAt", box).value, method: $("#sfM", box).value, program: $("#sfP", box).value,
       chem: $("#sfC", box).value, bio: $("#sfB", box).value, load: $("#sfL", box).value, packs: $("#sfN", box).value, operator: $("#sfO", box).value, note: $("#sfNote", box).value};
+    if (!$("#sfSetsW", box).hidden) {
+      const on = $$("#sfSets input:checked", box);
+      f.sets = on.map(i => i.value);
+      if (!String(f.load || "").trim() && on.length) f.load = on.map(i => i.dataset.name).join(", ");
+    }
     try {
       const r = await api.steril_save(f);
       STER.last = {sterilizer: f.sterilizer, method: f.method, program: f.program};
@@ -68,4 +75,14 @@ function sterilForm(x = null) {
   };
   const del = $("#sfDel", box);
   if (del) del.onclick = async () => { if (await ask("Удалить запись о цикле?", {danger: true, ok: "Удалить", text: "Запись пропадёт из журнала стерилизации."})) { await api.steril_delete(x.id); closeModal(); sterilJournal(); } };
+}
+
+/** 3.33 «Наборы в закладке»: the sets of instruments (instruments.js) — the ones waiting for the autoclave first. */
+async function sterilSetsDraw(box, picked) {
+  let rows; try { rows = await api.steril_sets(); } catch (e) { return; }
+  const w = $("#sfSetsW", box); if (!w || !rows.length) return;
+  w.hidden = false;
+  $("#sfSets", box).innerHTML = rows.map(s => `<label class="st-set ${picked.includes(s.id) ? "on" : ""}"><input type="checkbox" value="${esc(s.id)}" data-name="${esc(s.name)}" ${picked.includes(s.id) ? "checked" : ""}>
+    <span><b>${esc(s.name)}</b><small>${esc(s.number || "")} · ${esc(s.place || "")}</small>${insStateChip(s)}</span></label>`).join("");
+  $$("#sfSets input", box).forEach(i => i.onchange = () => i.closest(".st-set").classList.toggle("on", i.checked));
 }

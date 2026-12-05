@@ -392,7 +392,11 @@ class Api:
         return {"id": self._ins.set_delete(sid, self._who())}
 
     def instrument_media(self):
-        return self._ins.media_overview()
+        r = self._ins.media_overview()
+        th = self._files.stock_thumbs([v["file_id"] for v in r["latest"] if v.get("file_id")])
+        for v in r["latest"]:
+            v["thumb"] = th.get(v.get("file_id"))
+        return r
 
     def instrument_settings_save(self, f):
         return {"sterile_days": self._ins.set_sterile_days((f or {}).get("sterile_days"), self._who())}

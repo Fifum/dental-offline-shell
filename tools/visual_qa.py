@@ -16,6 +16,7 @@ tools/visual_qa_allow.txt), 0 when the report is clean. Needs playwright and pil
 """
 import argparse
 import asyncio
+import base64
 import datetime
 import hashlib
 import html
@@ -581,13 +582,43 @@ class Track:
 
 # --------------------------------------------------------------- the screens of the computer
 VIEWS = ["schedule", "patients", "cash", "marketing", "lab", "director", "reports", "accounting", "shifts", "staff", "refs",
-         "journal", "settings", "guide"]
+         "journal", "settings", "guide", "instruments"]
 
 
 # screens that are an open menu themselves: checked in both themes as it stands, never probed (a click on its trigger would close it;
 # the trigger is probed on the other screens)
 OPEN_MENU = ("menu/user-break",)
 ASK_SCREENS = ("update-dialog", "stock/stickers-ask")  # a question over the screen: checked alone, closed with Escape
+
+
+def clip_mp4(w=360, h=640, sec=3) -> bytes:
+    """3.33: a short vertical clip (as a phone films it) for the player of «Как обрабатывать»: the demo's videos are rows only."""
+    import io
+    import av  # noqa: PLC0415 — PyAV, bundled with the program (faster-whisper)
+    import numpy as np  # noqa: PLC0415
+    buf = io.BytesIO()
+    c = av.open(buf, "w", format="mp4")
+    st = c.add_stream("libx264", rate=25)
+    st.width, st.height, st.pix_fmt = w, h, "yuv420p"
+    for i in range(sec * 25):
+        a = np.full((h, w, 3), 236, dtype=np.uint8)
+        a[h // 3: h // 3 + 120, 40 + i * 3: 160 + i * 3] = (109, 1, 0)
+        for pk in st.encode(av.VideoFrame.from_ndarray(a, format="rgb24")):
+            c.mux(pk)
+    for pk in st.encode():
+        c.mux(pk)
+    c.close()
+    return buf.getvalue()
+
+
+UPLOAD_CLIP = """async (b64) => {  // «Загрузить видео» of the instrument demo_i1, as the block does it: in pieces, then made small
+  if (typeof howMount !== 'function') return 'skipped: a build before 3.33 has no videos';  // the baseline of an older version
+  const n = Math.floor(b64.length * 3 / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+  const b = await api.media_upload_begin('equipment', 'demo_i1', 'IMG_0042.MOV', n, 'Предстерилизационная очистка: замочить, щётка, промыть');
+  await api.media_upload_chunk(b.id, 0, b64);
+  const {job} = await api.media_upload_end(b.id);
+  for (let i = 0; i < 120; i++) { const j = await api.media_job(job); if (j.state === 'done' || j.state === 'error') return j.state + ' ' + (j.error || ''); await new Promise(r => setTimeout(r, 500)); }
+  return 'timeout'; }"""
 
 
 async def screen_list(t, ids):
@@ -607,6 +638,24 @@ async def screen_list(t, ids):
         out.append(("stock/material-card", f"async () => {{ closeModal(); await openMaterial({json.dumps(ids['mat'])}); }}", "#mtTabs"))
     if await p.evaluate("() => canAny('equipment', 'stock_view')"):
         out.append(("equipment/card", f"async () => {{ closeModal(); await openEquipment({json.dumps(ids['eq'])}); }}", "#eqTabs"))
+    if await p.evaluate("() => canView('instruments')"):  # 3.33 «Инструменты»: the cards, the player with a real clip, an upload
+        wait = "for (let i = 0; i < 40 && !document.querySelector('#insHow:not([hidden]), #isHow:not([hidden])'); i++) await new Promise(r => setTimeout(r, 100));"
+        if await p.evaluate("() => canAny('equipment', 'stock_view', 'stock_ops')"):
+            out.append(("instruments/card", f"async () => {{ closeModal(); await openInstrument('demo_i1'); {wait} }}", None))
+            out.append(("instruments/card-play", f"""async () => {{ closeModal(); await openInstrument('demo_i1'); {wait}
+              await howPlay('insHow'); await new Promise(r => setTimeout(r, 900)); }}""", None))
+            out.append(("instruments/card-no-media", f"async () => {{ closeModal(); await openInstrument('demo_i4'); {wait} }}", None))
+            out.append(("instruments/set-card", f"async () => {{ closeModal(); await openInstrumentSet('demo_n1'); {wait} }}", None))
+        if await p.evaluate("() => can('equipment')"):
+            out.append(("instruments/upload-progress", f"""async () => {{ closeModal(); HOW_UP['equipment:demo_i5'] = {{key: 'equipment:demo_i5',
+              title: 'Обработка щипцов после удаления', stage: 'Сжимаем видео', pct: 46, text: '46 % · было 214 МБ → станет около 20 МБ'}};
+              await openInstrument('demo_i5'); {wait} }}""", None))
+            out.append(("instruments/edit", "async () => { closeModal(); await openInstrument('demo_i1'); insEdit(INS.card); await new Promise(r => setTimeout(r, 300)); }", None))
+            out.append(("instruments/set-edit", "async () => { closeModal(); await openInstrumentSet('demo_n1'); await insSetEdit(INS.setCard, INS.setCard.items); }", None))
+            out.append(("instruments/writeoff", "async () => { closeModal(); await openInstrument('demo_i5'); insWriteoff(INS.card); }", None))
+        if await p.evaluate("() => canAny('sterilization', 'equipment')"):
+            out.append(("instruments/steril-form", """async () => { closeModal(); stockGo('instruments', 'steril'); await new Promise(r => setTimeout(r, 600));
+              sterilForm(); for (let i = 0; i < 30 && document.getElementById('sfSetsW').hidden; i++) await new Promise(r => setTimeout(r, 100)); }""", None))
     if await p.evaluate("() => can('patients_view')"):
         out.append(("patients/card", """async () => { closeModal(); const d = await api.day(S.day, null);
           const v = (d.visits || []).find(x => !x.local); if (v) await openPatient(v.patient_id, 'patients'); }""", None))
@@ -1451,6 +1500,7 @@ async def main():
         await page.wait_for_function("typeof S !== 'undefined' && S.day && ME", timeout=60000)
         await page.wait_for_timeout(2500)
         USERS.update(await page.evaluate(PREP, {"names": NAMES, "pass": PASS, "pin": PIN}))
+        print("clip:", await page.evaluate(UPLOAD_CLIP, base64.b64encode(clip_mp4()).decode()), flush=True)  # 3.33: the player has a real video
         await ctx.close()
         ids = prep_db()
         print(f"set up in {time.time() - t0:.0f} s", flush=True)

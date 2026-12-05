@@ -614,7 +614,7 @@ class Instruments:
         rows = self._set_rows()
         order = {"processing": 0, "defect": 1, "expired": 2, "in_use": 3, "sterile": 4}
         return [{"id": s["id"], "number": s["inv_number"], "name": s["name"], "state": s["state"], "state_title": s["state_title"],
-                 "place": s["place"]} for s in sorted(rows, key=lambda s: (order.get(s["state"], 5), s["inv_number"] or ""))]
+                 "sterile_until": s.get("sterile_until") or "", "place": s["place"]} for s in sorted(rows, key=lambda s: (order.get(s["state"], 5), s["inv_number"] or ""))]
 
     # --------------------------------------------------------------------------------------- the section's tabs --
     def media_overview(self) -> dict:

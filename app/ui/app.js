@@ -369,12 +369,13 @@ const VIEW_PERM = {schedule: "schedule_view", patients: "patients_view", patient
   cash: ["cash_report", "expenses_day", "cash_transfer", "cash_receive", "cash_control"],  // 3.22: a recipient confirms in «Касса»
   journal: ["transfer", "reports", "medcard_edit"], refs: "refs", settings: "settings", staff: "staff", stock: ["stock_view", "stock_edit", "stock_ops"],
   equipment: ["equipment", "stock_view", "sterilization"], inventory: ["stock_edit", "equipment"],  // 3.14: three sections
+  instruments: ["equipment", "stock_view", "stock_ops", "sterilization"],  // 3.33 «Инструменты»
   reports: "reports", accounting: "accounting", marketing: "marketing", shifts: ["schedule_view", "shifts_edit", "staff"],
   lab: ["lab", "accounting"], director: "reports"};
 const canView = v => { const p = VIEW_PERM[v]; return !p || (Array.isArray(p) ? canAny(...p) : can(p)); };
-function firstView() { return ["schedule", "patients", "cash", "director", "reports", "accounting", "marketing", "shifts", "lab", "stock", "equipment", "inventory", "journal", "refs", "staff", "settings"].find(canView) || "none"; }
+function firstView() { return ["schedule", "patients", "cash", "director", "reports", "accounting", "marketing", "shifts", "lab", "stock", "equipment", "instruments", "inventory", "journal", "refs", "staff", "settings"].find(canView) || "none"; }
 // 3.14: «Склад и материалы», «Оборудование» and «Инвентаризация» are three sections of the menu on one screen (#view-stock)
-const VIEW_HOST = {equipment: "stock", inventory: "stock"};
+const VIEW_HOST = {equipment: "stock", inventory: "stock", instruments: "stock"};  // 3.33: + «Инструменты»
 function show(view) {
   if (!canView(view)) view = firstView();
   const again = S.view === view;

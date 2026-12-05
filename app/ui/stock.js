@@ -4,7 +4,7 @@
    «Инвентаризация». The section is S.view, its open tab S.stockTab (each section remembers its own in S.stockTabs). */
 S.stockTab = "home";  // 3.10: the home screen with the four tiles (stock-nurse.js)
 S.stockArea = null;
-S.stockTabs = {stock: "home", equipment: "eq_overview", inventory: "inv_mat"};
+S.stockTabs = {stock: "home", equipment: "eq_overview", inventory: "inv_mat", instruments: "ins_list"};
 const STOCK_AREAS = {
   stock: {title: "Склад и материалы", sub: "Поставки, выдача в кабинеты, расход, заявки и закупки — медицинские и хозяйственные материалы",
     tabs: [["home", "Главная"], ["balance", "Остатки"], ["docs", "Документы"], ["moves", "Движение"],
@@ -20,6 +20,9 @@ const STOCK_AREAS = {
     more: [["eq_purchases", "Планирование закупок"], ["eq_third", "Стороннее оборудование"], ["disposed", "Выбытие и списание"], ["inv", "Инвентаризация"],
       ["eq_docs", "Документы"], ["eq_analytics", "Аналитика и отчёты"], ["eq_log", "Журнал действий"], ["eq_refs", "Справочники и настройки"],
       ["steril", "Стерилизация"]]},
+  // 3.33 «Инструменты» (instruments.js): the bar of the equipment's kind, all five tabs on it
+  instruments: {title: "Инструменты", sub: "Ручные и хирургические инструменты, наконечники и наборы: сколько и где, обработка, инструкции и видео",
+    tabs: [["ins_list", "Инструменты"], ["ins_sets", "Наборы"], ["steril", "Стерилизация"], ["ins_media", "Инструкции и видео"], ["ins_off", "Списание"]], more: []},
   inventory: {title: "Инвентаризация", sub: "Пересчёт материалов по местам и проверка оборудования по инвентарным номерам",
     tabs: [["inv_mat", "Материалы"], ["inv_eq", "Оборудование"], ["inv_hist", "История"]]},
 };
@@ -51,7 +54,7 @@ function stockHead(area) {
   $$("#stockTabs button[data-k]").forEach(b => b.onclick = () => {
     if (b.dataset.k === "inv") return stockGo("inventory", "inv_eq");  // 3.15: «Ещё → Инвентаризация» is the section of its own
     stockSetTab(b.dataset.k);
-    S.eqOpen = null; S.matOpen = null;  // 3.13: a tab opens its list, not the card left open
+    S.eqOpen = null; S.matOpen = null; S.insOpen = null; S.insSet = null;  // 3.13: a tab opens its list, not the card left open
     loadStock();
   });
   tabsFit(tabs, a.more ? $("#eqMoreMenu") : null);  // 3.18.1: one line on any monitor, the rest under «Ещё»
@@ -91,7 +94,9 @@ function stockTabsByRights() {
     eq_purchases: canAny("equipment", "equipment_approve", "accounting"),
     eq_third: canAny("equipment", "stock_view", "equipment_approve") && !(STK.eq_module && STK.eq_module.third_party === false),  // 3.16
     eq_docs: canAny("equipment", "stock_view", "equipment_approve"), eq_analytics: canAny("equipment", "equipment_approve", "accounting"),
-    eq_log: canAny("equipment", "equipment_approve", "staff")};  // 3.15
+    eq_log: canAny("equipment", "equipment_approve", "staff"),  // 3.15
+    ins_list: canAny("equipment", "stock_view", "stock_ops"), ins_sets: canAny("equipment", "stock_view", "stock_ops", "sterilization"),  // 3.33
+    ins_media: canAny("equipment", "stock_view", "stock_ops"), ins_off: canAny("equipment", "stock_view")};
   const area = STOCK_AREAS[S.stockArea], keys = [...area.tabs, ...(area.more || [])].map(t => t[0]).filter(k => k !== "inv");
   $$("#stockTabs button[data-k]").forEach(b => b.hidden = !vis[b.dataset.k]);
   const mb = $("#eqMoreBtn"); if (mb) mb.parentElement.hidden = !(area.more || []).some(t => vis[t[0]]);
@@ -107,6 +112,7 @@ async function loadStock() {
   if (S.stockArea !== area) { S.stockArea = area; S.stockTab = S.stockTabs[area]; stockHead(area); }
   if (area !== "stock") S.matOpen = null;
   if (area !== "equipment") S.eqOpen = null;
+  if (area !== "instruments") { S.insOpen = null; S.insSet = null; }
   stockTabsByRights();
   if (S.stockTab === "steril") return sterilJournal();  // the journal is also for those without stock rights
   STK = await api.stock_summary();
@@ -115,7 +121,8 @@ async function loadStock() {
   const fn = {home: stockHome, balance: stockBalance, docs: stockDocs, moves: stockMoves, norms: stockNorms, suppliers: stockSuppliers,
     visits: stockVisits, places: stockPlaces, orders: stockOrders, phone: stockPhone,
     equipment: stockEquipment, service: eqRequestsTab, amort: eqAmortYear, disposed: eqDisposalTab,
-    inv_mat: invMaterials, inv_eq: invEquipment, inv_hist: invHistory, eq_refs: eqRefsTab, eq_overview: eqOverview, eq_receipts: eqReceiptsTab, eq_moves: eqMovesTab, eq_purchases: eqPurchasesTab, eq_third: eqThirdTab, eq_docs: eqDocsTab, eq_analytics: eqAnalyticsTab, eq_log: eqLogTab}[S.stockTab];
+    inv_mat: invMaterials, inv_eq: invEquipment, inv_hist: invHistory, eq_refs: eqRefsTab, eq_overview: eqOverview, eq_receipts: eqReceiptsTab, eq_moves: eqMovesTab, eq_purchases: eqPurchasesTab, eq_third: eqThirdTab, eq_docs: eqDocsTab, eq_analytics: eqAnalyticsTab, eq_log: eqLogTab,
+    ins_list: insList, ins_sets: insSets, ins_media: insMedia, ins_off: insOff}[S.stockTab];  // 3.33
   await fn();
 }
 

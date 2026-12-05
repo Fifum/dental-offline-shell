@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="styles-eqcard.css?v=3.32.2">
 <link rel="stylesheet" href="styles-eqsection.css?v=3.32.2">
 <link rel="stylesheet" href="styles-eqphotos.css?v=3.32.2">
+<link rel="stylesheet" href="styles-instruments.css?v=3.32.2">
 <link rel="stylesheet" href="styles-guide.css?v=3.32.2">
 <link rel="stylesheet" href="styles-cashdesk.css?v=3.32.2">
 <link rel="stylesheet" href="styles-tiles.css?v=3.32.2">
@@ -53,6 +54,7 @@
       <button data-view="lab" data-perm-any="lab,accounting" class="nav" title="Зуботехническая лаборатория: заказ-наряды (Alt+5)"><svg viewBox="0 0 24 24"><path d="M8 3.5h8M10 3.5v5.2L5 18a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5-9.3V3.5"/><path d="M7.5 14.5h9"/></svg><span>Лаборатория</span><i class="badge" id="labBadge" hidden></i></button>
       <button data-view="stock" data-perm-any="stock_view,stock_edit,stock_ops" class="nav" title="Склад и материалы: поставки, выдача в кабинеты, расход, закупки (Alt+6)"><svg viewBox="0 0 24 24"><path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5 12 11.5l8.5-4M12 11.5v9"/></svg><span>Склад и материалы</span><i class="badge" id="stockBadge" hidden></i></button>
       <button data-view="equipment" data-perm-any="equipment,stock_view,sterilization" class="nav" title="Оборудование: карточки, ТО и ремонт, выбытие, амортизация (Alt+7)"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/></svg><span>Оборудование</span><i class="badge" id="eqBadge" hidden></i></button>
+      <button data-view="instruments" data-perm-any="equipment,stock_view,stock_ops,sterilization" class="nav" title="Инструменты: наборы, стерилизация, инструкции и видео обработки"><svg viewBox="0 0 24 24"><path d="M5 19.5 16.5 6.8c.9-1 2.1-1 2.7-.2"/><path d="M7.2 20.8 18.8 8.2c.8-.9 1-1.9.4-2.4"/><path d="M9.5 15.6l2 1.6"/></svg><span>Инструменты</span></button>
       <button data-view="inventory" data-perm-any="stock_edit,equipment" class="nav" title="Инвентаризация материалов и оборудования (Alt+8)"><svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 3v3h6V3M8.5 13l2.5 2.5 4.5-5"/></svg><span>Инвентаризация</span></button>
       <button data-view="journal" data-perm-any="transfer,reports,medcard_edit" class="nav" title="Перенос в Dentist Plus"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m15 17 2 2 4-4"/></svg><span>Перенос в DP</span><i class="badge" id="pendingBadge" hidden></i></button>
       <h6 class="nav-g">Управление</h6>
@@ -521,6 +523,8 @@
 <script src="stock-eqsection.js?v=3.32.2"></script>
 <script src="stock-eqphotos.js?v=3.32.2"></script>
 <script src="stock-matcard.js?v=3.32.2"></script>
+<script src="media-how.js?v=3.32.2"></script>
+<script src="instruments.js?v=3.32.2"></script>
 <script src="stock-phone.js?v=3.32.2"></script>
 <script src="fiscal.js?v=3.32.2"></script>
 <script src="backup.js?v=3.32.2"></script>
