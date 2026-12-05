@@ -50,8 +50,9 @@ class W:
 EP = auth.Auth.effective_perms
 SR = "stock_request"
 # ======================================================================== the right and the position
-check("the new right is the last one (the order of the saved lists) and in «Склад» after «stock_view»",
-      auth.PERM_KEYS[-1] == SR and dict(auth.PERM_GROUPS)["Склад"][:2] == ["stock_view", SR])
+LATER = [k for k in auth.PERM_KEYS if k.startswith("kb_")]  # 3.34 «База знаний»: the rights added after it
+check("the new right goes after the older ones (the order of the saved lists) and in «Склад» after «stock_view»",
+      auth.PERM_KEYS[auth.PERM_KEYS.index(SR) + 1:] == LATER and dict(auth.PERM_GROUPS)["Склад"][:2] == ["stock_view", SR])
 check("the built-in «Врач» has it (the director has every right), nobody else by the position", SR in auth.ROLES["doctor"]["perms"]
       and not any(SR in v["perms"] for k, v in auth.ROLES.items() if k not in ("doctor", "director")))
 check("the doctor has no stock right beyond it: no receiving, no approving, no money",
@@ -67,7 +68,7 @@ for m in ("stock_receive", "stock_transfer", "stock_approval_decide", "stock_req
 
 d0 = dbm.DB(Path(tempfile.mkdtemp()) / "R.db")
 auth.Auth(d0)
-old = json.dumps(auth.PERM_KEYS[:-1])
+old = json.dumps(auth.PERM_KEYS[:auth.PERM_KEYS.index(SR)])  # what a list saved before 3.31 knew
 d0.conn.execute("INSERT INTO staff_roles(key, title, base, perms, known, sort, updated_at) VALUES('doctor', 'Врач', 'doctor', ?, ?, 3, '')",
                 (json.dumps(["schedule_view", "patients_view", "medcard_view", "medcard_edit", "stock_view"]), old))
 d0.conn.execute("INSERT INTO staff_roles(key, title, base, perms, known, sort, updated_at) VALUES('p_orto', 'Ортодонт', 'doctor', ?, ?, 7, '')",

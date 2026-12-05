@@ -74,7 +74,8 @@ refuses("only built-ins are reset", lambda: A.role_reset(None, sa["key"]), "вс
 with d.tx() as c:
     c.execute("INSERT OR REPLACE INTO staff_roles(key, title, base, perms, known, sort, updated_at) VALUES('doctor','Врач','doctor',?,?,0,'x')",
               (json.dumps(["schedule_view", "medcard_edit"]), json.dumps(auth.PERM_KEYS_2_13)))
-check("later rights reach a saved position", set(auth.roles(d)["doctor"]["perms"]) == {"schedule_view", "medcard_edit", "export", "stock_request"})  # 3.31
+check("later rights reach a saved position", set(auth.roles(d)["doctor"]["perms"]) == {"schedule_view", "medcard_edit", "export", "stock_request",  # 3.31
+                                                                    "kb_view", "kb_propose", "kb_edit"})  # 3.34
 A.role_reset(None, "doctor")
 check("a person's old list of rights gets new ones from the position",
       "expenses_day" in auth.Auth.effective_perms({"role": "admin", "perms": json.dumps(["schedule_view"])})

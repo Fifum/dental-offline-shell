@@ -44,7 +44,8 @@ replica.install(d)
 # ------------------------------------------------------------- the role --
 R = auth.roles(d)
 check("built-in «Менеджер склада»", R.get("stock_manager", {}).get("title") == "Менеджер склада" and R["stock_manager"]["builtin"])
-check("its rights", set(R["stock_manager"]["perms"]) == {"stock_view", "stock_edit", "stock_approve", "export"}, R["stock_manager"]["perms"])
+check("its rights", set(R["stock_manager"]["perms"]) == {"stock_view", "stock_edit", "stock_approve", "export",
+                                                  "kb_view", "kb_propose"}, R["stock_manager"]["perms"])  # 3.34: lessons
 check("a position can be built on it", "stock_manager" in auth.BASE_ROLES)
 check("the nurse still cannot approve or write off at once", not {"stock_edit", "stock_approve"} & set(R["nurse"]["perms"]))
 

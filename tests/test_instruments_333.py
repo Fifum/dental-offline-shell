@@ -252,7 +252,7 @@ mr = a.media_doc_rename("equipment", v["id"], "Обработка щипцов �
 check("rename", any(x["title"] == "Обработка щипцов после удаления" for x in mr["rows"]))
 check("the doc kind «Видео»", stock.EQ_DOC_KINDS["video"] == "Видео" and stock.MAT_DOC_KINDS["video"] == "Видео")
 check("the media of the doc row (replicated)", json.loads(d.one("SELECT media FROM equipment_docs WHERE id=?", (v["id"],))["media"])["dur"] > 2)
-check("catch-up 3.33", replica.CATCHUP == "3.33" and "section" in replica.CATCHUP_COLS["equipment"] and "media" in replica.CATCHUP_COLS["material_docs"])
+check("catch-up 3.33", replica.CATCHUP >= "3.33" and "section" in replica.CATCHUP_COLS["equipment"] and "media" in replica.CATCHUP_COLS["material_docs"])
 
 # ------------------------------------------------------------------------------------- a big file in parts --
 cloud.PART = 8 * 1024
