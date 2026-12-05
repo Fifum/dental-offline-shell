@@ -55,21 +55,34 @@
 //          checks that PIN (5 wrong — the pause of the person, as at sign-in) and binds the phone with it; on a phone of theirs
 //          the same device stays (`same`, no new token). A PIN reset by the director, a dismissal or /p/leave revoke the
 //          phones — a revoked phone's PIN is never taken again.
+// Tools:   3.33 «Инструменты» — an instrument or a set is a row of equipment (section «instrument» / «set», app/instruments.py);
+//          how many are where — rows of instrument_moves (the phones with the equipment pull them). /p/op kind
+//          «instrument_writeoff» {id, qty, from?, reason} («Сломан или затупился», «equipment»; without `from` — the place that has
+//          most), «set_mark» {id, state: processing|in_use|defect, note} and «set_missing» {id, note} («equipment» or
+//          «sterilization»): written here as the program writes them — the move, the card's total, the line of the history.
+// Media:   3.33 the videos and instructions of the cards («Как обрабатывать») for the phones outside the clinic. A laptop puts
+//          the 480 px copy of a video (or the PDF) into the private bucket «dd-media» at <tenant>/<file id>.mp4|.pdf:
+//          /v1/media_have {ids} → {have} (which are there) · /v1/media_up {file_id, ext, size} → a signed upload URL it PUTs the
+//          file to (20 MB at most) · /v1/media_forget {ids} (the documents were deleted). A phone: /p/media {owner, doc} → a
+//          signed URL of an hour (409 while no laptop has sent it). Videos are uploaded from a phone on the clinic's Wi-Fi only
+//          (/p/media_begin … answer 400 here).
 import postgres from "npm:postgres@3.4.5";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
 
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
-  "equipment", "equipment_events", "equipment_docs", "stock_requests", "stock_approvals", "material_docs", "shift_marks",
+  "equipment", "equipment_events", "equipment_docs", "instrument_moves", "stock_requests", "stock_approvals", "material_docs", "shift_marks",
   "staff_tasks", "shift_days", "shift_checks", "stock_orders"];  // 3.30: stock_orders — written here when a phone approves a purchase; phones never get them
+// (3.33: instrument_moves — «Инструменты», how many instruments are where)
 const SHIFT_T = "shift_marks";  // 3.26: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
 const TASK_T = "staff_tasks";  // 3.27: «Задачи» — each phone sees the tasks of its person (all of them with «tasks_assign»)
 const OWN_T = new Set(["shift_days", "shift_checks"]);  // 3.29: «Моя смена» — each phone sees only its own person's rows
 const DAYS_T = "shift_days", CHECK_T = "shift_checks";
 const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "stock_requests", "stock_approvals", "material_docs"]);
-const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"]);
+const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings",
+  "instrument_moves"]);  // 3.33
 const EQ_MONEY = ["price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual"];
 const PHONE_PERMS = ["stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting"];  // a list before 3.25
 const PERM_RE = /^[a-z][a-z0-9_]{1,39}$/;   // 3.25: every right of the position (app/auth.py PERM_KEYS) — `can` reads the stock's
@@ -87,6 +100,13 @@ const PHOTO_WAITING = 300;            // photos of a clinic no laptop has taken 
 const PHOTO_BYTES = 250_000_000;      // and their bytes (the free plan has 1 GB of storage)
 const PHOTO_CLAIM_MIN = 10;           // a laptop that took the list has the photos to itself this long
 const PHOTO_KEEP_DAYS = 30;           // a photo nobody took is not kept for ever
+const MEDIA_BUCKET = "dd-media";      // 3.33: videos (a 480 px copy) and PDF instructions of the cards: <tenant>/<file id>.mp4|.pdf
+const MEDIA_MAX = 20 * 1024 * 1024;   // bytes of one file (the bucket's own limit too)
+const MEDIA_BYTES = 600_000_000;      // of a clinic (the free plan has 1 GB of storage; the photos wait there too)
+const MEDIA_DEMO_BYTES = 60_000_000;  // of a demo clinic
+const MEDIA_URL_S = 3600;             // a phone plays or opens one by a signed URL of an hour
+const MEDIA_EXT: Record<string, string> = { mp4: "video/mp4", pdf: "application/pdf" };
+const FID_RE = /^[A-Za-z0-9_-]{3,80}$/;  // the id of a file of the program (patient_files.id)
 const RECOG_KEEP_H = 24;              // 3.32: a photo of a package no card was made of
 const RECOG_CLAIM_S = 180;            // a laptop reading a photo has it to itself this long (Gemma on a processor: about a minute)
 const RECOG_WAITING = 20;             // photos of a clinic waiting to be read at once
@@ -237,6 +257,39 @@ const putObject = (p: string, bytes: Uint8Array) =>
 const getObject = async (p: string) => new Uint8Array(await (await storage("GET", `object/authenticated/${BUCKET}/${p}`)).arrayBuffer());
 const dropObjects = (paths: string[]) => paths.length
   ? storage("DELETE", `object/${BUCKET}`, JSON.stringify({ prefixes: paths }), { "Content-Type": "application/json" }) : null;
+
+// 3.33: the videos and instructions of a clinic in MEDIA_BUCKET — the names in its folder («F-….mp4») and their sizes
+async function mediaList(tenant: string): Promise<{ name: string; size: number }[]> {
+  const out: { name: string; size: number }[] = [];
+  for (let off = 0; off < 20000; off += 1000) {
+    const page = await (await storage("POST", `object/list/${MEDIA_BUCKET}`, JSON.stringify({ prefix: `${tenant}/`, limit: 1000,
+      offset: off, sortBy: { column: "name", order: "asc" } }), { "Content-Type": "application/json" })).json();
+    const list = Array.isArray(page) ? page : [];
+    for (const o of list) if (o && o.id && o.name) out.push({ name: String(o.name), size: Number(o.metadata?.size) || 0 });
+    if (list.length < 1000) break;
+  }
+  return out;
+}
+const dropMedia = async (paths: string[]): Promise<number> => {
+  if (!paths.length) return 0;
+  const r = await storage("DELETE", `object/${MEDIA_BUCKET}`, JSON.stringify({ prefixes: paths }), { "Content-Type": "application/json" });
+  const gone = await r.json().catch(() => []);
+  return Array.isArray(gone) ? gone.length : 0;
+};
+// a signed URL of an object for a phone; null — there is no such object (no laptop has sent it yet)
+async function signedMedia(path: string): Promise<string | null> {
+  const r = await fetch(`${SB_URL}/storage/v1/object/sign/${MEDIA_BUCKET}/${path}`, { method: "POST",
+    headers: { ...storageAuth(), "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: MEDIA_URL_S }) });
+  const text = await r.text().catch(() => "");
+  if (!r.ok) {
+    if (r.status === 404 || /not.?found/i.test(text)) return null;
+    throw new Error(`storage sign ${MEDIA_BUCKET}: ${r.status} ${text.slice(0, 200)}`);
+  }
+  let u = "";
+  try { const j = JSON.parse(text); u = String(j.signedURL || j.signedUrl || ""); } catch { /* not JSON */ }
+  if (!u) throw new Error(`storage sign ${MEDIA_BUCKET}: no URL`);
+  return `${SB_URL}/storage/v1${u.startsWith("/") ? "" : "/"}${u}`;
+}
 
 function unb64(s: string): Uint8Array {
   const bin = atob(s), u = new Uint8Array(bin.length);
@@ -418,6 +471,9 @@ async function cleanDemo() {
 async function dropTenant(id: string) {
   const ph = await sql`select path from dd.photos where tenant_id = ${id}`;
   if (ph.length) await dropObjects(ph.map((r: any) => r.path));
+  // 3.33: its videos and instructions (a bucket not made yet: nothing to drop)
+  const md = await mediaList(id).catch(() => []);
+  if (md.length) await dropMedia(md.map((o) => `${id}/${o.name}`)).catch((e) => console.error("media: drop", e));
   await sql`delete from dd.tenants where id = ${id}`;
 }
 
@@ -644,6 +700,71 @@ async function photoDone(ctx: Ctx, f: any) {
   return { done: del.length };
 }
 
+// ------------------------------------------------------------------------- 3.33: videos and instructions of the cards --
+const fileIds = (v: unknown, n: number): string[] =>
+  [...new Set((Array.isArray(v) ? v : []).slice(0, n).map((x: unknown) => clean(x, 80)).filter((x: string) => FID_RE.test(x)))];
+
+// Which of these files the cloud has (a laptop sends only the others; one another laptop sent already is not sent twice).
+async function mediaHave(ctx: Ctx, f: any) {
+  const ids = new Set(fileIds(f.ids, 500));
+  if (!ids.size) return { have: [] };
+  const have = new Set<string>();
+  for (const o of await mediaList(ctx.tenant.id)) {
+    const id = o.name.replace(/\.(mp4|pdf)$/, "");
+    if (ids.has(id)) have.add(id);
+  }
+  return { have: [...have] };
+}
+
+// A signed upload URL (two hours) for one file: the laptop PUTs the 480 px copy of a video or the PDF there itself, so the file
+// never passes through this function. The bucket refuses more than MEDIA_MAX too.
+async function mediaUp(ctx: Ctx, f: any) {
+  const id = clean(f.file_id, 80), ext = String(f.ext ?? "");
+  if (!FID_RE.test(id)) throw new E("Неверный файл");
+  if (!MEDIA_EXT[ext]) throw new E("В облако склада идут только видео MP4 и инструкции PDF");
+  const size = Math.trunc(Number(f.size) || 0);
+  if (size <= 0) throw new E("Пустой файл");
+  if (size > MEDIA_MAX) throw new E(`Файл больше ${MEDIA_MAX / 1024 / 1024} МБ — в облако склада он не поместится`, 413);
+  const used = (await mediaList(ctx.tenant.id)).filter((o) => !o.name.startsWith(id + ".")).reduce((s, o) => s + o.size, 0);
+  if (used + size > (ctx.tenant.demo ? MEDIA_DEMO_BYTES : MEDIA_BYTES))
+    throw new E("В облаке склада не осталось места для видео клиники — уберите старые видео из карточек", 507);
+  const path = `${ctx.tenant.id}/${id}.${ext}`;
+  const r = await (await storage("POST", `object/upload/sign/${MEDIA_BUCKET}/${path}`, "{}",
+    { "Content-Type": "application/json", "x-upsert": "true" })).json();
+  const u = String(r?.url || "");
+  if (!u) throw new Error(`storage upload sign ${MEDIA_BUCKET}: no URL`);
+  const url = `${SB_URL}/storage/v1${u.startsWith("/") ? "" : "/"}${u}`;
+  return { url, token: new URL(url).searchParams.get("token") || "", path, mime: MEDIA_EXT[ext], max: MEDIA_MAX };
+}
+
+// The documents were deleted in the program: their copies go (a file of either kind — the laptop may not know which it sent).
+async function mediaForget(ctx: Ctx, f: any) {
+  const ids = fileIds(f.ids, 200);
+  return { done: await dropMedia(ids.flatMap((id) => Object.keys(MEDIA_EXT).map((x) => `${ctx.tenant.id}/${id}.${x}`))) };
+}
+
+// A phone: a video or an instruction of a card by a signed URL of an hour — the rights of the program's «media_open» (equipment,
+// instruments and sets, materials alike: Api._media_owner; phone_lan answers the same on the Wi-Fi).
+async function pmedia(ctx: Ctx, f: any) {
+  const owner = f.owner === "material" ? "material" : "equipment";
+  need(ctx, "equipment", "stock_view", "stock_ops", "stock_edit", "stock_request");
+  const d = await one(ctx, owner === "material" ? "material_docs" : "equipment_docs", clean(f.doc, 80));
+  if (!d || Number(d.data.deleted || 0) || !["video", "manual"].includes(d.data.kind) || (owner === "equipment" && Number(d.data.archived || 0)))
+    throw new E("Видео или инструкция не найдены — обновите данные", 404);
+  const card = owner === "material" ? await one(ctx, "materials", String(d.data.material_id ?? ""))
+    : await one(ctx, "equipment", String(d.data.equipment_id ?? ""));
+  if (!card || (owner === "material" && Number(card.data.active ?? 1) !== 1))
+    throw new E(owner === "material" ? "Материал не найден или убран из справочника" : "Карточка не найдена", 404);
+  const video = d.data.kind === "video", ext = video ? "mp4" : "pdf", fid = String(d.data.file_id ?? "");
+  let info: any = {};
+  try { info = JSON.parse(String(d.data.media || "{}")) || {}; } catch { info = {}; }
+  const url = FID_RE.test(fid) ? await signedMedia(`${ctx.tenant.id}/${fid}.${ext}`) : null;
+  if (!url) throw new E(video ? "Видео ещё не загружено в облако — откройте его в Wi-Fi клиники"
+    : "Инструкция ещё не загружена в облако — откройте её в Wi-Fi клиники", 409);
+  return { id: d.data.id, url, video, mime: MEDIA_EXT[ext], title: String(d.data.title || ""), dur: Number(info?.dur) || 0,
+    pages: Number(info?.pages) || 0 };
+}
+
 // 3.19: the phones of the clinic for a laptop's own copy — a phone on the clinic's Wi-Fi signs in at the computer by the same
 // PIN without the internet (the laptop checks the device's token and the PIN's hash; the rights come from its own staff).
 async function phones(ctx: Ctx) {
@@ -847,6 +968,7 @@ function me(ctx: Ctx) {
       handle_requests: p.has("stock_edit") || p.has("stock_approve"),
       transfer: p.has("stock_edit") || p.has("stock_ops"), barcode: p.has("stock_edit"), photo: p.has("equipment"),
       photo_mat: p.has("stock_edit") || p.has("stock_ops"), newmat: p.has("stock_edit"),  // 3.32 «Новый материал по фото»
+      sets: p.has("equipment") || p.has("sterilization"),  // 3.33: a set «На стерилизацию» / «Не хватает инструмента» (set_mark, set_missing)
       // 3.30: purchases and shortages — the управляющий up to the limit, the director above it
       control: p.has("stock_control") || p.has("stock_control_all"), control_all: p.has("stock_control_all") } };
 }
@@ -1421,6 +1543,95 @@ async function opEquipmentEvent(ctx: Ctx, f: any) {
   return { id: e.data.id, message: "Записано" };
 }
 
+// ------------------------------------------------------------------------------------------------ 3.33 «Инструменты» --
+// An instrument or a set is a row of equipment (section «instrument» / «set»); these write the rows app/instruments.py writes.
+const SET_STATES: Record<string, string> = { sterile: "Стерилен", in_use: "В работе", processing: "На обработке", defect: "Брак — повторно" };
+// (phone_lan.SET_MSG says the same on the clinic's Wi-Fi)
+const SET_MARK_MSG: Record<string, string> = { processing: "Набор отправлен на стерилизацию", in_use: "Набор в работе",
+  defect: "Набор отмечен: брак" };
+const oneLine = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+async function liveIns(ctx: Ctx, id: unknown, section: "instrument" | "set") {
+  const e = await one(ctx, "equipment", clean(id, 60));
+  const set = section === "set";
+  if (!e || e.data.section !== section) throw new E(set ? "Набор не найден" : "Инструмент не найден", 404);
+  if (e.data.status === "written_off") throw new E(set ? "Набор разобран" : "Инструмент списан — изменить его нельзя");
+  return e;
+}
+
+// What each place has of an instrument: what came in minus what went out ('' — the main stock), as Instruments.balances
+async function insBalance(ctx: Ctx, eid: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const add = (k: unknown, q: number) => { const p = String(k ?? ""); out.set(p, (out.get(p) || 0) + q); };
+  for (const r of await sql`select data from dd.rows where tenant_id = ${ctx.tenant.id} and tbl = 'instrument_moves'
+                            and data is not null and data->>'equipment_id' = ${eid}`) {
+    const m = r.data;
+    if (!m || Number(m.deleted || 0)) continue;
+    const q = Math.trunc(Number(m.qty) || 0);
+    if (["init", "receipt", "move"].includes(m.kind)) add(m.to_loc, q);
+    if (["move", "writeoff"].includes(m.kind)) add(m.from_loc, -q);
+  }
+  return out;
+}
+
+function wholeQty(v: unknown): number {  // Instruments._int: a whole number, 1…100000
+  const x = Math.trunc(Number(String(v ?? "").replace(",", ".").replace(/\s/g, "")));
+  if (!Number.isFinite(x)) throw new E("Количество: укажите целое число");
+  if (x < 1 || x > 100000) throw new E("Количество: от 1 до 100000");
+  return x;
+}
+
+// «Сломан или затупился»: `qty` (1) written off from a place — without `from`, the place that has most (Instruments.writeoff)
+async function opInstrumentWriteoff(ctx: Ctx, f: any) {
+  need(ctx, "equipment");
+  const e = await liveIns(ctx, f.id, "instrument");
+  const d = e.data, qty = wholeQty(f.qty || 1), unit = d.unit || "шт";
+  const bal = await insBalance(ctx, d.id);
+  let from = clean(f.from, 60);
+  if (from) {
+    if (!(await one(ctx, "stock_locations", from))) throw new E("Такого места нет в «Местах хранения»");
+  } else {
+    let most = -Infinity;
+    for (const [k, v] of bal) if (v > most) { most = v; from = k; }
+  }
+  const have = bal.get(from) || 0;
+  if (qty > have) throw new E(`Там только ${have} ${unit}`);
+  const reason = oneLine(f.reason, 300) || "Сломан или затупился";
+  const at = localNow(ctx), mid = "IM-" + hid(6);
+  const total = Math.max([...bal.values()].reduce((s, x) => s + x, 0) - qty, 0);
+  const items: W[] = [
+    { t: "instrument_moves", k: ks([mid]), row: { id: mid, equipment_id: d.id, kind: "writeoff", from_loc: from, to_loc: "", qty,
+      reason, at: f.date ? day(f.date) : at.slice(0, 10), user_name: who(ctx), created_at: at, deleted: 0 } },
+    evRow(ctx, d.id, "writeoff", `Списано ${qty} ${unit}: ${reason}`),
+  ];
+  if (Number(d.qty || 0) !== total) items.unshift({ t: "equipment", k: e.k, expect: e.ver, row: { ...d, qty: total } });
+  await write(ctx, items);
+  return { id: d.id, total, message: `Списано ${qty} ${unit}` };
+}
+
+// «Отправить на стерилизацию» (processing), «В работе», «Брак»: the state of a set by hand (Instruments.set_mark)
+async function opSetMark(ctx: Ctx, f: any) {
+  need(ctx, "equipment", "sterilization");
+  const s = await liveIns(ctx, f.id, "set");
+  const state = String(f.state ?? "");
+  if (!["in_use", "processing", "defect"].includes(state)) throw new E("Неизвестное состояние набора");
+  const note = oneLine(f.note, 200);
+  await write(ctx, [{ t: "equipment", k: s.k, expect: s.ver, row: { ...s.data, set_state: state,
+    sterile_until: state === "in_use" ? (s.data.sterile_until ?? null) : null } },
+    evRow(ctx, s.data.id, "status", SET_STATES[state] + (note ? `: ${note}` : ""))]);
+  return { id: s.data.id, state, message: SET_MARK_MSG[state] };
+}
+
+// «Не хватает инструмента»: a line of the set's history the stock manager sees (Instruments.set_note_missing)
+async function opSetMissing(ctx: Ctx, f: any) {
+  need(ctx, "equipment", "sterilization");
+  const s = await liveIns(ctx, f.id, "set");
+  const text = oneLine(f.note, 300);
+  if (!text) throw new E("Напишите, какого инструмента не хватает");
+  await write(ctx, [evRow(ctx, s.data.id, "note", `Не хватает инструмента: ${text}`)]);
+  return { id: s.data.id, message: "Записано в историю набора — менеджер склада увидит" };
+}
+
 function photoBytes(f: any): Uint8Array {
   const raw = String(f.data ?? "").replace(/^data:image\/[a-z]+;base64,/, "").replace(/\s+/g, "");
   if (!raw) throw new E("Нет снимка — сфотографируйте ещё раз");
@@ -1684,6 +1895,7 @@ const OPS: Record<string, (ctx: Ctx, f: any) => Promise<any>> = {
   task_done: opTaskDone, task_add: opTaskAdd,  // 3.27: «Задачи»
   pass: opPass,  // 3.30: «Передать директору» (decide also takes the purchases and the shortages)
   material_new: opMaterialNew,  // 3.32: «Новый материал по фото»
+  instrument_writeoff: opInstrumentWriteoff, set_mark: opSetMark, set_missing: opSetMissing,  // 3.33 «Инструменты»
 };
 
 // {op: the phone's own id of the operation (a repeat after a lost answer is done once), kind, id: the row it is about, …}
@@ -1738,6 +1950,9 @@ Deno.serve(async (req: Request) => {
       case "/v1/recog": return json(req, await lrecog(await laptop(req), f));          // 3.32: the photo of a package
       case "/v1/recog_done": return json(req, await lrecogDone(await laptop(req), f));
       case "/v1/phones": return json(req, await phones(await laptop(req)));
+      case "/v1/media_have": return json(req, await mediaHave(await laptop(req), f));      // 3.33: videos and instructions
+      case "/v1/media_up": return json(req, await mediaUp(await laptop(req), f));
+      case "/v1/media_forget": return json(req, await mediaForget(await laptop(req), f));
       case "/v1/leave": {
         const c = await laptop(req);
         await sql`update dd.devices set revoked = true, token_hash = null where id = ${c.device.id}`;
@@ -1764,6 +1979,11 @@ Deno.serve(async (req: Request) => {
       case "/p/recog_hello": return json(req, await recogHello(await phone(req)));   // 3.32 «Новый материал по фото»
       case "/p/recog": return json(req, await recogAdd(await phone(req), f));
       case "/p/recog_get": return json(req, await recogGet(await phone(req), f));
+      case "/p/media": return json(req, await pmedia(await phone(req), f));                // 3.33 «Как обрабатывать»
+      case "/p/media_begin": case "/p/media_chunk": case "/p/media_end": case "/p/media_job": case "/p/media_cancel":
+      case "/p/media_pdf":
+        await phone(req);
+        throw new E("Видео загружают в Wi-Fi клиники", 400);
       case "/p/logout": {
         const s = req.headers.get("x-dd-session") || "";
         if (s) await sql`delete from dd.sessions where token_hash = ${await sha(s)}`;

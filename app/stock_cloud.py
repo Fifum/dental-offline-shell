@@ -62,6 +62,14 @@ replicated settings of the stock `staff_now` (today: how many are in the clinic 
 `boss:month` (the materials by doctor and the cost of the services made this month) and `boss:norms` (what each service
 takes); the cloud and the clinic's Wi-Fi give the settings `boss:*` to the people with the rights of control only. Purchases
 approved on a phone come down as rows of `stock_orders`, which the cloud writes itself.
+
+3.33: «Инструменты». `instrument_moves` travel too (how many instruments are where). A phone writes an instrument off
+(«Сломан или затупился»), sends a set to the sterilization or says an instrument of a set is missing: the cloud writes the rows
+the program writes (the move, the card's total, the set's state, the line of the history) and they come down with the pull, as
+every other operation of a phone. The videos and instructions of the cards («Как обрабатывать») are files of this computer:
+`_media` puts a 480 px copy of each video (media.compress LOW) and each PDF into the private bucket of the cloud by a signed
+upload URL, a couple of them a sync, so a phone outside the clinic can open them; the copy of a deleted document is removed.
+What the cloud has is remembered here (sync_state «scloud_media»), so a quiet sync asks nothing.
 """
 from __future__ import annotations
 
@@ -103,6 +111,14 @@ RECOG_POLL = 4         # 3.32: while a phone has «Новый материал»
 RECOG_MAX = 15 * 60    # … and at most this long after the cloud last said a phone has it open
 RECOG_LATE = 10        # seconds a laptop without the AI leaves a photo to one with it
 AUTO_EVERY = 6 * 3600  # 3.18.2: a computer not connected yet asks this often whether its clinic has a cloud of the stock
+MEDIA_BATCH = 2               # 3.33: videos and instructions sent to the cloud in one sync (a video is made small first)
+MEDIA_MAX = 20 * 1024 * 1024  # the bucket «dd-media» takes a file this big at most
+MEDIA_CHECK = 24 * 3600       # what the cloud has is asked again this often (a copy the cloud lost is sent again)
+MEDIA_PAUSE = 30 * 60         # a cloud that refused to answer (before 3.33, or without the bucket yet) is asked again this later
+MEDIA_RETRY = 10 * 60         # a file that failed waits this long, twice as long after each failure …
+MEDIA_RETRY_MAX = 24 * 3600   # … a day at most
+MEDIA_TIMEOUT = 120           # seconds of silence while a file goes up
+MEDIA_MIME = {"video/mp4": "mp4", "application/pdf": "pdf"}
 SECRET_INFO = b"dd-stock-cloud-v1"
 
 
@@ -294,6 +310,7 @@ class StockCloud:
         self.recog_hot = False                   # 3.32: a phone has «Новый материал» open (or a photo of a package waits)
         self._recog_thread = None
         self.recognize = None                    # tests give a stand-in for mat_recog.recognize
+        self._media_pause = 0.0                  # 3.33: a cloud that cannot take the videos yet is not asked every minute
         self._ensure_phone_url(create=False)     # 3.32.1: the build's own address at start, with or without the cloud
 
     # ------------------------------------------------------------ helpers --
@@ -550,6 +567,7 @@ class StockCloud:
             self._send_staff(h, force=due)
             if due:
                 self.refresh_status(h)
+            self._media(h)  # 3.33: last — a video is made small first; never stops the sync
             self.state.update(last_ok=time.strftime("%Y-%m-%d %H:%M:%S"), error="", offline=False, pushed=pushed, pulled=pulled)
             if photos:
                 self.state["photos"] = int(self.state.get("photos") or 0) + photos
@@ -723,6 +741,154 @@ class StockCloud:
             return 0
         stock.material_doc_add(m["id"], "photo", photo_note(p), ph["id"], who, doc_id=did)
         return 1
+
+    # ------------------------------------------- 3.33: the videos and instructions of the cards --
+    def _media_memo(self) -> dict:
+        """What this computer knows of the cloud's copies: `up` — there, `gone` — removed (or never there) after the document
+        was deleted, `fail` — {file id: [next try, failures]}, `skip` — {file id: why it never goes} (too big), `checked` — when
+        the cloud was last asked about every file."""
+        try:
+            m = json.loads(self._meta("scloud_media") or "{}")
+        except (ValueError, TypeError):
+            m = {}
+        m = m if isinstance(m, dict) else {}
+        return {"up": set(m.get("up") or []), "gone": set(m.get("gone") or []), "fail": dict(m.get("fail") or {}),
+                "skip": dict(m.get("skip") or {}), "checked": float(m.get("checked") or 0)}
+
+    def _media_keep(self, m):
+        v = json.dumps({"up": sorted(m["up"]), "gone": sorted(m["gone"]), "fail": m["fail"], "skip": m["skip"],
+                        "checked": m["checked"]}, ensure_ascii=False, sort_keys=True)
+        if v != self._meta("scloud_media"):
+            self._meta_set("scloud_media", v)
+
+    def _media_docs(self) -> tuple:
+        """({file id: kind} of the live videos and instructions of the cards, {file ids of the deleted ones no live document
+        has}). An equipment document put in the archive is neither: it is not shown, nothing is sent or removed."""
+        live, dead = {}, set()
+        for q in ("SELECT kind, file_id, deleted, COALESCE(archived, 0) AS archived FROM equipment_docs",
+                  "SELECT kind, file_id, deleted, 0 AS archived FROM material_docs"):
+            try:
+                rows = self.db.q(q + " WHERE kind IN ('video', 'manual') AND COALESCE(file_id, '')<>''")
+            except Exception:  # noqa: BLE001 — no table (or column) yet
+                continue
+            for r in rows:
+                fid = str(r["file_id"])
+                if int(r["deleted"] or 0):
+                    dead.add(fid)
+                elif not int(r["archived"] or 0):
+                    live.setdefault(fid, r["kind"])
+        return live, dead - set(live)
+
+    def _media(self, h) -> int:
+        """3.33: the videos and instructions of the cards for the phones outside the clinic — a 480 px copy of each video and
+        each PDF whose file is here go into the cloud's bucket (MEDIA_BATCH a sync: a video is made small first); the copy of a
+        deleted document is removed. How many went up. Never stops the sync: a file that failed is tried again later, less and
+        less often; a cloud that cannot take them yet is asked again in half an hour."""
+        if time.time() < self._media_pause:
+            return 0
+        try:
+            return self._media_step(h)
+        except StockCloudError as e:
+            if e.code != -1:  # a cloud before 3.33, or no bucket yet — not every minute
+                self._media_pause = time.time() + MEDIA_PAUSE
+            log.info("media: %s", e)
+        except Exception:  # noqa: BLE001 — the videos are not worth the sync
+            self._media_pause = time.time() + MEDIA_PAUSE
+            log.exception("media")
+        return 0
+
+    def _media_step(self, h) -> int:
+        live, dead = self._media_docs()
+        m = self._media_memo()
+        m["gone"] -= set(live)
+        if not live and not dead - m["gone"]:
+            self._media_keep(m)
+            return 0
+        if self._files is None:
+            from files import Files
+            self._files = Files(self.db)
+        now, want = time.time(), {}
+        for fid, kind in live.items():
+            found = None if fid in m["skip"] else self._files.stock_file_path(fid)
+            ext = MEDIA_MIME.get(found[1]) if found else None
+            if ext and (ext == "mp4") == (kind == "video"):  # (an old «Инструкция» that is a photo of a page stays here)
+                want[fid] = (found[0], ext)
+        recheck = now - m["checked"] > MEDIA_CHECK
+        waiting = {f for f in want if now < float((m["fail"].get(f) or [0])[0] or 0)}  # failed a while ago: not even asked
+        ask = ([f for f in sorted(want) if recheck or (f not in m["up"] and f not in waiting)] + sorted(dead - m["gone"]))[:500]
+        asked = set(ask)
+        if ask:
+            have = set(h.post("/v1/media_have", {"ids": ask}).get("have") or [])
+            m["up"] = (m["up"] - asked) | (have & asked & set(want))
+            if recheck:
+                m["checked"] = now
+            drop = sorted(asked & dead & have)
+            if drop:
+                h.post("/v1/media_forget", {"ids": drop})
+                log.info("media: %d copies of deleted documents removed from the cloud", len(drop))
+            m["gone"] |= asked & dead
+        sent = tried = 0
+        for fid in sorted(f for f in want if f not in m["up"] and f in asked and f not in waiting):
+            if tried >= MEDIA_BATCH:
+                break
+            tried += 1
+            n = int((m["fail"].get(fid) or [0, 0])[1] or 0)
+            try:
+                size = self._media_send(h, fid, *want[fid])
+            except ValueError as e:  # it never fits (too long or too big for the cloud): not tried again
+                m["skip"][fid] = str(e)[:200]
+                log.warning("media %s stays on the computers of the clinic: %s", fid, e)
+            except Exception as e:  # noqa: BLE001 — later, less and less often
+                n += 1
+                m["fail"][fid] = [now + min(MEDIA_RETRY * 2 ** (n - 1), MEDIA_RETRY_MAX), n]
+                (log.warning if n == 1 else log.info)("media %s: %s (failure %d)", fid, e, n)
+            else:
+                m["up"].add(fid)
+                m["fail"].pop(fid, None)
+                sent += 1
+                log.info("media %s: %d KB in the cloud", fid, size // 1024)
+        m["fail"] = {k: v for k, v in m["fail"].items() if k in live}
+        m["skip"] = {k: v for k, v in m["skip"].items() if k in live}
+        self._media_keep(m)
+        return sent
+
+    def _media_send(self, h, fid, path, ext) -> int:
+        """One file into the cloud: a video made small (480 px) in a folder of its own, a PDF as it is. Its size in bytes;
+        ValueError — it never fits."""
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="dd-media-") as tmp:
+            src = path
+            if ext == "mp4":
+                import media
+                src = os.path.join(tmp, "low.mp4")
+                media.compress(path, src, media.LOW)
+            size = os.path.getsize(src)
+            if size > MEDIA_MAX:
+                raise ValueError(f"{size / 1024 / 1024:.1f} МБ — облако склада берёт файл до {MEDIA_MAX // 1024 // 1024} МБ")
+            try:
+                up = h.post("/v1/media_up", {"file_id": fid, "ext": ext, "size": size})
+            except StockCloudError as e:
+                if e.code == 413:
+                    raise ValueError(str(e)) from e
+                raise
+            self._media_put(up.get("url") or "", src, "video/mp4" if ext == "mp4" else "application/pdf")
+        return size
+
+    @staticmethod
+    def _media_put(url, path, mime):
+        """The file to the signed upload URL of the bucket: the URL itself is the permission (two hours), no token goes."""
+        import requests
+        if not str(url).startswith(("https://", "http://")):
+            raise StockCloudError("Облако склада не дало адрес для файла")
+        with open(path, "rb") as f:
+            data = f.read()
+        try:
+            r = requests.put(url, data=data, timeout=MEDIA_TIMEOUT,
+                             headers={"Content-Type": mime, "x-upsert": "true", "Cache-Control": "max-age=3600"})
+        except requests.RequestException as e:
+            raise StockCloudError("Нет связи с хранилищем облака склада", -1) from e
+        if r.status_code >= 400:
+            raise StockCloudError(f"Хранилище облака склада не приняло файл: {r.status_code} {r.text[:200]}", r.status_code)
 
     # ------------------------------------------- 3.32: the photo of a package from a phone --
     def recog_step(self, h=None) -> tuple:

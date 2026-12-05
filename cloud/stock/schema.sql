@@ -509,3 +509,12 @@ alter table dd.recog enable row level security;
 revoke all on dd.recog from public, anon, authenticated;
 alter table dd.tenants add column if not exists recog_until timestamptz;
 alter table dd.tenants add column if not exists recog_at timestamptz;
+
+-- 3.33 (migration «dd_media»): the videos and instructions of the cards («Как обрабатывать») for the phones outside the clinic.
+-- A laptop puts the 480 px copy of a video (media.compress LOW) or the PDF into the private bucket «dd-media» at
+-- «<tenant>/<file id>.mp4|.pdf» by a signed upload URL (/v1/media_up); a phone opens one by a signed URL of an hour (/p/media).
+-- No table: the laptops ask which files are there (/v1/media_have lists the clinic's folder) and remove the copies of deleted
+-- documents (/v1/media_forget). No policies: only the edge function with the secret key signs. 20 MB a file.
+insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
+values ('dd-media', 'dd-media', false, 20971520, array['video/mp4', 'application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
