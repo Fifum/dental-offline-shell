@@ -234,6 +234,10 @@
   /* ---------------------------------------------------------------- ring charts: text on the band, segments over each other */
   // 3.33.1: «4,1 млн ₽ / общая стоимость» in the ring of «Структура стоимости» ran onto its coloured band, and its segments
   // had round caps (a rule for the icons, .eqs svg) that ran into each other. The text sat in its own box, so nothing above saw it.
+  // A text and a ring count only on the same layer: the label of a dialog lies above the page's ring (the big drawing of an
+  // instrument under «Изменить инструмент»), not on its band.
+  const LAYER = ".modal-wrap,.modal,.ask,[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[popover],.dd-menu,.sn-menu,.eqc-menu,.sel-menu,.menu,.pop,.popover,.tabs-more-menu";
+  const layer = el => (el && el.closest) ? el.closest(LAYER) : null;
   for (const svg of root.querySelectorAll("svg")) {
     if (svg.closest(SKIP.replace(/(^|,)svg(,|$)/, "$1")) || !shown(svg)) continue;
     const sr = svg.getBoundingClientRect(), vb = svg.viewBox && svg.viewBox.baseVal;
@@ -247,8 +251,10 @@
     for (const {c, s} of bands) {
       const r = c.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
       const R = c.r.baseVal.value * k, w = px(s.strokeWidth) * k / 2, rin = R - w, rout = R + w;
+      const ly = layer(svg);
       for (const t of TXT) {
         const b = t.bb;
+        if (layer(t.p) !== ly) continue;
         if (b.right < cx - rout || b.left > cx + rout || b.bottom < cy - rout || b.top > cy + rout) continue;
         const near = Math.hypot(Math.max(b.left - cx, 0, cx - b.right), Math.max(b.top - cy, 0, cy - b.bottom));
         const far = Math.hypot(Math.max(Math.abs(b.left - cx), Math.abs(b.right - cx)), Math.max(Math.abs(b.top - cy), Math.abs(b.bottom - cy)));
