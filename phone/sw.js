@@ -1,7 +1,7 @@
 /* The app works without the network: its files are kept here, the data is in IndexedDB (app.js).
    3.19: the same file serves the app through the internet (Vercel, at /) and the app on the clinic's Wi-Fi (the computer of the
    clinic, at /s/) — every path is taken from where this file itself lives. */
-const V = "dd-stock-16";  // 3.32.2 the phone remembers its person (3.32 «Новый материал по фото» — 15, 3.31 — 14)
+const V = "dd-stock-17";  // 3.33 «Инструменты» and the videos of the cards (3.32.2 the phone remembers its person — 16, 3.32 — 15)
 const BASE = self.location.pathname.replace(/sw\.js$/, "");
 const SHELL = ["", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon.svg",
   "icons/icon-192.png", "fonts/inter-latin-400-normal.woff2", "fonts/inter-cyrillic-400-normal.woff2",
@@ -17,6 +17,9 @@ self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
 self.addEventListener("fetch", (e) => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== "GET") return;
+  // 3.33: a video or an instruction of a card (/s/media/… of the clinic's computer, the cloud's signed address) and every request
+  // for a range go straight to the network: a player streams and seeks, nothing of it is kept here (a 206 cannot be cached)
+  if (r.headers.has("range") || /\/media\//.test(u.pathname)) return;
   if (u.origin === location.origin) {
     if (!u.pathname.startsWith(BASE) || u.pathname.startsWith(BASE + "api/")) return;
     if (r.mode === "navigate") {

@@ -31,7 +31,12 @@
    computer move it on), so the workplace opens at once; the storage asks the browser to keep it (navigator.storage.persist).
    The personal QR of someone who has a PIN asks only for that PIN (no «придумайте» / «повторите»; «Не помню ПИН — придумать
    новый» is still there); on a phone of theirs already signed in it just opens. The app reads the QR itself («Сканировать
-   QR-код»): on an iPhone the app on the home screen keeps its data apart from Safari, where the camera opens a link. */
+   QR-код»): on an iPhone the app on the home screen keeps its data apart from Safari, where the camera opens a link.
+   3.33: «Инструменты» (rows of equipment with section «instrument» / «set», how many and where from instrument_moves) and «Как
+   обрабатывать» — the videos and instructions of a card are rows of «Что сделать?» (variant «Б»: «Смотреть видео» red for an
+   instrument; «Сломан или затупился», «Отправить на стерилизацию», «Не хватает инструмента»); the player #/media/<e|m>/<doc>
+   by a fresh signed address (on the Wi-Fi from the computer, outside from the cloud of the stock); on the Wi-Fi a clip filmed
+   by the phone or a PDF goes into the card (the computer makes the clip small). */
 const API = window.DD_API;
 const BASE = window.DD_BASE || "/", LOCAL = !!window.DD_LOCAL, CLOUD_APP = window.DD_CLOUD_APP || (LOCAL ? "https://dental-desk-stock.vercel.app" : location.origin);
 // the camera is given only to a secure page: on http of the clinic's Wi-Fi there is no live scanner
@@ -99,6 +104,12 @@ const ICON = {
   docu: '<circle cx="10" cy="8" r="3.5"/><path d="M4 20a6 6 0 0 1 12 0M18.5 8v6M15.5 11h6"/>', minusc: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>',
   tooth: '<path d="M7.5 4C5.5 4 4 5.6 4 8c0 3 1.4 4.4 2 7l1 4.5c.2.8 1.3.8 1.6 0L10 15c.3-.9 1.2-1.4 2-1.4s1.7.5 2 1.4l1.4 4.5c.3.8 1.4.8 1.6 0l1-4.5c.6-2.6 2-4 2-7 0-2.4-1.5-4-3.5-4-1.8 0-2.7 1-4.5 1S9.3 4 7.5 4z"/>',
   fwd: '<path d="M13 5l7 7-7 7M20 12H4"/>', send: '<path d="M20.5 3.5L10.2 13.8"/><path d="M20.5 3.5l-6.6 17-3.7-7.7-7.7-3.7z"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  // 3.33: «Инструменты» and the videos of the cards
+  vid: '<path d="M7.5 5.2v13.6L18.5 12z"/>', doc: '<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12.5h6M9 16h6"/>',
+  film: '<rect x="3.5" y="6" width="12.5" height="12" rx="2.5"/><path d="M16 10.5l4.5-2.5v8L16 13.5"/>',
+  steam: '<path d="M7 20h10M8 16h8l1-6H7z"/><path d="M10 7c0-1.5 1-2 1-3.5M14 7c0-1.5 1-2 1-3.5"/>', out: '<path d="M5 19L19 5M8 5h11v11"/>',
+  wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0M12 19.2v.01"/>',
+  cloud: '<path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6 3.8 3.8 0 0 1-.3 7.4z"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -276,10 +287,21 @@ async function doOp(body, title, quiet) {
 
 /* ------------------------------------------------------------------------------------------------ the data */
 const idOf = (k) => { try { return JSON.parse(k)[0]; } catch { return k; } };
+/* 3.33: a video («video», MP4 made small by the computer) or an instruction («manual», PDF) of a card → D.media «e:<id>» / «m:<id>» */
+function addMedia(t, oid, id, row) {
+  if (!oid || !["video", "manual"].includes(row.kind) || Number(row.archived || 0)) return;
+  let m = {};
+  try { m = JSON.parse(row.media || "{}") || {}; } catch { /* an older row: no length, no pages */ }
+  const k = t + ":" + oid;
+  if (!D.media.has(k)) D.media.set(k, []);
+  D.media.get(k).push({ id: row.id || id, t, oid, video: row.kind === "video", title: row.title || "", dur: Number(m.dur) || 0,
+    pages: Number(m.pages) || 0, size: Number(m.size) || 0, at: row.created_at || "" });
+}
 function index() {
   D = { mats: new Map(), bar: new Map(), num: new Map(), eq: new Map(), inv: new Map(), locs: new Map(), sups: new Map(), docs: new Map(),
     moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set(), marks: [],
-    tasks: [], days: new Map(), checks: [] };
+    tasks: [], days: new Map(), checks: [], media: new Map(), ins: new Map() };
+  const imv = [];
   const me = String((S.user || {}).login || "").toLowerCase();
   for (const { t, k, row } of S.rows.values()) {
     const id = idOf(k);
@@ -302,8 +324,18 @@ function index() {
     else if (t === "staff_tasks") D.tasks.push(row);  // 3.27: «Задачи» — given to this person or set by them
     else if (t === "shift_days") { if (String(row.login || "").toLowerCase() === me) D.days.set(row.date, row); }  // 3.29: «Моя смена»
     else if (t === "shift_checks") { if (String(row.login || "").toLowerCase() === me) D.checks.push(row); }
-    else if (t === "equipment_docs" && !Number(row.deleted || 0)) D.edocs.add(id);  // 3.16: «EDP-<op>» — a photo of this phone is in the card
-    else if (t === "material_docs" && !Number(row.deleted || 0)) D.mdocs.add(id);   // 3.19: «MDP-<op>» — the same for a material
+    else if (t === "equipment_docs" && !Number(row.deleted || 0)) { D.edocs.add(id); addMedia("e", row.equipment_id, id, row); }  // 3.16: «EDP-<op>» — a photo of this phone is in the card
+    else if (t === "material_docs" && !Number(row.deleted || 0)) { D.mdocs.add(id); addMedia("m", row.material_id, id, row); }   // 3.19: «MDP-<op>» — the same for a material
+    else if (t === "instrument_moves" && !Number(row.deleted || 0)) imv.push(row);  // 3.33: how many instruments and where
+  }
+  // 3.33 «Как обрабатывать»: the videos of a card newest first, then its instructions (the order of the computer's card)
+  const newest = (a, b) => String(b.at || "").localeCompare(String(a.at || ""));
+  for (const l of D.media.values()) l.sort((a, b) => (a.video === b.video ? newest(a, b) : a.video ? -1 : 1));
+  for (const m of imv) {  // the balance of a place: what came in minus what went out (app/instruments.py balances)
+    if (!D.ins.has(m.equipment_id)) D.ins.set(m.equipment_id, new Map());
+    const b = D.ins.get(m.equipment_id), q = Number(m.qty) || 0;
+    if (["init", "receipt", "move"].includes(m.kind)) b.set(m.to_loc || "", (b.get(m.to_loc || "") || 0) + q);
+    if (["move", "writeoff"].includes(m.kind)) b.set(m.from_loc || "", (b.get(m.from_loc || "") || 0) - q);
   }
   for (const m of D.moves) {
     if (!D.bal.has(m.material_id)) D.bal.set(m.material_id, new Map());
@@ -2043,21 +2075,35 @@ function viewMyReqs() {
 
 /* ------------------------------------------------------------------------------------------------ 3.31: «Что сделать?» */
 /* After a scan (and a QR label opened from the camera of the phone): what was found and one question — the actions the rights of
-   this person allow for it, big rows, the most likely one red. Nothing to do but look → straight to the card, as before. */
+   this person allow for it, big rows, the most likely one red. Nothing to do but look → straight to the card, as before.
+   3.33 (variant «Б»): the videos and the instruction of the card are rows too — «Смотреть видео» red for an instrument (what a
+   scan of one is for), right after the main action for a material or a piece of equipment; an instrument «Сломан или
+   затупился», a set «Отправить на стерилизацию» and «Не хватает инструмента». A card with only a video still asks. */
 const WHAT_NOTE = `<div class="mnote">${ico("info")}<span>Не&nbsp;то нашлось? Нажмите «Назад» и&nbsp;отсканируйте ещё раз.</span></div>`;
 function whatActs(t, id) {
   const A = [], add = (go, icon, b, s, sq = "", need) => A.push({ go, icon, b, s, sq, need });
   const ref = `m=${encodeURIComponent(id)}`;
+  const done = () => { A.splice(Math.min(1, A.length), 0, ...mediaActs(t, id)); return A; };  // 3.33: after the main action
   if (t === "e") {
     const e = D.eq.get(id);
     if (!e || e.status === "written_off") return A;
+    if (e.section === "instrument") {  // 3.33: how it is cleaned first, then «Сломан или затупился»
+      A.push(...mediaActs(t, id));
+      if (can("equipment_edit") && insTotal(id) > 0) add("ins_off", "out", "Сломан или затупился", `списать 1&nbsp;${esc(e.unit || "шт")}`, "warn");
+      return A;
+    }
+    if (e.section === "set") {
+      if (canSets() && setState(e) !== "processing") add("set_proc", "steam", "Отправить на стерилизацию", "набор использован");
+      if (canSets()) add("set_miss", "alert", "Не хватает инструмента", "сообщить менеджеру склада", "warn");
+      return done();
+    }
     if (can("equipment_edit")) {
       add("here", "check", "На месте", "отметить при инвентаризации");
       add(`#/e/${encodeURIComponent(id)}?do=svc`, "tool", "Записать ТО или ремонт", "в историю оборудования", "info");
       add(`#/e/${encodeURIComponent(id)}?do=state`, "swap", "Состояние и место", "исправно, в ремонте, где стоит", "warn");
     }
     if (can("photo") || can("equipment_edit")) add("photo", "cam", "Сфотографировать", "снимок уйдёт в карточку", "mut");
-    return A;
+    return done();
   }
   const cabUser = nurse() || doctor();
   if (cabUser) {
@@ -2065,7 +2111,7 @@ function whatActs(t, id) {
     if (can("request")) add(doctor() ? `#/order?${ref}` : `#/do/request?new=1&${ref}&loc=`, "cart", "Заказать ещё", doctor() ? "добавится в заявку кабинета" : "отправится менеджеру склада", "", 1);
     if (can("use")) add(`#/do/writeoff?new=1&${ref}&loc=`, "broken", "Испорчено или просрочено", "спишет менеджер после проверки", "warn", 1);
     if (nurse() && can("transfer")) add(`#/do/transfer?new=1&${ref}&to=&from=`, "undo", "Вернуть на склад", "лишнее, не пригодилось", "mut", 1);
-    return A;
+    return done();
   }
   const lead = chief() || director();  // they look first; the manager works the stock
   if (lead) add(`#/m/${encodeURIComponent(id)}`, "box", "Открыть карточку", "остатки по местам, партии и сроки");
@@ -2074,15 +2120,26 @@ function whatActs(t, id) {
   if (can("use") && !manager() && !lead) add(`#/do/use?${ref}`, "drop", "Расход", "использовали в лечении", "info");
   if (can("request") && !manager() && !lead) add(`#/do/request?new=1&${ref}`, "cart", "В заявку", "попросить у склада", "");
   if (can("use")) add(`#/do/writeoff?new=1&${ref}`, "broken", "Списать", "брак, истёк срок, повреждено", "warn");
-  return A;
+  return done();
 }
 function viewWhat(t, id) {
   const card = t === "e" ? `#/e/${encodeURIComponent(id)}` : `#/m/${encodeURIComponent(id)}`;
   const obj = t === "e" ? D.eq.get(id) : D.mats.get(id), acts = obj ? whatActs(t, id) : [];
   if (!acts.length || (acts.length === 1 && acts[0].go === card)) return location.replace(card);
-  if (!acts.some((a) => a.go === card)) acts.push({ go: card, icon: t === "e" ? "tool" : "box", b: "Открыть карточку", s: t === "e" ? "история, ТО и документы" : "остатки по местам, партии и сроки", sq: "mut" });
+  const sec = t === "e" ? obj.section || "" : "", more = mediaOf(t, id).filter((x) => x.video).length - 1;
+  const cardSub = (t === "m" ? "остатки по местам, партии и сроки" : sec === "instrument" ? "где и сколько" : sec === "set" ? "состав набора и история"
+    : "история, ТО и документы") + (more > 0 ? `, ещё ${more}&nbsp;видео` : "");
+  const open = acts.find((a) => a.go === card);
+  if (open) open.s = cardSub;
+  else acts.push({ go: card, icon: t === "e" && !sec ? "tool" : "box", b: "Открыть карточку", s: cardSub, sq: "mut" });
   let found;
-  if (t === "e") {
+  if (t === "e" && (sec === "instrument" || sec === "set")) {  // 3.33: a line drawing, «4 шт» and where; a set — its sterility
+    const e = obj, n = setCount(e), tt = insTotal(id), where = sec === "set" ? setPlace(e) : insWhere(id);
+    const chips = sec === "set" ? `${setChip(e)}${n ? `<span class="chip">${n}&nbsp;${plural(n, "предмет", "предмета", "предметов")}</span>` : ""}`
+      : `<span class="chip ${tt > 0 ? "ok" : "bad"}">${tt > 0 ? `${tt}&nbsp;${esc(e.unit || "шт")}` : "нет в&nbsp;наличии"}</span>`;
+    found = `<div class="wfound"><span class="pic ins">${insPic(e)}</span><span class="t"><b>${esc(e.name)}</b><small>${nb(e.inv_number || "—")}${where ? " · " + esc(where) : ""}</small>
+      <span class="chips">${chips}</span></span></div>`;
+  } else if (t === "e") {
     const e = obj;
     found = `<div class="wfound"><span class="pic eq">${ico("tool")}</span><span class="t"><b>${esc(e.name)}</b><small>ИНВ.&nbsp;№&nbsp;${esc(e.inv_number || "—")}${e.location ? " · " + esc(e.location) : ""}</small>
       <span class="chips">${chip(EQ_ST, e.status)}${chip(EQ_CO, e.condition || "ok")}</span></span></div>`;
@@ -2098,24 +2155,288 @@ function viewWhat(t, id) {
     }
     found = `<div class="wfound"><span class="pic">${matPic(m)}</span><span class="t"><b>${mname(m)}</b><span class="left ${cls}">${cls === "ok" ? "" : ico("alert")}${left}</span></span></div>`;
   }
-  page("", `${shTop(t === "e" ? "Нашли оборудование" : "Нашли материал", "")}${found}
+  const head = t === "m" ? "Нашли материал" : sec === "instrument" ? "Нашли инструмент" : sec === "set" ? "Нашли набор" : "Нашли оборудование";
+  page("", `${shTop(head, "")}${found}
     <h2 class="q2">Что сделать?</h2>
     <div class="wacts">${acts.map((a, i) => a.go === "photo"
       ? `<label class="wact"><span class="sq ${a.sq}">${ico(a.icon)}</span><span class="t"><b>${a.b}</b><small>${a.s}</small></span><input type="file" accept="image/*" capture="environment" hidden data-ph></label>`
       : `<button class="wact${i === 0 ? " main" : ""}" data-i="${i}"><span class="sq ${i === 0 ? "" : a.sq}">${ico(a.icon)}</span><span class="t"><b>${a.b}</b><small>${a.s}</small></span></button>`).join("")}</div>
     ${WHAT_NOTE}`, { bare: true, notabs: true });
+  const back = (r) => { if (r) location.replace(card); };
   $$("[data-i]").forEach((b) => (b.onclick = () => {
     const a = acts[Number(b.dataset.i)];
     if (a.go === "here") {
       b.disabled = true;
       return doOp({ kind: "equipment_inventory", id, found: true }, "Инвентаризация").then((r) => { if (r) location.replace(card); }).catch((er) => { toast(er.message, true); b.disabled = false; });
     }
+    if (a.go === "video") return go(`#/media/${t}/${encodeURIComponent(a.doc)}`);  // 3.33: the player
+    if (a.go === "pdf") return openPdf(t, a.doc);                                    // the phone's own PDF viewer
+    if (a.go === "ins_off") return insWriteoff(obj, b).then(back);
+    if (a.go === "set_proc") return setSend(obj, b).then(back);
+    if (a.go === "set_miss") return setMissing(obj, back);
     if (a.need === 1) return withCab((cc) => go(a.go + encodeURIComponent(cc)));  // the cabinet's forms: the cabinet put in
     if (a.need === 0) return withCab(() => go(a.go));
     go(a.go);
   }));
   const ph = $("[data-ph]");
   if (ph) ph.onchange = () => { const f = ph.files && ph.files[0]; ph.value = ""; if (f) { location.replace(card); sendPhoto(eqTarget(obj), f); } };
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.33: «Инструменты» and videos */
+/* An instrument or a set has no photo as a rule: a line drawing by its name (the computer's register draws the same). */
+const INS_PIC = {
+  mirror: '<circle cx="45" cy="17" r="10"/><circle cx="45" cy="17" r="6.5"/><path d="M38 24 12 54"/><path d="M14 50l-3 4 3 2 3-3"/>',
+  probe: '<path d="M8 56 40 24"/><path d="M40 24c4-4 9-6 13-4 3 2 2 6-1 8"/><path d="M8 56l-2 2"/><rect x="18" y="38" width="10" height="5" rx="2" transform="rotate(-45 23 40)"/>',
+  tweezers: '<path d="M10 54 46 12c2-2 5-2 6 0"/><path d="M14 56 50 18c2-2 3-4 2-6"/><path d="M22 40l6 4"/>',
+  forceps: '<path d="M20 58c-4-10 2-22 10-30l12-14"/><path d="M44 58c4-10-2-22-10-30L22 14"/><circle cx="32" cy="34" r="3"/><path d="M38 12l6-4M26 12l-6-4"/>',
+  excavator: '<path d="M12 52 44 20"/><path d="M44 20c2-6 8-8 10-4s-2 8-6 6"/><path d="M12 52c-2 4-6 4-6 0s4-6 6-4"/>',
+  set: '<rect x="6" y="18" width="52" height="30" rx="5"/><path d="M14 26l14 14M22 26l14 14M36 26l12 14"/><path d="M6 24h52"/>',
+};
+const INS_BY_NAME = [[/зеркал/, "mirror"], [/зонд/, "probe"], [/пинцет/, "tweezers"], [/щипц/, "forceps"], [/экскаватор/, "excavator"], [/набор/, "set"]];
+function insPic(e) {
+  const n = fold(e.name), k = e.section === "set" ? "set" : (INS_BY_NAME.find(([r]) => r.test(n)) || [])[1];
+  return k ? `<svg class="ins" viewBox="0 0 64 64" aria-hidden="true">${INS_PIC[k]}</svg>` : ico("tool");
+}
+const canSets = () => can("sets") || can("equipment_edit") || myPerms().includes("sterilization");  // (a cloud before 3.33 has no «sets»)
+const canUp = (t) => (t === "m" ? can("newmat") || can("barcode") : can("equipment_edit"));      // the computer checks it again
+const mediaOf = (t, id) => D.media.get(t + ":" + id) || [];
+const durTxt = (s) => { const n = Math.round(Number(s) || 0); return n ? `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}` : ""; };
+const pagesTxt = (n) => (n ? `${n}&nbsp;${plural(n, "страница", "страницы", "страниц")}` : "");
+const lc1 = (s) => (/^[А-ЯЁA-Z][а-яёa-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);  // «обработка щипцов…», «ПМП» stays
+const mbTxt = (x) => `${(Math.round((Number(x) || 0) * 10) / 10).toLocaleString("ru-RU")}&nbsp;МБ`;
+const insTotal = (id) => [...(D.ins.get(id) || new Map()).values()].reduce((s, x) => s + x, 0);
+const insPlaces = (id) => [...(D.ins.get(id) || new Map()).entries()].filter(([, q]) => q > 0).sort((a, b) => b[1] - a[1]).map(([l, q]) => ({ id: l, name: placeName(l), q }));
+function insWhere(id) {
+  const p = insPlaces(id);
+  return !p.length ? "" : p.length === 1 ? p[0].name : `${p[0].name} и ещё ${p.length - 1}`;
+}
+const setItems = (e) => (parse(e.set_items, []) || []).filter((i) => i && i.id);
+const setCount = (e) => setItems(e).reduce((s, i) => s + (Number(i.qty) || 1), 0);
+const setPlace = (e) => (e.location_id ? placeName(e.location_id) : e.location || MAIN);
+function setState(e) {  // as app/instruments.py set_state: a sterile set past its day is «expired»
+  const st = e.set_state || "in_use";
+  if (st === "sterile" && e.sterile_until && e.sterile_until < today()) return "expired";
+  return ["sterile", "in_use", "processing", "defect"].includes(st) ? st : "in_use";
+}
+function setChip(e) {
+  const st = setState(e), u = e.sterile_until || "", dm = u ? `${u.slice(8, 10)}.${u.slice(5, 7)}` : "";
+  if (st === "sterile") return !u ? `<span class="chip ok">Стерилен</span>` : days(u) <= 3 ? `<span class="chip warn">Истекает ${dm}</span>` : `<span class="chip ok">Стерилен до&nbsp;${dm}</span>`;
+  return { in_use: `<span class="chip">В работе</span>`, processing: `<span class="chip acc">На обработке</span>`, defect: `<span class="chip bad">Брак</span>`,
+    expired: `<span class="chip bad">Стерильность истекла</span>` }[st];
+}
+function mediaActs(t, id) {
+  const l = mediaOf(t, id), v = l.find((x) => x.video), p = l.find((x) => !x.video), out = [];
+  if (v) out.push({ go: "video", doc: v.id, icon: "vid", b: "Смотреть видео", s: [esc(lc1(v.title || "Видео")), durTxt(v.dur)].filter(Boolean).join(" · "), sq: "" });
+  if (p) out.push({ go: "pdf", doc: p.id, icon: "doc", b: "Открыть инструкцию", s: ["PDF", pagesTxt(p.pages)].filter(Boolean).join(" · "), sq: "info" });
+  return out;
+}
+
+/* the actions of an instrument and a set: from «Что сделать?» and from the card */
+async function insWriteoff(e, b) {
+  if (!confirm(`Списать 1 ${e.unit || "шт"} «${e.name}»? Причина: сломан или затупился.`)) return null;
+  if (b) b.disabled = true;
+  try { return await doOp({ kind: "instrument_writeoff", id: e.id, qty: 1, reason: "Сломан или затупился" }, "Списание инструмента"); }
+  catch (er) { toast(er.message, true); if (b) b.disabled = false; return null; }
+}
+async function setSend(e, b) {
+  if (b) b.disabled = true;
+  try { return await doOp({ kind: "set_mark", id: e.id, state: "processing" }, "Набор на стерилизацию"); }
+  catch (er) { toast(er.message, true); if (b) b.disabled = false; return null; }
+}
+function setMissing(e, then) {
+  sheet(`<h3>Не хватает инструмента</h3><p class="small muted">${esc(e.name)}. Менеджер склада увидит это в истории набора.</p>
+    <textarea class="inp" id="miss" rows="3" maxlength="300" placeholder="Например: нет зеркала, зонд затупился"></textarea>
+    <button class="btn mt10" id="msend">${ico("send")}Сообщить</button><button class="btn ghost mt8" data-close>Отмена</button>`, (el, close) => {
+    const t = $("#miss", el);
+    t.focus();
+    $("#msend", el).onclick = async () => {
+      const note = t.value.replace(/\s+/g, " ").trim();
+      if (!note) { toast("Напишите, какого инструмента не хватает", true); return t.focus(); }
+      $("#msend", el).disabled = true;
+      close();
+      try { then(await doOp({ kind: "set_missing", id: e.id, note }, "Не хватает инструмента")); } catch (er) { toast(er.message, true); }
+    };
+  });
+}
+
+/* «Видео и инструкции» of a card: the list (small), and on the Wi-Fi of the clinic — film or choose a clip, or a PDF */
+const mediaRow = (t, x) => `<a class="mrow md" href="#/media/${t}/${encodeURIComponent(x.id)}"${x.video ? "" : ` data-pdf="${esc(x.id)}"`}>${x.video
+  ? `<span class="sq">${ico("vid")}</span>` : `<span class="pdfi">${ico("doc")}<em>PDF</em></span>`}<span class="t"><b>${esc(x.title || (x.video ? "Видео" : "Инструкция"))}</b>
+  <small>${x.video ? ["Видео", durTxt(x.dur)].filter(Boolean).join(" · ") : ["PDF", pagesTxt(x.pages)].filter(Boolean).join(" · ")}</small></span>${ico("chevr")}</a>`;
+function mediaBlock(t, obj) {
+  const l = mediaOf(t, obj.id), up = canUp(t) && (t === "m" ? !!Number(obj.active ?? 1) : obj.status !== "written_off");
+  if (!l.length && !up) return "";
+  return `<div class="sec">Видео и инструкции</div>${l.map((x) => mediaRow(t, x)).join("")}
+    ${!up ? "" : LOCAL ? `<div class="acts ph-acts"><label class="btn soft">${ico("film")}Снять видео<input type="file" accept="video/*" capture="environment" hidden data-up></label>
+      <label class="btn ghost">${ico("doc")}Видео или PDF<input type="file" accept="video/*,application/pdf" hidden data-up></label></div>
+      <p class="small muted ph-note">Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и появляется в карточке и в&nbsp;«Что&nbsp;сделать?».</p>`
+    : `<div class="mnote up-hint">${ico("wifi")}<span>Загрузите видео в Wi‑Fi клиники: откройте склад через Wi‑Fi клиники — ролик уйдёт прямо на компьютер.</span></div>`}`;
+}
+function bindMedia(t, obj) {
+  $$("[data-pdf]").forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); openPdf(t, a.dataset.pdf); }));
+  $$("[data-up]").forEach((inp) => (inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) upMedia(t, obj, f); }));
+}
+
+/* a video or an instruction: its address is asked each time (it lives an hour or a few) */
+const mediaCall = (t, did) => call("/p/media", { owner: t === "m" ? "material" : "equipment", doc: did }, "session");
+async function openPdf(t, did) {
+  const w = window.open("", "_blank");  // opened at the tap: a browser lets a page open a window only then
+  try {
+    const r = await mediaCall(t, did);
+    if (w && !w.closed) { w.opener = null; w.location.replace(new URL(r.url, location.href).href); return; }
+  } catch (e) {
+    if (w) w.close();
+    if (signedOut(e)) return;
+  }
+  go(`#/media/${t}/${encodeURIComponent(did)}`);  // blocked or not there: the screen says why, or gives «Открыть PDF»
+}
+function findDoc(t, did) {
+  for (const [k, l] of D.media) if (k.startsWith(t + ":")) { const x = l.find((y) => y.id === did); if (x) return x; }
+  return null;
+}
+function viewMedia(t, did) {
+  const x = findDoc(t, did), obj = x ? (t === "m" ? D.mats.get(x.oid) : D.eq.get(x.oid)) : null;
+  if (!x) return page("Видео", empty("Видео не найдено", "Его убрали из карточки, или данные ещё не обновились."), { back: true });
+  const name = (obj && obj.name) || "", sec = t === "e" && obj ? obj.section || "" : "";
+  const whose = t === "m" ? "этого материала" : sec === "instrument" ? "этого инструмента" : sec === "set" ? "этого набора" : "этого оборудования";
+  const others = mediaOf(t, x.oid).filter((y) => y.id !== x.id), vid = x.video ? null : mediaOf(t, x.oid).find((y) => y.video);
+  const sub = [esc(name), x.video ? durTxt(x.dur) : ["PDF", pagesTxt(x.pages)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ");
+  page("", `${shTop(esc(x.title || (x.video ? "Видео" : "Инструкция")), sub)}
+    <div class="${x.video ? "pv" : "pdfv"}" id="pv"><div class="pv-wait"><span class="mp-spin"></span>${x.video ? "Загружаем видео…" : "Открываем инструкцию…"}</div></div>
+    ${vid ? `<a class="btn mt10" href="#/media/${t}/${encodeURIComponent(vid.id)}">${ico("vid")}Смотреть видео${vid.dur ? " · " + durTxt(vid.dur) : ""}</a>` : ""}
+    <div class="mnote">${ico(LOCAL ? "wifi" : "cloud")}<span>${x.video ? "Видео" : "Инструкция"} ${LOCAL ? "идёт с&nbsp;компьютера клиники по&nbsp;Wi‑Fi" : "из&nbsp;облака склада"}.</span></div>
+    ${others.length ? `<div class="sec">Ещё для ${whose}</div>${others.map((y) => mediaRow(t, y)).join("")}` : ""}`, { bare: true, notabs: true });
+  bindMedia(t, obj || {});
+  const box = $("#pv"), here = location.hash;
+  const fail = (msg) => {
+    box.className = (x.video ? "pv" : "pdfv") + " err";
+    box.innerHTML = `<span class="pv-msg">${ico("info")}<span>${esc(msg)}</span></span><button class="btn ghost" id="again">Попробовать ещё раз</button>`;
+    $("#again", box).onclick = () => viewMedia(t, did);
+  };
+  mediaCall(t, did).then((r) => {
+    if (location.hash !== here) return;
+    const url = new URL(r.url, location.href).href;
+    if (x.video) {
+      box.innerHTML = `<video controls playsinline preload="metadata"></video>`;
+      const v = $("video", box);
+      if (r.poster) v.poster = r.poster;
+      v.onerror = () => fail("Видео не открылось — возможно, ссылка устарела. Попробуйте ещё раз.");
+      v.src = url;
+    } else {
+      box.innerHTML = `<span class="pdfi big">${ico("doc")}<em>PDF</em></span><b>${esc(x.title || "Инструкция")}</b>
+        <small>${["PDF", pagesTxt(x.pages)].filter(Boolean).join(" · ")} · откроется в&nbsp;просмотре телефона</small>
+        <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${ico("doc")}Открыть PDF</a>`;
+    }
+  }).catch((e) => { if (location.hash === here && !signedOut(e)) fail(e.net ? (LOCAL ? "Нет связи с компьютером клиники. Проверьте Wi‑Fi и попробуйте ещё раз." : "Нет связи с облаком склада. Проверьте интернет и попробуйте ещё раз.") : e.message); });
+}
+
+/* on the Wi-Fi of the clinic: a clip in pieces to the computer, which makes it small; a PDF at once */
+const VIDEO_EXT = /\.(mp4|mov|m4v|3gp|webm|mkv|avi)$/i, PDF_MAX = 18 * 1024 * 1024, JOB_POLL = 1500;
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const b64Of = (blob) => new Promise((ok, no) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(",")[1] || "");
+  r.onerror = () => no(new Error("Не удалось прочитать файл — выберите его ещё раз"));
+  r.readAsDataURL(blob);
+});
+function upMedia(t, obj, file) {
+  const pdf = /pdf$/i.test(file.type || "") || /\.pdf$/i.test(file.name || ""), video = /^video\//.test(file.type || "") || VIDEO_EXT.test(file.name || "");
+  if (!pdf && !video) return toast("Выберите видео или инструкцию в PDF", true);
+  if (pdf && file.size > PDF_MAX) return toast("PDF больше 18 МБ — уменьшите его на компьютере", true);
+  const owner = t === "m" ? "material" : "equipment";
+  let name = file.name || (pdf ? "Инструкция.pdf" : "Видео.mp4");
+  if (video && !VIDEO_EXT.test(name)) name += /quicktime/.test(file.type) ? ".mov" : ".mp4";  // a phone's clip without its ending
+  sheet(`<h3>${pdf ? "Инструкция в карточку" : "Видео в карточку"}</h3><p class="small muted">${esc(obj.name)} · ${mbTxt(file.size / 1048576)}</p>
+    <label class="fld"><span>Название</span><input class="inp" id="mt" maxlength="200" placeholder="${pdf ? "Например: инструкция по обработке" : "Например: обработка после приёма"}"></label>
+    <div class="upw" id="upw" hidden><b id="upt">Загружаем…</b><span class="ms-bar"><i data-pct="0" id="upb"></i></span><small id="ups"></small></div>
+    <button class="btn mt10" id="ugo">${ico("up")}Загрузить</button><button class="btn ghost mt8" id="ucl">Отмена</button>`, (el, close) => {
+    const T = $("#mt", el), st = { id: "", stop: false, busy: false };
+    T.focus();
+    const show = (title, f, small) => {
+      if (!el.isConnected) return;
+      $("#upw", el).hidden = false;
+      $("#upt", el).innerHTML = title;
+      $("#upb", el).dataset.pct = pct(f); widths(el);
+      $("#ups", el).innerHTML = small || "";
+    };
+    $("#ucl", el).onclick = () => {
+      st.stop = true;
+      if (st.id) call("/p/media_cancel", { id: st.id }, "session").catch(() => {});
+      close();
+    };
+    $("#ugo", el).onclick = async () => {
+      const title = T.value.replace(/\s+/g, " ").trim();
+      if (!title) { toast("Напишите название — его увидят в «Что сделать?»", true); return T.focus(); }
+      if (st.busy) return;
+      st.busy = true; $("#ugo", el).disabled = true; T.disabled = true;
+      try {
+        if (pdf) {
+          show("Загружаем…", 0.3);
+          const r = await call("/p/media_pdf", { owner, oid: obj.id, name, title, data: await b64Of(file) }, "session");
+          close(); toast(r.message || "Инструкция в карточке"); sync();
+          return;
+        }
+        const b = await call("/p/media_begin", { owner, oid: obj.id, name, size: file.size, title }, "session");
+        st.id = b.id;
+        for (let off = 0, tries = 0; off < file.size;) {
+          if (st.stop) return;
+          show(`Загружаем… ${pct(off / file.size)}&nbsp;%`, off / file.size, `${mbTxt(off / 1048576)} из ${mbTxt(file.size / 1048576)}`);
+          try {
+            const r = await call("/p/media_chunk", { id: b.id, offset: off, data: await b64Of(file.slice(off, off + b.chunk)) }, "session");
+            off = Number(r.got) || off; tries = 0;
+          } catch (e) {
+            if ((e.net || e.status >= 500) && ++tries <= 3) { await pause(1500 * tries); continue; }  // the Wi-Fi dropped: the same piece again
+            throw e;
+          }
+        }
+        if (st.stop) return;
+        const { job } = await call("/p/media_end", { id: b.id }, "session");
+        st.id = "";
+        $("#ucl", el).textContent = "Скрыть — компьютер доделает сам";
+        for (let n = 0; n < 1200 && !st.stop; n++) {  // up to half an hour
+          let j;
+          try { j = await call("/p/media_job", { job }, "session"); } catch (e) { if (e.net) { await pause(JOB_POLL * 2); continue; } throw e; }
+          if (j.state === "done") { close(); toast(`Видео в карточке${j.after_mb ? ` — ${String(j.after_mb).replace(".", ",")} МБ` : ""}`); sync(); return; }
+          if (j.state === "error") throw new Error(j.error || "Не удалось сжать видео");
+          show(j.state === "queued" ? "Ждёт очереди на компьютере…" : `Сжимаем видео… ${pct((j.pct || 0) / 100)}&nbsp;%`, (j.pct || 0) / 100,
+            j.before_mb ? `было ${mbTxt(j.before_mb)} → станет около ${mbTxt(Math.max(0.1, j.after_mb || 0))}` : "");
+          await pause(JOB_POLL);
+        }
+      } catch (e) {
+        if (signedOut(e)) { close(); return; }
+        st.busy = false;
+        if (el.isConnected) { $("#ugo", el).disabled = false; T.disabled = false; show(esc(e.message), 0, ""); }
+        toast(e.message, true);
+      }
+    };
+  });
+}
+
+/* the card of an instrument (where and how many) or of a set (its sterility and contents) */
+function viewInsCard(e) {
+  const id = e.id, isSet = e.section === "set", live = e.status !== "written_off", unit = e.unit || "шт";
+  const ev = (D.ev.get(id) || []).slice(0, 20), pl = insPlaces(id), tt = insTotal(id), n = setCount(e);
+  const items = isSet ? setItems(e).map((i) => ({ e: D.eq.get(i.id), q: Number(i.qty) || 1 })) : [];
+  const acts = !live ? "" : isSet ? (canSets() ? `<div class="acts one">${setState(e) !== "processing" ? `<button class="btn" id="sproc">${ico("steam")}Отправить на стерилизацию</button>` : ""}
+      <button class="btn soft" id="smiss">${ico("alert")}Не хватает инструмента</button></div>` : "")
+    : can("equipment_edit") && tt > 0 ? `<div class="acts one"><button class="btn soft" id="ioff">${ico("out")}Сломан или затупился</button></div>` : "";
+  page(isSet ? "Набор" : "Инструмент", `<div class="tag ins-tag"><span class="pic ins">${insPic(e)}</span><div class="code">${esc(e.inv_number || "—")}</div><h2>${esc(e.name)}</h2>
+      <p>${esc(isSet ? setPlace(e) : [e.ins_kind, e.model].filter(Boolean).join(" · "))}</p>
+      <div class="chips">${isSet ? `${setChip(e)}${n ? `<span class="chip">${n}&nbsp;${plural(n, "предмет", "предмета", "предметов")}</span>` : ""}`
+        : `<span class="chip ${tt > 0 ? "ok" : "bad"}">${tt > 0 ? `${tt}&nbsp;${esc(unit)}` : "нет в&nbsp;наличии"}</span>`}</div></div>
+    ${acts}
+    ${isSet ? `<div class="sec">Состав набора</div>${items.length ? `<div class="list">${items.map((i) => `<${i.e ? `a class="row" href="#/e/${encodeURIComponent(i.e.id)}"` : 'div class="row"'}><span class="t"><b>${esc(i.e ? i.e.name : "—")}</b>
+      <small>${nb((i.e && i.e.inv_number) || "")}</small></span><span class="n">${i.q} <small>${esc((i.e && i.e.unit) || "шт")}</small></span></${i.e ? "a" : "div"}>`).join("")}</div>` : empty("Набор пуст", "Состав набора задаётся в программе на компьютере.")}`
+    : `<div class="sec">Где и сколько</div>${pl.length ? `<div class="list">${pl.map((p) => `<div class="row"><span class="t"><b>${esc(p.name)}</b></span><span class="n">${p.q} <small>${esc(unit)}</small></span></div>`).join("")}</div>`
+      : empty("Нет в наличии", "Все списаны или ещё не поступали.")}`}
+    ${mediaBlock("e", e)}
+    <div class="sec">История</div>
+    ${ev.length ? `<div class="list">${ev.map((x) => `<div class="ev"><b>${EV[x.kind] || esc(x.kind)}</b> <small>${fmtDate(x.date)} · ${esc(x.user_name || "")}</small>${esc(x.text || "")}</div>`).join("")}</div>` : empty("Событий ещё не было")}`, { back: true });
+  bindMedia("e", e);
+  const on = (sel, fn) => { const b = $(sel); if (b) b.onclick = () => fn(b); };
+  on("#ioff", (b) => insWriteoff(e, b));
+  on("#sproc", (b) => setSend(e, b));
+  on("#smiss", () => setMissing(e, () => {}));
 }
 
 /* «Бюджет закупок»: the month's budget, what the approved purchases took, what waits; the limit of the управляющий */
@@ -2736,6 +3057,7 @@ function viewMaterial(id) {
       ${can("receive") ? act("#/do/receive" + ref, "Приход") : ""}${can("request") ? act((doctor() ? "#/order" : "#/do/request") + ref, "В заявку") : ""}
       ${can("transfer") ? act("#/do/transfer" + ref, "Выдать в кабинет") : ""}${can("barcode") ? `<button class="btn ghost" id="bar">${m.barcode ? "Заменить штрихкод" : "Привязать штрихкод"}</button>` : ""}</div>
     ${can("photo_mat") && Number(m.active ?? 1) ? photoBlock(S.photos.filter((p) => p.mid === id), "Фото материала") : ""}
+    ${mediaBlock("m", m)}
     ${by.length > 1 || (by[0] && by[0].id) ? `<div class="sec">По местам</div><div class="list">${by.map((p) => `<div class="row"><span class="t"><b>${esc(p.name)}</b></span><span class="n">${qty(p.q)} <small>${esc(m.unit || "")}</small></span></div>`).join("")}</div>` : ""}
     <div class="sec">Партии и сроки</div>
     ${ll.lots.length ? `<div class="list">${ll.lots.filter((g) => g.left > 0).map((g) => `<div class="row"><span class="t"><b>${esc(g.lot || "без номера")}${g.expires ? " · до " + fmtDate(g.expires) : ""}</b>
@@ -2748,6 +3070,7 @@ function viewMaterial(id) {
       <span class="n ${x.qty > 0 ? "c-ok" : "c-ink2"}">${x.qty > 0 ? "+" : ""}${qty(x.qty)}</span></div>`).join("")}</div>` : empty("Движений ещё не было")}
     ${can("money") && m.price ? `<p class="small muted">Цена по последней закупке: ${money(m.price)}</p>` : ""}`, { back: true });
   $$("[data-ph]").forEach((inp) => (inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) sendPhoto(matTarget(m), f); }));
+  bindMedia("m", m);  // 3.33: its videos and instructions
   const b = $("#bar");
   if (b) b.onclick = () => sheet(`<h3>Отсканируйте штрихкод упаковки</h3>${camHtml()}<button class="btn ghost" data-close>Отмена</button>`, (el, close) =>
     bindCam(el, async (code) => { close(); try { await doOp({ kind: "barcode", id, barcode: code }, "Штрихкод"); } catch (e) { toast(e.message, true); } }));
@@ -3014,6 +3337,7 @@ function viewSvc() {
 function viewEq(id, qs) {
   const e = D.eq.get(id);
   if (!e) return page("Оборудование", empty("Оборудование не найдено", "Обновите данные в профиле или проверьте этикетку."), { back: true });
+  if (e.section === "instrument" || e.section === "set") return viewInsCard(e);  // 3.33 «Инструменты»
   const ev = (D.ev.get(id) || []).slice(0, 20), live = e.status !== "written_off", ed = can("equipment_edit") && live;
   const ns = e.next_service ? days(e.next_service) : null;
   const photos = (can("photo") || can("equipment_edit")) && live ? photoBlock(S.photos.filter((p) => p.eid === id), "Фото оборудования") : "";
@@ -3026,9 +3350,11 @@ function viewEq(id, qs) {
     ${ed ? `<div class="acts"><button class="btn" id="inv">На месте</button><button class="btn soft" id="state">Состояние и место</button>
       <button class="btn soft" id="svc">Записать ТО или ремонт</button><button class="btn ghost" id="lost">Не найдено</button></div>` : ""}
     ${photos}
+    ${mediaBlock("e", e)}
     <div class="sec">История</div>
     ${ev.length ? `<div class="list">${ev.map((x) => `<div class="ev"><b>${EV[x.kind] || esc(x.kind)}</b> <small>${fmtDate(x.date)} · ${esc(x.user_name || "")}${can("money") && x.cost ? " · " + money(x.cost) : ""}</small>${esc(x.text || "")}</div>`).join("")}</div>` : empty("Событий ещё не было")}`, { back: true });
   $$("[data-ph]").forEach((inp) => (inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ""; if (f) sendPhoto(eqTarget(e), f); }));
+  bindMedia("e", e);  // 3.33
   if (!ed) return;
   const run = async (body, title) => { try { await doOp({ id, ...body }, title); } catch (er) { toast(er.message, true); } };
   $("#inv").onclick = () => run({ kind: "equipment_inventory", found: true }, "Инвентаризация");
@@ -3155,6 +3481,7 @@ function route() {
     case "newmat": return viewNewMat(qs);           // 3.32 «Новый материал по фото»
     case "myreqs": return viewMyReqs();             // 3.31: his «Мои заявки»
     case "w": return viewWhat(p[1] === "e" ? "e" : "m", decodeURIComponent(p[2] || ""));  // 3.31 «Что сделать?» after a scan
+    case "media": return viewMedia(p[1] === "m" ? "m" : "e", decodeURIComponent(p[2] || ""));  // 3.33: a video or an instruction
     case "dec": return viewDec(qs);                 // 3.30: «Ждут решения» of the управляющий and the director
     case "places": return viewPlaces();
     case "cabs": return viewCabs();
@@ -3193,7 +3520,7 @@ function route() {
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|newmat|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|newmat|media|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

@@ -22,6 +22,11 @@ under /s/api/p/... — the routes of the cloud of the stock (/p/login, /p/pull, 
   clinic's QR keeps SESSION_H. A dismissal or the rights taken away still end it at once (every request checks them);
 - 3.29 «Моя смена»: «Перерыв» / «Закончить перерыв» (`shift` break / back) and the ticks of the shift's checklist (`shift`
   check); a phone pulls its own `shift_days` (worked out here first, so the day is fresh without the internet) and ticks.
+- 3.33 «Инструменты» and «Как обрабатывать»: `instrument_moves` go to whoever sees the equipment (how many instruments and where);
+  /p/media gives a video or an instruction of a card by a short-lived signed address of this computer (/s/media/…, ranges, so a
+  player seeks without loading the whole clip); a phone on the Wi-Fi uploads a clip in pieces (/p/media_begin → media_chunk … →
+  media_end → media_job: it is made small here in the background) or a PDF (/p/media_pdf); the ops «Сломан или затупился»
+  (instrument_writeoff), «Отправить на стерилизацию» (set_mark) and «Не хватает инструмента» (set_missing).
 """
 from __future__ import annotations
 
@@ -46,6 +51,11 @@ PULL_LIMIT = 1000
 OP_WAIT = 120  # an operation that has not finished this long (the program was closed meanwhile) is not waited for
 RECOG_KEEP = 24 * 3600  # 3.32: a photo of a package no card was made of
 RECOG_MAX = 3_000_000
+MEDIA_KINDS = ("video", "manual")  # 3.33: «Как обрабатывать» — a clip (MP4) and an instruction (PDF) of a card
+# /p/<name> of the videos and instructions → the Api method whose METHOD_PERMS apply (the same rights as at the computer)
+MEDIA_API = {"media": "media_open", "media_begin": "media_upload_begin", "media_chunk": "media_upload_chunk",
+             "media_end": "media_upload_end", "media_job": "media_job", "media_cancel": "media_upload_cancel",
+             "media_pdf": "media_pdf_add"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS phone_local_devices(id TEXT PRIMARY KEY, name TEXT, login TEXT, pin_hash TEXT, token_hash TEXT,
@@ -59,7 +69,8 @@ CREATE TABLE IF NOT EXISTS phone_local_fails(k TEXT PRIMARY KEY, n INTEGER DEFAU
 
 STOCK_T = {"materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
            "stock_requests", "stock_approvals", "material_docs"}
-EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings"}
+EQUIP_T = {"equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings",
+           "instrument_moves"}  # 3.33: «Инструменты» — how many and where (a scan shows «4 шт» and the place)
 SHIFT_T = "shift_marks"  # 3.26: «Я на месте» / «Ухожу» — each phone sees its own person's
 TASK_T = "staff_tasks"   # 3.27: «Задачи» — given to the person or set by them; every task with «tasks_assign»
 OWN_T = {"shift_days", "shift_checks"}  # 3.29: «Моя смена» — each phone sees its own person's
@@ -153,6 +164,8 @@ def me(user: dict, perms: set, clinic: str) -> dict:
                     "handle_requests": bool(p & {"stock_edit", "stock_approve"}), "transfer": bool(p & {"stock_edit", "stock_ops"}),
                     "barcode": "stock_edit" in p, "photo": "equipment" in p, "photo_mat": bool(p & {"stock_edit", "stock_ops"}),
                     "newmat": "stock_edit" in p,  # 3.32 «Новый материал по фото»
+                    # 3.33: a set of instruments — «Отправить на стерилизацию», «Не хватает инструмента»
+                    "sets": bool(p & {"equipment", "sterilization"}),
                     # 3.30: purchases and shortages — the управляющий up to the limit, the director above it
                     "control": bool(p & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in p}}
 
@@ -197,6 +210,7 @@ class PhoneLan:
         self._recog = {}                      # 3.32: id → {"status", "result", "at"} of the photos of packages read here
         self._recog_one = threading.Lock()    # one photo at a time (the AI of the computer is one)
         self.recognize = None                 # tests give a stand-in for mat_recog.recognize
+        self._ups = {}                        # 3.33: an upload / a compression begun by a phone → its person (only they go on)
 
     # ------------------------------------------------------------ helpers --
     def _clinic(self) -> str:
@@ -311,6 +325,8 @@ class PhoneLan:
             return {"people": self.api._tasks.people()}
         if name == "op":
             return self.op(u, perms, d, body, ip)
+        if name in MEDIA_API:  # 3.33: the videos and instructions of the cards
+            return self.media(name, u, perms, body, ip)
         if name in ("recog_hello", "recog", "recog_get"):  # 3.32 «Новый материал по фото»: read here, at once
             if "stock_edit" not in perms:
                 raise PhoneError("У вашей должности нет на это права", 403)
@@ -318,6 +334,93 @@ class PhoneLan:
                 return {"ready": True}
             return self.recog(body) if name == "recog" else self.recog_get(body)
         raise PhoneError("Не найдено", 404)
+
+    # ------------------------------------------- 3.33: videos and instructions --
+    def _as(self, u, perms, method, fn, ip):
+        """An Api method as the phone's employee: its METHOD_PERMS, then the method's own checks (_media_owner)."""
+        from auth import METHOD_PERMS, AuthError, request_scope, set_current_user
+        want = METHOD_PERMS.get(method)
+        if want is not None and want != "*" and not perms & set(want if isinstance(want, tuple) else (want,)):
+            raise PhoneError("У вашей должности нет на это права", 403)
+        set_current_user(u)
+        try:
+            with request_scope(ip):
+                return fn()
+        except AuthError as e:
+            raise PhoneError(str(e), e.code) from None
+        finally:
+            set_current_user(None)
+
+    def _audit(self, u, method, f, ip):
+        from auth import AUDITED
+        if method in AUDITED:
+            from server import _brief
+            self.auth.log(u, AUDITED[method] + " (телефон)", _brief([{k: v for k, v in f.items() if k != "data"}]), ip)
+
+    def _mine(self, key, u):
+        """An upload or a compression begun by this person (another phone's id is «not found», as a forgotten one)."""
+        if self._ups.get(str(key or "")) != u["login"]:
+            raise PhoneError("Загрузка прервалась — выберите видео ещё раз" if str(key or "").startswith("U")
+                             else "Задача сжатия не найдена — возможно, программа перезапускалась", 404)
+
+    def media(self, name, u, perms, f, ip):
+        import media
+        method = MEDIA_API[name]
+        api = self.api
+        if name == "media":  # a video or an instruction: its signed address here (/s/media/<file>?e&s, with ranges)
+            owner = "material" if f.get("owner") == "material" else "equipment"
+            table, col = ("material_docs", "material_id") if owner == "material" else ("equipment_docs", "equipment_id")
+            d = self.db.one(f"SELECT * FROM {table} WHERE id=? AND deleted=0", (str(f.get("doc") or "")[:80],))
+            if not d or d.get("kind") not in MEDIA_KINDS or (owner == "equipment" and d.get("archived")):
+                raise PhoneError("Видео или инструкция не найдены — обновите данные", 404)
+            self._as(u, perms, method, lambda: api._media_owner(owner, d[col]), ip)
+            video = d["kind"] == "video"
+            got = api._files.stock_file_path(d["file_id"]) if d.get("file_id") else None
+            if not got:
+                raise PhoneError("Видео ещё не пришло на этот компьютер — подождите обмена с другими компьютерами клиники" if video
+                                 else "Инструкция ещё не пришла на этот компьютер — подождите обмена с другими компьютерами клиники", 404)
+            try:
+                m = json.loads(d.get("media") or "{}")
+            except (TypeError, ValueError):
+                m = {}
+            m = m if isinstance(m, dict) else {}
+            out = {"id": d["id"], "url": media.url(d["file_id"], phone=True), "video": video,
+                   "mime": "video/mp4" if video else got[1] or "application/pdf", "title": d.get("title") or "",
+                   "dur": m.get("dur") or 0, "pages": m.get("pages") or 0, "local": True}
+            if video:  # the first frame while the clip loads (a small JPEG, data:)
+                poster = api._files.stock_thumbs([d["file_id"]]).get(d["file_id"])
+                if poster:
+                    out["poster"] = poster
+            return out
+        if name == "media_begin":
+            r = self._as(u, perms, method, lambda: api.media_upload_begin(str(f.get("owner") or ""), f.get("oid"), str(f.get("name") or "")[:200],
+                                                                          f.get("size"), str(f.get("title") or "")[:200]), ip)
+            self._ups[r["id"]] = u["login"]
+            return r
+        if name == "media_chunk":
+            self._mine(f.get("id"), u)
+            return self._as(u, perms, method, lambda: api.media_upload_chunk(f.get("id"), f.get("offset"), f.get("data")), ip)
+        if name == "media_cancel":
+            self._mine(f.get("id"), u)
+            self._as(u, perms, method, lambda: api.media_upload_cancel(f.get("id")), ip)
+            self._ups.pop(str(f.get("id")), None)
+            return {"ok": True}
+        if name == "media_end":
+            self._mine(f.get("id"), u)
+            r = self._as(u, perms, method, lambda: api.media_upload_end(f.get("id")), ip)
+            self._ups.pop(str(f.get("id")), None)
+            self._ups[r["job"]] = u["login"]
+            self._audit(u, method, f, ip)
+            return r
+        if name == "media_job":
+            self._mine(f.get("job"), u)
+            j = self._as(u, perms, method, lambda: media.JOBS.get(f.get("job")), ip)
+            return {k: j.get(k) for k in ("id", "state", "pct", "before_mb", "after_mb", "error", "title", "result")}
+        # media_pdf: an instruction (PDF) of the card, at once
+        rows = self._as(u, perms, method, lambda: api.media_pdf_add(str(f.get("owner") or ""), f.get("oid"), str(f.get("name") or "Инструкция.pdf")[:200],
+                                                                  f.get("data"), str(f.get("title") or "")[:200]), ip)
+        self._audit(u, method, f, ip)
+        return {"id": f.get("oid"), "count": len((rows or {}).get("rows") or []), "message": "Инструкция в карточке"}
 
     # ------------------------------------------- 3.32: the photo of a package --
     @staticmethod
@@ -721,6 +824,29 @@ class PhoneLan:
         return {"id": mid, "number": m["number"], "photo": photo, "doc_id": doc or "",
                 "message": f"Материал {m['number']} добавлен" + (" и принят на склад" if doc else "")}
 
+    # 3.33 «Инструменты»: «Сломан или затупился», «Отправить на стерилизацию», «Не хватает инструмента»
+    def _ins_writeoff(self, f, oid, u):
+        b = {"id": str(f.get("id") or "")[:80], "qty": f.get("qty") or 1, "reason": str(f.get("reason") or "Сломан или затупился")[:300]}
+        if f.get("from") not in (None, ""):
+            b["from"] = str(f.get("from"))[:80]
+        e = self.api.instrument_writeoff(b)
+        n = int(b["qty"]) if str(b["qty"]).isdigit() else 1
+        return {"id": b["id"], "total": (e or {}).get("total"), "message": f"Списано {n} {(e or {}).get('unit') or 'шт'}"}
+
+    def _set_mark(self, f, oid, u):
+        st = str(f.get("state") or "")
+        if st not in ("processing", "in_use", "defect"):
+            raise PhoneError("Неизвестное состояние набора")
+        self.api.instrument_set_mark(str(f.get("id") or "")[:80], st, str(f.get("note") or "")[:200])
+        return {"id": f.get("id"), "state": st, "message": SET_MSG[st]}
+
+    def _set_missing(self, f, oid, u):
+        note = " ".join(str(f.get("note") or "").split())[:300]
+        if not note:
+            raise PhoneError("Напишите, какого инструмента не хватает")
+        self.api._ins.set_note_missing(str(f.get("id") or "")[:80], note, self.api._who())
+        return {"id": f.get("id"), "message": "Записано в историю набора — менеджер склада увидит"}
+
     def _material_photo(self, f, oid, u):
         m = self.db.one("SELECT id, number, code FROM materials WHERE id=? AND COALESCE(active,1)=1", (str(f.get("id") or ""),))
         if not m:
@@ -734,6 +860,7 @@ class PhoneLan:
 SE, SO, SA, EQ = "stock_edit", "stock_ops", "stock_approve", "equipment"
 MARK_MSG = {"in": "Смена начата в ", "out": "Смена завершена в ", "break": "Перерыв с ", "back": "Перерыв закончен в "}  # as the cloud
 SC, SCA = "stock_control", "stock_control_all"
+SET_MSG = {"processing": "Набор отправлен на стерилизацию", "in_use": "Набор в работе", "defect": "Набор отмечен: брак"}  # as the cloud
 
 
 def decided(kind, action) -> str:
@@ -764,4 +891,8 @@ OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_
     "shift": (("stock_view", SE, SO, SA, EQ), None, PhoneLan._shift),  # 3.26: anyone who signs in on a phone
     "task_done": (None, "task_done", PhoneLan._task_done),           # 3.27: anyone — their own task (checked in StaffTasks)
     "task_add": (("tasks_assign",), "task_add", PhoneLan._task_add),
+    # 3.33 «Инструменты»
+    "instrument_writeoff": ((EQ,), "instrument_writeoff", PhoneLan._ins_writeoff),
+    "set_mark": ((EQ, "sterilization"), "instrument_set_mark", PhoneLan._set_mark),
+    "set_missing": ((EQ, "sterilization"), "instrument_set_mark", PhoneLan._set_missing),
 }

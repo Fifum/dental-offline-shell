@@ -617,7 +617,7 @@ UPLOAD_CLIP = """async (b64) => {  // «Загрузить видео» of the i
   const b = await api.media_upload_begin('equipment', 'demo_i1', 'IMG_0042.MOV', n, 'Предстерилизационная очистка: замочить, щётка, промыть');
   await api.media_upload_chunk(b.id, 0, b64);
   const {job} = await api.media_upload_end(b.id);
-  for (let i = 0; i < 120; i++) { const j = await api.media_job(job); if (j.state === 'done' || j.state === 'error') return j.state + ' ' + (j.error || ''); await new Promise(r => setTimeout(r, 500)); }
+  for (let i = 0; i < 120; i++) { const j = await api.media_job(job); if (j.state === 'done' || j.state === 'error') return [j.state, j.error || '', (j.result || {}).doc || ''].join('|'); await new Promise(r => setTimeout(r, 500)); }
   return 'timeout'; }"""
 
 
@@ -939,7 +939,11 @@ async def phone_track(browser, ids):
                   ("phone/expiring", "#/exp"), ("phone/approvals", "#/aps"), ("phone/requests", "#/reqs"), ("phone/me", "#/me"),
                   ("phone/receive", "#/do/receive"), ("phone/use", "#/do/use"), ("phone/transfer", "#/do/transfer"),
                   ("phone/writeoff", "#/do/writeoff"), ("phone/request", "#/do/request"),
-                  ("phone/tasks", "#/tasks"), ("phone/tasks-add", "#/tasks/add")]  # 3.27
+                  ("phone/tasks", "#/tasks"), ("phone/tasks-add", "#/tasks/add"),  # 3.27
+                  # 3.33 «Инструменты»: «Что сделать?» of an instrument (its video first) and of a set, the player of a real clip
+                  ("phone/instrument-what", "#/w/e/demo_i1"), ("phone/set-what", "#/w/e/demo_n1")]
+        if ids.get("clip"):
+            routes.append(("phone/media-player", f"#/media/e/{ids['clip']}"))
         for name, h in routes:
             if ARGS.only and ARGS.only not in name:
                 continue
@@ -1145,6 +1149,7 @@ async def nurse_track(browser, ids):
                       ("phone/nurse-writeoff", "#/n/writeoff"), ("phone/nurse-return", "#/n/return"), ("phone/nurse-take", "#/n/take"),
                       ("phone/nurse-me", "#/me"), ("phone/nurse-tasks", "#/tasks"),  # 3.27
                       ("phone/nurse-what", f"#/w/m/{ids['mat']}"),  # 3.31 «Что сделать?» after a scan
+                      ("phone/nurse-set-what", "#/w/e/demo_n1"),  # 3.33: a set — «Отправить на стерилизацию»
                       ("phone/nurse-shift", "#/shift"), ("phone/nurse-shift-list", "#/shift/list")]  # 3.29 (the last: its items are ticked)
             for name, h in routes:
                 await page.evaluate("(h) => { location.hash = h; }", h)
@@ -1500,9 +1505,11 @@ async def main():
         await page.wait_for_function("typeof S !== 'undefined' && S.day && ME", timeout=60000)
         await page.wait_for_timeout(2500)
         USERS.update(await page.evaluate(PREP, {"names": NAMES, "pass": PASS, "pin": PIN}))
-        print("clip:", await page.evaluate(UPLOAD_CLIP, base64.b64encode(clip_mp4()).decode()), flush=True)  # 3.33: the player has a real video
+        clip = await page.evaluate(UPLOAD_CLIP, base64.b64encode(clip_mp4()).decode())  # 3.33: the player has a real video
+        print("clip:", clip, flush=True)
         await ctx.close()
         ids = prep_db()
+        ids["clip"] = clip.split("|")[2] if clip.startswith("done|") else ""  # the document of the clip, for the phone's player
         print(f"set up in {time.time() - t0:.0f} s", flush=True)
         # 3.26: the phones first, the computer's screens after them. A screen of the computer with the phone's QR («Склад →
         # Телефон», «Настройки → Телефоны») connects the demo to a demo clinic of the stock cloud and syncs at once; the cloud's
