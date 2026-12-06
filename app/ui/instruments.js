@@ -19,7 +19,7 @@ const INSI = {
   back: '<svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg>',
   print: '<svg viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2"/><path d="M7 14h10v6H7z"/></svg>',
   pen: HOWI.pen, more: '<svg viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="18.5" r="1"/></svg>',
-  nav: '<svg viewBox="0 0 24 24"><path d="M5 19.5 16.5 6.8c.9-1 2.1-1 2.7-.2"/><path d="M7.2 20.8 18.8 8.2c.8-.9 1-1.9.4-2.4"/><path d="M9.5 15.6l2 1.6"/></svg>',
+  nav: '<svg viewBox="0 0 24 24"><circle cx="5.2" cy="5" r="2.5"/><path d="M5.2 7.5v3"/><rect x="3.8" y="10.5" width="2.8" height="10" rx="1.4"/><path d="M12 9.2V5.4l1.9-1.6"/><rect x="10.6" y="9.2" width="2.8" height="8.4" rx="1.4"/><path d="M12 17.6v1.7c0 1.2-1.1 1.7-2 1"/><path d="M18.9 20.6 17.6 8.3l2.2-4.6"/><path d="M18.9 20.6l1.4-12 1.5-3.2"/></svg>',
 };
 Object.assign(EQN, {ins_list: INSI.list, ins_sets: INSI.box, steril: INSI.steam, ins_media: INSI.video, ins_off: INSI.trash});
 
