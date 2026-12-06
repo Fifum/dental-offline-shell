@@ -48,11 +48,17 @@ class W:
 
 
 def free_port():
-    """A port whose +2 (https for the phones) is free too."""
-    for _ in range(50):
-        s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close()
+    """A port whose +2 (https for the phones) is free too, both below the ports Windows hands to outgoing connections
+    (49152–65535). The https one is bound only at «phone_wifi_full», seconds of test later: a port of that range found free
+    here was once taken meanwhile as the local port of another program's connection, and the suite failed on «порт 59379
+    занят другой программой?» (3.34, with the dated run and the visual QA busy beside it)."""
+    import random  # noqa: PLC0415
+    for _ in range(200):
+        p = random.randrange(20000, 49000)
         try:
-            t = socket.socket(); t.bind(("127.0.0.1", p + 2)); t.close()
+            for q in (p, p + 2):
+                with socket.socket() as t:
+                    t.bind(("127.0.0.1", q))
             return p
         except OSError:
             continue
