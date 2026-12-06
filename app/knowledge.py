@@ -755,16 +755,7 @@ class Knowledge:
                 "outside": len(out_fids), "outside_ids": sorted(out_fids)}
 
     def outside_files(self) -> dict:
-        """{file id: kind} the cloud should keep: the published video and PDFs of every lesson open outside the clinic."""
-        out = {}
-        for v in self.db.q("""SELECT v.video_file_id, v.pdfs FROM kb_lessons l JOIN kb_versions v ON v.id=l.pub_version
-                              WHERE l.outside=1 AND l.status='published' AND COALESCE(l.deleted,0)=0"""):
-            if v["video_file_id"]:
-                out[v["video_file_id"]] = "video"
-            for p in _jl(v["pdfs"], []):
-                if p.get("file_id"):
-                    out[p["file_id"]] = "manual"
-        return out
+        return outside_files(self.db)
 
     def file_lessons(self) -> set:
         """The file ids of every lesson's videos (a computer «скачивать по запросу» does not pull them ahead)."""
@@ -812,6 +803,39 @@ class Knowledge:
                 c.execute("INSERT OR IGNORE INTO kb_journal(id, lesson_id, version_id, action, note, who, at) VALUES(?,?,?,?,?,?,?)",
                           ("KJ-M" + d["id"], lid, vid, "migrate", _clean(d.get("oname"), 200), MIGRATED_BY, at))
         return len(todo)
+
+
+def outside_files(db) -> dict:
+    """{file id: kind} the cloud keeps for the phones outside the clinic: the published video of every lesson marked «вне
+    клиники» (its 480 px copy) and the PDFs of every published lesson (small: a lesson not marked is shown outside with its
+    title, description and PDF)."""
+    out = {}
+    try:
+        rows = db.q("""SELECT v.video_file_id, v.pdfs, l.outside FROM kb_lessons l JOIN kb_versions v ON v.id=l.pub_version
+                       WHERE l.status='published' AND COALESCE(l.deleted,0)=0 AND COALESCE(v.deleted,0)=0""")
+    except Exception:  # noqa: BLE001 — a database before 3.34
+        return out
+    for v in rows:
+        if v["video_file_id"] and int(v["outside"] or 0):
+            out[v["video_file_id"]] = "video"
+        for p in _jl(v["pdfs"], []):
+            if p.get("file_id"):
+                out.setdefault(p["file_id"], "manual")
+    return out
+
+
+def lesson_files(db) -> set:
+    """Every file of every version of every lesson (videos and PDFs)."""
+    out = set()
+    try:
+        rows = db.q("SELECT video_file_id, pdfs FROM kb_versions")
+    except Exception:  # noqa: BLE001
+        return out
+    for v in rows:
+        if v["video_file_id"]:
+            out.add(v["video_file_id"])
+        out |= {p["file_id"] for p in _jl(v["pdfs"], []) if p.get("file_id")}
+    return out
 
 
 def _pview(p) -> dict:

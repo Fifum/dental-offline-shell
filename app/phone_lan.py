@@ -76,6 +76,9 @@ TASK_T = "staff_tasks"   # 3.27: «Задачи» — given to the person or set
 OWN_T = {"shift_days", "shift_checks"}  # 3.29: «Моя смена» — each phone sees its own person's
 EQ_MONEY = ("price", "salvage", "market_value", "replace_cost", "reserve_monthly", "disposal_amount", "residual")
 SR = "stock_request"  # 3.31: the doctor's right — requests and consumption of his cabinet
+KB_T = {"kb_lessons", "kb_versions", "kb_links"}  # 3.34 «База знаний»: whoever may watch the lessons (the phone shows the published)
+KB_P = "kb_progress"                             # and one's own progress only
+KB_ANY = {"kb_view", "kb_propose", "kb_edit", "kb_manage"}
 
 NOT_HERE = "Подключите телефон, когда есть интернет: на компьютере клиники «Подключить мой телефон»."
 LOCKED = "Слишком много неудачных попыток входа. Подождите {} мин."
@@ -166,6 +169,7 @@ def me(user: dict, perms: set, clinic: str) -> dict:
                     "newmat": "stock_edit" in p,  # 3.32 «Новый материал по фото»
                     # 3.33: a set of instruments — «Отправить на стерилизацию», «Не хватает инструмента»
                     "sets": bool(p & {"equipment", "sterilization"}),
+                    "kb": bool(p & KB_ANY),  # 3.34 «Смотреть обучение»
                     # 3.30: purchases and shortages — the управляющий up to the limit, the director above it
                     "control": bool(p & {"stock_control", "stock_control_all"}), "control_all": "stock_control_all" in p}}
 
@@ -327,6 +331,8 @@ class PhoneLan:
             return self.op(u, perms, d, body, ip)
         if name in MEDIA_API:  # 3.33: the videos and instructions of the cards
             return self.media(name, u, perms, body, ip)
+        if name == "kb_media":  # 3.34: a lesson's video or PDF
+            return self.kb_media(u, perms, body, ip)
         if name in ("recog_hello", "recog", "recog_get"):  # 3.32 «Новый материал по фото»: read here, at once
             if "stock_edit" not in perms:
                 raise PhoneError("У вашей должности нет на это права", 403)
@@ -350,6 +356,31 @@ class PhoneLan:
             raise PhoneError(str(e), e.code) from None
         finally:
             set_current_user(None)
+
+    def kb_media(self, u, perms, f, ip):
+        """3.34 «Смотреть обучение» on the clinic's Wi-Fi: the published version's video (or one of its PDFs) by a signed address
+        here (/s/media/…, ranges; «скачивать по запросу» streams it from another computer) — every lesson, marked «Вне клиники»
+        or not. The same rights as kb_play at the computer."""
+        import media
+        lid, fid = str(f.get("lesson") or "")[:80], str(f.get("file") or "")[:80]
+        try:  # (the published version only: a phone never gets a draft)
+            r = self._as(u, perms, "kb_play", lambda: self.api._kb.play(self.api._kb_me(), lid), ip)
+        except ValueError as e:
+            raise PhoneError(str(e), 404) from None
+        pdfs = {p.get("file_id"): p for p in r.get("pdfs") or []}
+        fid = fid or r.get("video") or ""
+        if not fid or (fid != r.get("video") and fid not in pdfs):
+            raise PhoneError("Файл урока не найден", 404)
+        if fid == r.get("video"):
+            if not self.api._kb_file_ready(fid):
+                raise PhoneError("Видео ещё не пришло на этот компьютер — подождите обмена с другими компьютерами клиники", 409)
+            return {"url": media.url(fid, phone=True), "video": True, "mime": "video/mp4", "title": r.get("title") or "",
+                    "dur": r.get("dur") or 0, "version": r.get("id")}
+        if not self.api._files.stock_file_path(fid):
+            raise PhoneError("PDF ещё не пришёл на этот компьютер — подождите обмена с другими компьютерами клиники", 409)
+        p = pdfs[fid]
+        return {"url": media.url(fid, phone=True), "video": False, "mime": "application/pdf", "title": p.get("title") or "",
+                "pages": int(p.get("pages") or 0)}
 
     def _audit(self, u, method, f, ip):
         from auth import AUDITED
@@ -563,6 +594,14 @@ class PhoneLan:
                 if row is None or str(row.get("login") or "").lower() == str(u["login"]).lower():
                     out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
                 continue
+            if t == KB_P or t in KB_T:  # 3.34: the lessons; one's own progress of them
+                if not m["can"]["kb"]:
+                    continue
+                row = json.loads(r["base"]) if r["base"] else None
+                if t == KB_P and row is not None and str(row.get("login") or "").lower() != str(u["login"]).lower():
+                    continue
+                out.append({"t": t, "k": r["k"], "row": row, "seq": r["seq"]})
+                continue
             if t == TASK_T:  # 3.27: given to them or set by them; every task with the right to set them
                 row = json.loads(r["base"]) if r["base"] else None
                 mine = str(u["login"]).lower()
@@ -670,6 +709,14 @@ class PhoneLan:
         except ValueError as e:
             raise PhoneError(str(e), 404 if "не найдена" in str(e) else 400) from None
         return {"id": t["id"], "done_at": t["done_at"], "message": "Отмечено: сделано"}
+
+    def _kb_progress(self, f, oid, u):
+        """3.34: where one stopped in a lesson (every few seconds of playing, on a pause and at the end)."""
+        try:
+            p = self.api.kb_progress(str(f.get("version") or "")[:80], f.get("pos"), f.get("dur") or 0, bool(f.get("ended")))
+        except ValueError as e:
+            raise PhoneError(str(e), 404 if "не найдена" in str(e) else 400) from None
+        return {**p, "message": ""}
 
     def _task_add(self, f, oid, u):
         try:
@@ -895,4 +942,5 @@ OPS = {  # kind: (the rights of the cloud's need(), the Api method whose METHOD_
     "instrument_writeoff": ((EQ,), "instrument_writeoff", PhoneLan._ins_writeoff),
     "set_mark": ((EQ, "sterilization"), "instrument_set_mark", PhoneLan._set_mark),
     "set_missing": ((EQ, "sterilization"), "instrument_set_mark", PhoneLan._set_missing),
+    "kb_progress": (tuple(sorted(KB_ANY)), "kb_progress", PhoneLan._kb_progress),  # 3.34 «База знаний»
 }

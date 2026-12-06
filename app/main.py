@@ -478,6 +478,10 @@ class Api:
                 table = "equipment_docs"
             with self._db.tx() as c:
                 c.execute(f"UPDATE {table} SET media=? WHERE id=?", (media.media_json(info, fr["size"]), did))
+            try:  # 3.34: a card's video (a phone of 3.33 still sends one) is a lesson of «База знаний» at once
+                self._kb.migrate()
+            except Exception:  # noqa: BLE001 — made at the next start
+                log.exception("kb migrate")
             return {"doc": did, "owner": m["owner"], "id": m["oid"], "size": fr["size"]}
         return done
 
@@ -602,6 +606,21 @@ class Api:
             return kb_stream.available(self._db, fid)
         except Exception:  # noqa: BLE001
             return False
+
+    def _media_resolve(self, fid):
+        """/media/<file>: a file of the stock on this computer; 3.34: or a lesson's video streamed from another computer of the
+        clinic («скачивать по запросу», kb_stream)."""
+        found = self._files.stock_file_path(fid)
+        if found:
+            return found
+        try:
+            import kb_stream
+            return kb_stream.resolve(self._db, fid)
+        except LookupError as e:
+            log.info("stream %s: %s", fid, e)
+        except Exception:  # noqa: BLE001
+            log.exception("stream %s", fid)
+        return None
 
     def kb_subs(self, vid):
         v = self._kb._version(vid)
@@ -814,6 +833,11 @@ class Api:
         st = self._kb.storage()
         du = shutil.disk_usage(str(data_dir()))
         st.update({"disk_free": du.free, "disk_total": du.total, "mode": self._kb_mode(), "cloud": self._kb_cloud_usage()})
+        try:
+            import kb_stream
+            st["cache"] = kb_stream.usage()
+        except Exception:  # noqa: BLE001
+            st["cache"] = {"files": 0, "bytes": 0}
         return st
 
     def _kb_mode(self):

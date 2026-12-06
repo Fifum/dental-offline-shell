@@ -685,7 +685,17 @@ class Node(threading.Thread):
         except Exception:  # noqa: BLE001
             return
         import files
+        skip = set()
+        try:  # 3.34: «скачивать по запросу» — the lessons' videos are not pulled ahead, they play from another computer
+            import kb_stream
+            if kb_stream.demand(self.db):
+                skip = kb_stream.lesson_videos(self.db)
+            kb_stream.trim()
+        except Exception as e:  # noqa: BLE001
+            log.info("kb stream: %s", e)
         for r in rows:
+            if r["id"] in skip:
+                continue
             p = _file_path(r)
             if file_whole(p, r):  # В15: a file cut by a power cut is taken again
                 continue

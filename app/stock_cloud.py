@@ -70,6 +70,13 @@ every other operation of a phone. The videos and instructions of the cards («К
 `_media` puts a 480 px copy of each video (media.compress LOW) and each PDF into the private bucket of the cloud by a signed
 upload URL, a couple of them a sync, so a phone outside the clinic can open them; the copy of a deleted document is removed.
 What the cloud has is remembered here (sync_state «scloud_media»), so a quiet sync asks nothing.
+
+3.34 «База знаний»: the videos are lessons now. The cloud keeps only what a phone outside the clinic may open — the published
+video of a lesson marked «Вне клиники» (480 px), the PDFs of the published lessons and the cards' own instructions; every other
+copy is removed (the 3.33 videos of the cards too: they became lessons, open outside as they were). The clinic's room is
+measured by the cloud (`kb_usage`: /v1/media_usage — the videos, PDFs and photos waiting, against the limit) and asked before
+every upload. The kb tables travel (KB_TABLES) so the phones list the lessons; progress of a phone comes back as a row of
+kb_progress (op «kb_progress»). The outside storage is this bucket now; Google Drive takes its place in the next release.
 """
 from __future__ import annotations
 
@@ -98,7 +105,9 @@ TABLES = ("materials", "suppliers", "stock_locations", "stock_docs", "stock_move
           "staff_tasks",  # 3.27: «Задачи» — a phone sees its own and the ones its person set (every one with tasks_assign)
           "shift_days", "shift_checks",  # 3.29: «Моя смена» — each phone sees only its own person's days and ticks
           "stock_orders",  # 3.30: the order of a purchase approved on a phone is written by the cloud (no phone pulls them)
-          "instrument_moves")  # 3.33: «Инструменты» — where the instruments are; a phone writes one off («Сломан или затупился»)
+          "instrument_moves",  # 3.33: «Инструменты» — where the instruments are; a phone writes one off («Сломан или затупился»)
+          "kb_lessons", "kb_versions", "kb_links", "kb_progress")  # 3.34 «База знаний»: the lessons for the phones
+KB_TABLES = ("kb_lessons", "kb_versions", "kb_links")  # 3.34: who may see the lessons pulls them (kb_progress: one's own)
 PHONE_PERMS = ("stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment", "accounting")  # what the phone's `can` reads
 STOCK_RIGHTS = {"stock_view", "stock_ops", "stock_edit", "stock_approve", "equipment"}
 STAFF_V = 3            # 3.25: the list of the staff — everyone active, every right, the password's hash
@@ -119,6 +128,7 @@ MEDIA_RETRY = 10 * 60         # a file that failed waits this long, twice as lon
 MEDIA_RETRY_MAX = 24 * 3600   # … a day at most
 MEDIA_TIMEOUT = 120           # seconds of silence while a file goes up
 MEDIA_MIME = {"video/mp4": "mp4", "application/pdf": "pdf"}
+USAGE_TTL = 60                # 3.34: what the clinic's files take in the cloud is asked again this often
 SECRET_INFO = b"dd-stock-cloud-v1"
 
 
@@ -311,6 +321,7 @@ class StockCloud:
         self._recog_thread = None
         self.recognize = None                    # tests give a stand-in for mat_recog.recognize
         self._media_pause = 0.0                  # 3.33: a cloud that cannot take the videos yet is not asked every minute
+        self._usage, self._usage_at = {}, 0.0    # 3.34: the clinic's room in the cloud (kb_usage)
         self._ensure_phone_url(create=False)     # 3.32.1: the build's own address at start, with or without the cloud
 
     # ------------------------------------------------------------ helpers --
@@ -762,8 +773,11 @@ class StockCloud:
             self._meta_set("scloud_media", v)
 
     def _media_docs(self) -> tuple:
-        """({file id: kind} of the live videos and instructions of the cards, {file ids of the deleted ones no live document
-        has}). An equipment document put in the archive is neither: it is not shown, nothing is sent or removed."""
+        """({file id: kind} the cloud keeps, {file ids it does not}). 3.34: kept — the cards' own instructions (PDF) and what
+        «База знаний» opens outside the clinic (knowledge.outside_files); not kept — the files of deleted documents, the 3.33
+        videos of the cards (lessons now) and every other file of a lesson. An equipment instruction put in the archive is
+        neither: it is not shown, nothing is sent or removed."""
+        import knowledge
         live, dead = {}, set()
         for q in ("SELECT kind, file_id, deleted, COALESCE(archived, 0) AS archived FROM equipment_docs",
                   "SELECT kind, file_id, deleted, 0 AS archived FROM material_docs"):
@@ -773,11 +787,32 @@ class StockCloud:
                 continue
             for r in rows:
                 fid = str(r["file_id"])
-                if int(r["deleted"] or 0):
+                if int(r["deleted"] or 0) or r["kind"] == "video":
                     dead.add(fid)
                 elif not int(r["archived"] or 0):
                     live.setdefault(fid, r["kind"])
+        for fid, kind in knowledge.outside_files(self.db).items():
+            live.setdefault(fid, kind)
+        dead |= knowledge.lesson_files(self.db)
         return live, dead - set(live)
+
+    def kb_usage(self, fresh=False) -> dict:
+        """3.34: what the clinic's files take in the cloud — {used, limit, media, photos} in bytes (the cloud measures its own
+        buckets: /v1/media_usage); {} — no cloud, or one before 3.34. Asked again after USAGE_TTL."""
+        if not self.configured():
+            return {}
+        now = time.time()
+        if not fresh and self._usage_at and now - self._usage_at < USAGE_TTL:
+            return dict(self._usage)
+        try:
+            r = self._http().post("/v1/media_usage", {})
+        except StockCloudError as e:
+            log.info("media usage: %s", e)
+            self._usage_at = now
+            return dict(self._usage)
+        self._usage = {k: int(r.get(k) or 0) for k in ("used", "limit", "media", "photos")}
+        self._usage_at = now
+        return dict(self._usage)
 
     def _media(self, h) -> int:
         """3.33: the videos and instructions of the cards for the phones outside the clinic — a 480 px copy of each video and
@@ -828,13 +863,18 @@ class StockCloud:
                 log.info("media: %d copies of deleted documents removed from the cloud", len(drop))
             m["gone"] |= asked & dead
         sent = tried = 0
-        for fid in sorted(f for f in want if f not in m["up"] and f in asked and f not in waiting):
+        todo = sorted(f for f in want if f not in m["up"] and f in asked and f not in waiting)
+        room = self.kb_usage(fresh=True) if todo else {}  # 3.34: the clinic's room, asked before the uploads
+        for fid in todo:
             if tried >= MEDIA_BATCH:
+                break
+            if room.get("limit") and room.get("used", 0) >= room["limit"]:
+                log.info("media: the clinic's room in the cloud is full (%d of %d bytes)", room["used"], room["limit"])
                 break
             tried += 1
             n = int((m["fail"].get(fid) or [0, 0])[1] or 0)
             try:
-                size = self._media_send(h, fid, *want[fid])
+                size = self._media_send(h, fid, *want[fid], room=room)
             except ValueError as e:  # it never fits (too long or too big for the cloud): not tried again
                 m["skip"][fid] = str(e)[:200]
                 log.warning("media %s stays on the computers of the clinic: %s", fid, e)
@@ -846,15 +886,18 @@ class StockCloud:
                 m["up"].add(fid)
                 m["fail"].pop(fid, None)
                 sent += 1
+                if room:
+                    room["used"] = int(room.get("used") or 0) + size
+                    self._usage = dict(room)
                 log.info("media %s: %d KB in the cloud", fid, size // 1024)
         m["fail"] = {k: v for k, v in m["fail"].items() if k in live}
         m["skip"] = {k: v for k, v in m["skip"].items() if k in live}
         self._media_keep(m)
         return sent
 
-    def _media_send(self, h, fid, path, ext) -> int:
+    def _media_send(self, h, fid, path, ext, room=None) -> int:
         """One file into the cloud: a video made small (480 px) in a folder of its own, a PDF as it is. Its size in bytes;
-        ValueError — it never fits."""
+        ValueError — it never fits; StockCloudError 507 — not now (3.34: the clinic's room is full: `room` {used, limit})."""
         import tempfile
         with tempfile.TemporaryDirectory(prefix="dd-media-") as tmp:
             src = path
@@ -865,6 +908,8 @@ class StockCloud:
             size = os.path.getsize(src)
             if size > MEDIA_MAX:
                 raise ValueError(f"{size / 1024 / 1024:.1f} МБ — облако склада берёт файл до {MEDIA_MAX // 1024 // 1024} МБ")
+            if room and room.get("limit") and int(room.get("used") or 0) + size > room["limit"]:
+                raise StockCloudError("В облаке клиники нет места для этого файла", 507)
             try:
                 up = h.post("/v1/media_up", {"file_id": fid, "ext": ext, "size": size})
             except StockCloudError as e:

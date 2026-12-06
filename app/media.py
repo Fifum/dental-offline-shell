@@ -277,7 +277,9 @@ def url(fid: str, phone=False) -> str:
 
 
 def serve(handler, path: str, resolve):
-    """GET /media/<fid>?e&s (or /s/media/…): the file with Range (206), in pieces. `resolve(fid)` → (path, mime) or None."""
+    """GET /media/<fid>?e&s (or /s/media/…): the file with Range (206), in pieces. `resolve(fid)` → (path, mime) or None;
+    3.34: or (path, mime, ensure(start, end), ahead(pos)) — a lesson's video streamed from another computer (kb_stream): each
+    piece is made present before it is read, and the next part is fetched ahead."""
     from urllib.parse import parse_qs, urlsplit  # noqa: PLC0415
     parts = urlsplit(handler.path)
     fid = path.rsplit("/", 1)[-1]
@@ -288,7 +290,9 @@ def serve(handler, path: str, resolve):
     found = resolve(fid)
     if not found:
         return _plain(handler, 404, "Файл ещё не пришёл на этот компьютер")
-    fpath, mime = found
+    fpath, mime = found[0], found[1]
+    ensure = found[2] if len(found) > 2 else None
+    ahead = found[3] if len(found) > 3 else None
     try:
         size = os.path.getsize(fpath)
     except OSError:
@@ -320,18 +324,23 @@ def serve(handler, path: str, resolve):
     handler.end_headers()
     if handler.command == "HEAD":
         return None
-    left = end - start + 1
+    left, pos = end - start + 1, start
     try:
         with open(fpath, "rb") as f:
             f.seek(start)
             while left > 0:
+                if ensure is not None:  # 3.34: the part being read is fetched first (a few seconds on the clinic's Wi-Fi)
+                    ensure(pos, pos + min(256 * 1024, left) - 1)
+                    if ahead is not None:
+                        ahead(pos)
                 buf = f.read(min(256 * 1024, left))
                 if not buf:
                     break
                 handler.wfile.write(buf)
                 left -= len(buf)
-    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-        pass  # the player stopped or jumped elsewhere
+                pos += len(buf)
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError, LookupError):
+        pass  # the player stopped or jumped elsewhere (or no computer gave the part: the connection ends, the player says so)
     return None
 
 

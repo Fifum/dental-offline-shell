@@ -355,7 +355,7 @@ class ClinicServer:
                 p = self.path.split("?")[0].split("#")[0]
                 if p.startswith(("/media/", "/s/media/")):  # 3.33: a video or an instruction of a card, by a signed address
                     import media
-                    return media.serve(self, p, srv.api._files.stock_file_path)
+                    return media.serve(self, p, srv.api._media_resolve)
                 if p == "/s" or p.startswith("/s/"):
                     return self._phone_get(p)
                 if self.secure:  # the https port is only for the stock app

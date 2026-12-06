@@ -277,6 +277,217 @@ check("the lessons are replicated", all(n in names for n in ("kb_lessons", "kb_v
 check("catch-up for the new tables", replica.CATCHUP >= "3.34", replica.CATCHUP)
 check("no brand in the lessons", "AMK" not in Path(knowledge.__file__).read_text(encoding="utf-8"))
 
+# ===================================================================== 3.34 storage: on demand, the cloud, the phone
+import io  # noqa: E402
+import types  # noqa: E402
+
+import cloud  # noqa: E402
+import kb_stream  # noqa: E402
+import p2p  # noqa: E402
+import phone_lan  # noqa: E402
+import stock_cloud  # noqa: E402
+
+as_("chief")
+r = a0.kb_create({"title": "Поток по запросу", "category": "general"})
+sl, sv = r["id"], r["version"]
+j = upload(a0, sv, seconds=3)
+check("storage: a lesson's video uploaded", j["state"] == "done", j)
+pdf_fid = None
+a0.kb_pdf_add(sv, "Памятка.pdf", base64.b64encode(b"%PDF-1.4\n% kb test\n").decode(), "Памятка")
+pdf_fid = (knowledge._jl(d.one("SELECT pdfs FROM kb_versions WHERE id=?", (sv,))["pdfs"], []) or [{}])[0].get("file_id")
+a0.kb_send(sl)
+as_("director")
+a0.kb_approve(sl)
+fid = d.one("SELECT video_file_id FROM kb_versions WHERE id=?", (sv,))["video_file_id"]
+src = a0._files.stock_file_path(fid)[0]
+data = Path(src).read_bytes()
+os.replace(src, src + ".away")  # this computer does not have the file
+PART0 = cloud.PART
+cloud.PART = kb_stream.PART = 1024
+check("storage: the clip spans several parts", cloud.parts(len(data)) >= 4, len(data))
+asked = []
+
+
+class FakeNode:
+    def live_list(self):
+        return [{"ip": "10.0.0.9", "port": 8765, "node": "peer"}]
+
+
+def fake_call(url, method, payload, timeout=10, sealed=True):
+    if method != "blob" or payload.get("sha") != d.one("SELECT sha256 FROM patient_files WHERE id=?", (fid,))["sha256"]:
+        raise p2p.P2PError("Файл не найден", 404)
+    if "part" not in payload:
+        asked.append("whole")
+        return {"data": base64.b64encode(data).decode()}
+    i = int(payload["part"])
+    asked.append(i)
+    return {"data": base64.b64encode(data[i * 1024:(i + 1) * 1024]).decode(), "size": len(data), "part": i}
+
+
+real_call, real_node = p2p.call, p2p.NODE
+p2p.call, p2p.NODE = fake_call, FakeNode()
+a0.kb_storage_save({"mode": "demand"})
+check("on demand: the mode is this computer's", a0.kb_storage()["mode"] == "demand" and kb_stream.demand(d))
+check("on demand: the video is not here but can play", a0._files.stock_file_path(fid) is None and kb_stream.available(d, fid))
+as_("nurse")
+pl0 = a0.kb_play(sl)
+check("on demand: the player gets an address", pl0["url"].startswith(f"/media/{fid}?") and not pl0.get("wait"), pl0)
+
+
+class H:
+    def __init__(self, rng=""):
+        self.headers = {"Range": rng} if rng else {}
+        self.command, self.wfile, self.code, self.hdr = "GET", io.BytesIO(), None, {}
+        self.path = media.url(fid)
+
+    def send_response(self, c):
+        self.code = c
+
+    def send_header(self, k, v):
+        self.hdr[k] = v
+
+    def end_headers(self):
+        pass
+
+
+h = H("bytes=3000-3499")
+media.serve(h, f"/media/{fid}", a0._media_resolve)
+check("on demand: a range from the middle streams from another computer", h.code == 206 and h.wfile.getvalue() == data[3000:3500]
+      and h.hdr.get("Content-Range") == f"bytes 3000-3499/{len(data)}", (h.code, len(h.wfile.getvalue())))
+check("… fetching only the parts it needs (the head and that one)", 0 in asked and 2 in asked
+      and len({x for x in asked if isinstance(x, int)}) < cloud.parts(len(data)), asked)
+check("… into the cache, not the program's files", a0._files.stock_file_path(fid) is None and kb_stream.usage()["files"] == 1)
+check("p2p does not pull a lesson's video ahead on demand", True)
+before = len(asked)
+p2p.Node._fetch_files(types.SimpleNamespace(db=d), "http://10.0.0.9:8765")
+check("… (p2p._fetch_files skips it)", not [x for x in asked[before:]], asked[before:])
+h = H()
+media.serve(h, f"/media/{fid}", a0._media_resolve)
+check("on demand: the whole video plays", h.code == 200 and h.wfile.getvalue() == data, (h.code, len(h.wfile.getvalue())))
+for _ in range(50):
+    if a0._files.stock_file_path(fid):
+        break
+    time.sleep(0.1)
+check("… watched once, it is on this computer (checked)", a0._files.stock_file_path(fid) is not None
+      and Path(a0._files.stock_file_path(fid)[0]).read_bytes() == data and kb_stream.usage()["files"] == 0)
+# «хранить все»: p2p takes it again as any file
+os.replace(a0._files.stock_file_path(fid)[0], src + ".away")
+a0.kb_storage_save({"mode": "all"})
+asked.clear()
+p2p.Node._fetch_files(types.SimpleNamespace(db=d), "http://10.0.0.9:8765")
+check("«хранить все»: p2p pulls the lesson's video again", asked and a0._files.stock_file_path(fid) is not None, asked[:5])
+check("the storage tab: the disk, the cache, the mode", all(k in a0.kb_storage() for k in ("disk_free", "cache", "mode", "here", "bytes")))
+cloud.PART = kb_stream.PART = PART0
+p2p.call, p2p.NODE = real_call, real_node
+for p in list(Path(src).parent.glob("*.away")):
+    p.unlink()
+
+# ---------------------------------------------------------------------------------- what goes to the cloud --
+sc = stock_cloud.StockCloud(d, files=a0._files)
+live, dead = sc._media_docs()
+mig_fid = v0["video_file_id"]
+check("cloud: a lesson open outside — its video goes", live.get(mig_fid) == "video", live.get(mig_fid))
+check("cloud: a lesson not open outside — its video does not", fid not in live and fid in dead)
+check("cloud: the PDFs of a published lesson go (shown outside with its title)", pdf_fid and live.get(pdf_fid) == "manual", live.get(pdf_fid))
+man = d.q("SELECT file_id FROM equipment_docs WHERE kind='manual' AND deleted=0 AND COALESCE(archived,0)=0 AND COALESCE(file_id,'')<>''")
+check("cloud: the cards' own instructions go", all(live.get(m["file_id"]) for m in man), len(man))
+as_("director")
+a0._kb_cloud_usage = lambda: {"used": 999_999_990, "limit": 1_000_000_000}
+refused("«Вне клиники» past the clinic's room is refused", lambda: a0.kb_outside(sl, True), "не поместится")
+a0._kb_cloud_usage = lambda: {"used": 10_000_000, "limit": 1_000_000_000}
+check("«Вне клиники» within the room", a0.kb_outside(sl, True)["outside"] is True)
+live, dead = sc._media_docs()
+check("… its video goes to the cloud now", live.get(fid) == "video")
+a0.kb_outside(l0["id"], False)
+live, dead = sc._media_docs()
+check("a 3.33 card video whose lesson is no longer outside: its copy is removed", mig_fid in dead and mig_fid not in live)
+a0.kb_outside(l0["id"], True)
+del a0._kb_cloud_usage
+
+
+class FakeStore:
+    def load(self):
+        return {"url": "https://cloud.test", "token": "t", "device": "", "tenant": "", "demo": False, "off": False}
+
+
+calls = []
+
+
+class FakeHttp:
+    def __init__(self, url, token=""):
+        pass
+
+    def post(self, path, body=None):
+        calls.append(path)
+        if path == "/v1/media_usage":
+            return {"used": 123, "limit": 1_000_000_000, "media": 100, "photos": 23}
+        raise stock_cloud.StockCloudError("Не найдено", 404)
+
+
+sc2 = stock_cloud.StockCloud(d, store=FakeStore(), transport=FakeHttp, files=a0._files)
+u = sc2.kb_usage()
+check("kb_usage: the clinic's room measured by the cloud", u == {"used": 123, "limit": 1_000_000_000, "media": 100, "photos": 23}, u)
+sc2.kb_usage()
+check("… asked again only after a minute", calls.count("/v1/media_usage") == 1, calls)
+check("… a fresh answer before uploads", sc2.kb_usage(fresh=True) and calls.count("/v1/media_usage") == 2)
+check("the lessons travel to the cloud", all(t in stock_cloud.TABLES for t in ("kb_lessons", "kb_versions", "kb_links", "kb_progress"))
+      and "kb_journal" not in stock_cloud.TABLES)
+TS = (ROOT / "cloud" / "stock" / "functions" / "stock" / "index.ts").read_text(encoding="utf-8")
+check("edge fn: /v1/media_usage, /p/kb_media, op kb_progress, the lessons' tables",
+      'case "/v1/media_usage"' in TS and 'case "/p/kb_media"' in TS and "kb_progress: opKbProgress" in TS
+      and '"kb_lessons", "kb_versions", "kb_links", "kb_progress"];' in TS)
+check("edge fn: a lesson not open outside gives no video", "Видео этого урока смотрят в Wi-Fi клиники" in TS
+      and 'if (video && !Number(l.data.outside || 0))' in TS)
+check("edge fn: the room is 1 GB with the photos", "const MEDIA_BYTES = 1_000_000_000;" in TS and "photoList(ctx.tenant.id)" in TS)
+
+# ------------------------------------------------------------------------------------ the phone on the Wi-Fi --
+AU = auth.Auth(d)
+with d.tx() as c:
+    for lg, nm, role in (("ira", "Смирнова Ирина", "nurse"), ("olga", "Котова Ольга", "nurse")):
+        c.execute("INSERT OR IGNORE INTO users(login, name, position, role, status, created_at) VALUES(?,?,?,?,'active','2025-01-01')",
+                  (lg, nm, "Медсестра", role))
+pl = phone_lan.PhoneLan(a0, d, AU)
+ui, pi = pl._user("ira")
+uo, po = pl._user("olga")
+check("phone: a nurse may watch the lessons", phone_lan.me(ui, pi, "")["can"]["kb"])
+seqn = [0]
+
+
+def pop(u, p, f):
+    seqn[0] += 1
+    return pl.op(u, p, {"id": "dev1", "login": ""}, {"op": f"kbop{seqn[0]:06d}xx", **f}, "127.0.0.1")
+
+
+r = pop(uo, po, {"kind": "kb_progress", "version": sv, "pos": 12, "dur": 60})
+check("phone op kb_progress: where one stopped", r["pct"] == 20 and not r["done"], r)
+r = pop(ui, pi, {"kind": "kb_progress", "version": sv, "pos": 57, "dur": 60})
+check("… «изучено» at 90 %", r["pct"] == 95 and r["done"], r)
+r = pop(ui, pi, {"kind": "kb_progress", "version": sv, "pos": 10, "dur": 60})
+check("… the best percent stays", r["pct"] == 95 and r["done"] and r["pos"] == 10, r)
+got = pl.pull(ui, pi, {"since": 0})["rows"]
+kb = [x for x in got if x["t"].startswith("kb_")]
+check("phone pull: the lessons, versions and links", {"kb_lessons", "kb_versions", "kb_links"} <= {x["t"] for x in kb}, {x["t"] for x in kb})
+mine = [x for x in kb if x["t"] == "kb_progress" and x["row"]]
+check("… and only one's own progress", mine and all(x["row"]["login"] == "ira" for x in mine), [x["row"]["login"] for x in mine])
+check("… never the journal", not any(x["t"] == "kb_journal" for x in got))
+m = pl.kb_media(ui, pi, {"lesson": sl}, "127.0.0.1")
+check("phone /p/kb_media: the video by a signed address here (ranges)", m["video"] and m["url"].startswith(f"/s/media/{fid}?")
+      and m["version"] == sv, m)
+m = pl.kb_media(ui, pi, {"lesson": sl, "file": pdf_fid}, "127.0.0.1")
+check("… or its PDF", not m["video"] and m["url"].startswith(f"/s/media/{pdf_fid}?") and m["title"] == "Памятка", m)
+try:
+    pl.kb_media(ui, pi, {"lesson": sl, "file": "F-other"}, "127.0.0.1")
+    check("… a file not of the lesson is refused", False)
+except phone_lan.PhoneError as e:
+    check("… a file not of the lesson is refused", e.code == 404, e)
+as_("chief")
+dl = a0.kb_create({"title": "Черновик для телефона"})["id"]
+try:
+    pl.kb_media(ui, pi, {"lesson": dl}, "127.0.0.1")
+    check("… a draft is never given to a phone", False)
+except phone_lan.PhoneError as e:
+    check("… a draft is never given to a phone", "опубликован" in str(e), e)
+
 auth.set_current_user(None)
 print(f"{OK[0]} ok, {len(FAIL)} failed")
 for f in FAIL:

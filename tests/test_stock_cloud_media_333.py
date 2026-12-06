@@ -108,8 +108,8 @@ HEAD = TS[:TS.index("import postgres")]
 check("index.ts: the header says it", "/v1/media_have {ids}" in HEAD and "«instrument_writeoff»" in HEAD and "«dd-media»" in HEAD)
 check("schema.sql: the private bucket «dd-media» (20 MB, video/mp4 and application/pdf)",
       "values ('dd-media', 'dd-media', false, 20971520, array['video/mp4', 'application/pdf'])" in SQL)
-# the older checks of the file (3.30) still hold: stock_orders is the last of TABLES
-check("index.ts: TABLES still ends with stock_orders", '"shift_checks", "stock_orders"]' in TS)
+# the older checks of the file (3.30) still hold: stock_orders follows shift_checks (3.34: the lessons' tables after it)
+check("index.ts: TABLES still has stock_orders after shift_checks", '"shift_checks", "stock_orders",' in TS)
 
 
 # ================================================================================== the fake cloud of the stock --
@@ -172,6 +172,9 @@ class Fake:
                 p = f"t1/{f['file_id']}.{f['ext']}"
                 return {"url": f"http://127.0.0.1:{self.port}/storage/v1/object/upload/sign/dd-media/{p}?token=tok-{f['file_id']}",
                         "token": f"tok-{f['file_id']}", "path": p}
+            if path == "/v1/media_usage":  # 3.34: the clinic's room
+                used = sum(len(o.get("data") or b"") for o in self.objects.values())
+                return {"used": used, "limit": 1_000_000_000, "media": used, "photos": 0}
             if path == "/v1/media_forget":
                 n = 0
                 for i in f["ids"]:
@@ -293,6 +296,10 @@ mat = A.one("SELECT id FROM materials WHERE active=1 ORDER BY id LIMIT 1")["id"]
 dv, fv = video_doc("equipment", "demo_i1", "Обработка зеркала", (200, 30, 30))
 dp, fp, pdf_bytes = pdf_doc("demo_i1", "Инструкция по обработке")
 dm, fm = video_doc("material", mat, "Как открыть шприц", (20, 160, 40))
+# 3.34: the videos of the cards are lessons of «База знаний» (published, «Вне клиники» as they were in 3.33)
+check("3.34: the cards' videos became lessons open outside the clinic", api._kb.migrate() >= 0
+      and A.one("SELECT COUNT(*) AS n FROM kb_lessons WHERE id IN (?, ?) AND outside=1 AND status='published'",
+                ("KL-M" + dv, "KL-M" + dm))["n"] == 2)
 # an «Инструкция» of the older kind — a photo of a page: it stays on the computers (the cloud takes MP4 and PDF)
 from PIL import Image  # noqa: E402
 import io  # noqa: E402
@@ -325,9 +332,11 @@ check("a PDF goes as it is", pdf.get("data") == pdf_bytes and pdf.get("type") ==
 before = len(FAKE.calls)
 check("a quiet sync asks the cloud nothing", ca._media(h) == 0 and len(FAKE.calls) == before, FAKE.calls[before:])
 
-# a document deleted in the program: its copy goes
+# a document deleted in the program, its lesson no longer «Вне клиники» (3.34): its copy goes
+from knowledge import Me  # noqa: E402
 api._stock.material_doc_delete(dm)
-check("a deleted document: its copy is removed from the cloud", ca._media(h) == 0 and f"t1/{fm}.mp4" not in FAKE.objects
+api._kb.outside_set(Me("boss", "Директор"), "KL-M" + dm, False)
+check("«Вне клиники» off (and the document deleted): the copy is removed from the cloud", ca._media(h) == 0 and f"t1/{fm}.mp4" not in FAKE.objects
       and FAKE.count("/v1/media_forget") == 1, list(FAKE.objects))
 before = len(FAKE.calls)
 check("… once", ca._media(h) == 0 and len(FAKE.calls) == before, FAKE.calls[before:])
@@ -537,7 +546,7 @@ else:
         {"path": "/v1/media_up", "body": {"file_id": "F-new1", "ext": "mov", "size": 1000}},           # 26
         {"path": "/v1/media_up", "body": {"file_id": "../etc", "ext": "pdf", "size": 1000}},           # 27
         {"path": "/v1/media_forget", "body": {"ids": [fv]}},                                           # 28
-        {"seed": {"t1/F-big.mp4": 599_000_000}},                                                       # 29
+        {"seed": {"t1/F-big.mp4": 999_000_000}},                                                       # 29
         {"path": "/v1/media_up", "body": {"file_id": "F-new2", "ext": "pdf", "size": 2_000_000}},      # 30: no room
         {"path": "/p/media", "perms": SV, "body": {"owner": "equipment", "doc": dv}},                  # 31: forgotten
     ]
@@ -590,7 +599,7 @@ else:
         check("/v1/media_up: MP4 or PDF only", o[26]["status"] == 400, st(26))
         check("/v1/media_up: a file id only", st(27) == (400, "Неверный файл"), st(27))
         check("/v1/media_forget", o[28]["status"] == 200 and o[28]["body"]["done"] == 1 and f"t1/{fv}.mp4" not in res["objects"], o[28]["body"])
-        check("/v1/media_up: the clinic's room (600 MB)", o[30]["status"] == 507, st(30))
+        check("/v1/media_up: the clinic's room (1 GB, 3.34)", o[30]["status"] == 507, st(30))
         check("/p/media: forgotten — 409", o[31]["status"] == 409, st(31))
 
         # the rows the cloud wrote come down to A; B does the same in the program: the same result

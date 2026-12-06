@@ -66,6 +66,13 @@
 //          file to (20 MB at most) · /v1/media_forget {ids} (the documents were deleted). A phone: /p/media {owner, doc} → a
 //          signed URL of an hour (409 while no laptop has sent it). Videos are uploaded from a phone on the clinic's Wi-Fi only
 //          (/p/media_begin … answer 400 here).
+// Lessons: 3.34 «База знаний» — kb_lessons, kb_versions, kb_links travel to whoever may watch the lessons (kb_view and the
+//          rights after it; kb_progress — one's own rows only). The cloud keeps the 480 px copy of the published video of a lesson
+//          marked «Вне клиники» and the PDFs of the published lessons (the laptop decides, the same bucket). /v1/media_usage → {used,
+//          limit, media, photos}: the clinic's room (the videos and PDFs + the photos waiting) against MEDIA_BYTES, which /v1/media_up
+//          checks too. A phone: /p/kb_media {lesson, file?} → a signed URL of an hour of the published version's video (lessons
+//          marked «Вне клиники» only: 403 otherwise) or of its PDF · /p/op kind «kb_progress» {version, pos, dur, ended} (where one
+//          stopped: the best percent, «изучено» at 90 %, as knowledge.progress_save).
 import postgres from "npm:postgres@3.4.5";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
@@ -73,12 +80,17 @@ const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3,
 const API = 1;
 const TABLES = ["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "equipment", "equipment_events", "equipment_docs", "instrument_moves", "stock_requests", "stock_approvals", "material_docs", "shift_marks",
-  "staff_tasks", "shift_days", "shift_checks", "stock_orders"];  // 3.30: stock_orders — written here when a phone approves a purchase; phones never get them
+  "staff_tasks", "shift_days", "shift_checks", "stock_orders",
+  "kb_lessons", "kb_versions", "kb_links", "kb_progress"];  // 3.34 «База знаний»  // 3.30: stock_orders — written here when a phone approves a purchase; phones never get them
 // (3.33: instrument_moves — «Инструменты», how many instruments are where)
 const SHIFT_T = "shift_marks";  // 3.26: «Я на месте» / «Ухожу» of a phone — each phone sees only its own person's marks
 const TASK_T = "staff_tasks";  // 3.27: «Задачи» — each phone sees the tasks of its person (all of them with «tasks_assign»)
 const OWN_T = new Set(["shift_days", "shift_checks"]);  // 3.29: «Моя смена» — each phone sees only its own person's rows
 const DAYS_T = "shift_days", CHECK_T = "shift_checks";
+const KB_T = new Set(["kb_lessons", "kb_versions", "kb_links"]);  // 3.34: the lessons — whoever may watch them
+const KB_P = "kb_progress";                                       // and one's own progress only
+const KB_ANY = ["kb_view", "kb_propose", "kb_edit", "kb_manage"];
+const KB_FINISH = 90;                                             // knowledge.FINISH_PCT
 const STOCK_T = new Set(["materials", "suppliers", "stock_locations", "stock_docs", "stock_moves", "stock_lots", "stock_settings",
   "stock_requests", "stock_approvals", "material_docs"]);
 const EQUIP_T = new Set(["equipment", "equipment_events", "equipment_docs", "stock_locations", "stock_settings",
@@ -102,7 +114,7 @@ const PHOTO_CLAIM_MIN = 10;           // a laptop that took the list has the pho
 const PHOTO_KEEP_DAYS = 30;           // a photo nobody took is not kept for ever
 const MEDIA_BUCKET = "dd-media";      // 3.33: videos (a 480 px copy) and PDF instructions of the cards: <tenant>/<file id>.mp4|.pdf
 const MEDIA_MAX = 20 * 1024 * 1024;   // bytes of one file (the bucket's own limit too)
-const MEDIA_BYTES = 600_000_000;      // of a clinic (the free plan has 1 GB of storage; the photos wait there too)
+const MEDIA_BYTES = 1_000_000_000;    // 3.34: of a clinic — its videos and PDFs and the photos waiting (the plan has 1 GB of storage)
 const MEDIA_DEMO_BYTES = 60_000_000;  // of a demo clinic
 const MEDIA_URL_S = 3600;             // a phone plays or opens one by a signed URL of an hour
 const MEDIA_EXT: Record<string, string> = { mp4: "video/mp4", pdf: "application/pdf" };
@@ -704,6 +716,28 @@ async function photoDone(ctx: Ctx, f: any) {
 const fileIds = (v: unknown, n: number): string[] =>
   [...new Set((Array.isArray(v) ? v : []).slice(0, n).map((x: unknown) => clean(x, 80)).filter((x: string) => FID_RE.test(x)))];
 
+// 3.34: the clinic's room — the bytes of its videos and PDFs and of its photos waiting (both buckets, measured here).
+async function photoList(tenant: string): Promise<{ name: string; size: number }[]> {
+  const out: { name: string; size: number }[] = [];
+  for (let off = 0; off < 20000; off += 1000) {
+    const page = await (await storage("POST", `object/list/${BUCKET}`, JSON.stringify({ prefix: `${tenant}/`, limit: 1000,
+      offset: off, sortBy: { column: "name", order: "asc" } }), { "Content-Type": "application/json" })).json();
+    const list = Array.isArray(page) ? page : [];
+    for (const o of list) if (o && o.id && o.name) out.push({ name: String(o.name), size: Number(o.metadata?.size) || 0 });
+    if (list.length < 1000) break;
+  }
+  return out;
+}
+async function usage(ctx: Ctx, but = "") {
+  const md = (await mediaList(ctx.tenant.id)).filter((o) => !but || !o.name.startsWith(but + "."));
+  const ph = await photoList(ctx.tenant.id).catch(() => []);
+  const media = md.reduce((s, o) => s + o.size, 0), photos = ph.reduce((s, o) => s + o.size, 0);
+  return { used: media + photos, limit: ctx.tenant.demo ? MEDIA_DEMO_BYTES : MEDIA_BYTES, media, photos };
+}
+async function mediaUsage(ctx: Ctx) {
+  return await usage(ctx);
+}
+
 // Which of these files the cloud has (a laptop sends only the others; one another laptop sent already is not sent twice).
 async function mediaHave(ctx: Ctx, f: any) {
   const ids = new Set(fileIds(f.ids, 500));
@@ -725,9 +759,9 @@ async function mediaUp(ctx: Ctx, f: any) {
   const size = Math.trunc(Number(f.size) || 0);
   if (size <= 0) throw new E("Пустой файл");
   if (size > MEDIA_MAX) throw new E(`Файл больше ${MEDIA_MAX / 1024 / 1024} МБ — в облако склада он не поместится`, 413);
-  const used = (await mediaList(ctx.tenant.id)).filter((o) => !o.name.startsWith(id + ".")).reduce((s, o) => s + o.size, 0);
-  if (used + size > (ctx.tenant.demo ? MEDIA_DEMO_BYTES : MEDIA_BYTES))
-    throw new E("В облаке склада не осталось места для видео клиники — уберите старые видео из карточек", 507);
+  const room = await usage(ctx, id);
+  if (room.used + size > room.limit)
+    throw new E("В облаке клиники не осталось места — выключите «Вне клиники» у уроков, которые не нужны вне клиники", 507);
   const path = `${ctx.tenant.id}/${id}.${ext}`;
   const r = await (await storage("POST", `object/upload/sign/${MEDIA_BUCKET}/${path}`, "{}",
     { "Content-Type": "application/json", "x-upsert": "true" })).json();
@@ -763,6 +797,53 @@ async function pmedia(ctx: Ctx, f: any) {
     : "Инструкция ещё не загружена в облако — откройте её в Wi-Fi клиники", 409);
   return { id: d.data.id, url, video, mime: MEDIA_EXT[ext], title: String(d.data.title || ""), dur: Number(info?.dur) || 0,
     pages: Number(info?.pages) || 0 };
+}
+
+// 3.34: a lesson's video or PDF outside the clinic — the version every card shows (the published one). The video only of a lesson
+// marked «Вне клиники» (the others: title, description and PDF); a draft is never given to a phone.
+async function pkbMedia(ctx: Ctx, f: any) {
+  if (!KB_ANY.some((x) => ctx.perms.has(x))) throw new E("У вашей должности нет на это права", 403);
+  const l = await one(ctx, "kb_lessons", clean(f.lesson, 80));
+  if (!l || Number(l.data.deleted || 0) || l.data.status !== "published" || !l.data.pub_version)
+    throw new E("Урок не найден — обновите данные", 404);
+  const v = await one(ctx, "kb_versions", String(l.data.pub_version));
+  if (!v || Number(v.data.deleted || 0)) throw new E("Урок не найден — обновите данные", 404);
+  let pdfs: any[] = [];
+  try { pdfs = JSON.parse(String(v.data.pdfs || "[]")) || []; } catch { pdfs = []; }
+  const fid = clean(f.file, 80) || String(v.data.video_file_id || "");
+  const pdf = pdfs.find((p: any) => p && p.file_id === fid);
+  const video = !pdf && fid === String(v.data.video_file_id || "");
+  if (!FID_RE.test(fid) || (!pdf && !video)) throw new E("Файл урока не найден", 404);
+  if (video && !Number(l.data.outside || 0)) throw new E("Видео этого урока смотрят в Wi-Fi клиники", 403);
+  const url = await signedMedia(`${ctx.tenant.id}/${fid}.${video ? "mp4" : "pdf"}`);
+  if (!url) throw new E(video ? "Видео ещё не загружено в облако — откройте его в Wi-Fi клиники"
+    : "PDF ещё не загружен в облако — откройте его в Wi-Fi клиники", 409);
+  let info: any = {};
+  try { info = JSON.parse(String(v.data.media || "{}")) || {}; } catch { info = {}; }
+  return video ? { url, video: true, mime: "video/mp4", title: String(l.data.title || ""), dur: Number(info?.dur) || 0, version: v.data.id }
+    : { url, video: false, mime: "application/pdf", title: String(pdf.title || ""), pages: Number(pdf.pages) || 0 };
+}
+
+// 3.34 «Где я остановился»: a phone's progress of a lesson (knowledge.progress_save: a later percent never goes back).
+async function opKbProgress(ctx: Ctx, f: any) {
+  if (!KB_ANY.some((x) => ctx.perms.has(x))) throw new E("У вашей должности нет на это права", 403);
+  const v = await one(ctx, "kb_versions", clean(f.version, 80));
+  if (!v || Number(v.data.deleted || 0)) throw new E("Версия урока не найдена", 404);
+  let info: any = {};
+  try { info = JSON.parse(String(v.data.media || "{}")) || {}; } catch { info = {}; }
+  const pos = Math.max(0, Number(f.pos) || 0), dur = Math.max(0, Number(f.dur) || Number(info?.dur) || 0), ended = !!f.ended;
+  if (!isFinite(pos) || !isFinite(dur)) throw new E("Неверная позиция видео");
+  const pct = ended ? 100 : (dur ? Math.min(100, Math.trunc(pos * 100 / dur)) : 0);
+  const login = String(ctx.user.login);
+  const id = `${login}:${v.data.id}`;
+  const old = await one(ctx, KB_P, id);
+  const at = localNow(ctx);
+  const best = Math.max(pct, Number(old?.data.pct) || 0);
+  const fin = String(old?.data.finished_at || "") || (pct >= KB_FINISH ? at : "");
+  const row = { id, login, lesson_id: String(v.data.lesson_id || ""), version_id: v.data.id, pos: ended ? 0 : Math.round(pos * 10) / 10,
+    dur: Math.round(dur * 10) / 10, pct: best, finished_at: fin, updated_at: at };
+  await write(ctx, [{ t: KB_P, k: ks([id]), expect: old ? old.ver : undefined, row }]);
+  return { pos: row.pos, pct: best, done: !!fin, finished_at: fin, message: "" };
 }
 
 // 3.19: the phones of the clinic for a laptop's own copy — a phone on the clinic's Wi-Fi signs in at the computer by the same
@@ -968,7 +1049,8 @@ function me(ctx: Ctx) {
       handle_requests: p.has("stock_edit") || p.has("stock_approve"),
       transfer: p.has("stock_edit") || p.has("stock_ops"), barcode: p.has("stock_edit"), photo: p.has("equipment"),
       photo_mat: p.has("stock_edit") || p.has("stock_ops"), newmat: p.has("stock_edit"),  // 3.32 «Новый материал по фото»
-      sets: p.has("equipment") || p.has("sterilization"),  // 3.33: a set «На стерилизацию» / «Не хватает инструмента» (set_mark, set_missing)
+      sets: p.has("equipment") || p.has("sterilization"),
+      kb: KB_ANY.some((x) => p.has(x)),  // 3.34 «Смотреть обучение»  // 3.33: a set «На стерилизацию» / «Не хватает инструмента» (set_mark, set_missing)
       // 3.30: purchases and shortages — the управляющий up to the limit, the director above it
       control: p.has("stock_control") || p.has("stock_control_all"), control_all: p.has("stock_control_all") } };
 }
@@ -982,6 +1064,15 @@ async function ppull(ctx: Ctx, f: any) {
   for (const x of r.rows) {
     if (x.t === SHIFT_T || OWN_T.has(x.t)) {  // 3.26: one's own marks only (a deleted row goes to everyone: it carries nobody's data)
       if (!x.row || String(x.row.login || "").toLowerCase() === String(ctx.user.login).toLowerCase()) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
+      continue;
+    }
+    if (x.t === KB_P) {  // 3.34: one's own progress of the lessons
+      if (m.can.kb && (!x.row || String(x.row.login || "").toLowerCase() === String(ctx.user.login).toLowerCase()))
+        rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
+      continue;
+    }
+    if (KB_T.has(x.t)) {  // 3.34: the lessons (the phone shows the published ones)
+      if (m.can.kb) rows.push({ t: x.t, k: x.k, row: x.row, seq: x.seq });
       continue;
     }
     if (x.t === TASK_T) {  // 3.27: given to them or set by them; every task with the right to set them
@@ -1896,6 +1987,7 @@ const OPS: Record<string, (ctx: Ctx, f: any) => Promise<any>> = {
   pass: opPass,  // 3.30: «Передать директору» (decide also takes the purchases and the shortages)
   material_new: opMaterialNew,  // 3.32: «Новый материал по фото»
   instrument_writeoff: opInstrumentWriteoff, set_mark: opSetMark, set_missing: opSetMissing,  // 3.33 «Инструменты»
+  kb_progress: opKbProgress,  // 3.34 «База знаний»
 };
 
 // {op: the phone's own id of the operation (a repeat after a lost answer is done once), kind, id: the row it is about, …}
@@ -1953,6 +2045,7 @@ Deno.serve(async (req: Request) => {
       case "/v1/media_have": return json(req, await mediaHave(await laptop(req), f));      // 3.33: videos and instructions
       case "/v1/media_up": return json(req, await mediaUp(await laptop(req), f));
       case "/v1/media_forget": return json(req, await mediaForget(await laptop(req), f));
+      case "/v1/media_usage": return json(req, await mediaUsage(await laptop(req)));  // 3.34: the clinic's room
       case "/v1/leave": {
         const c = await laptop(req);
         await sql`update dd.devices set revoked = true, token_hash = null where id = ${c.device.id}`;
@@ -1980,6 +2073,7 @@ Deno.serve(async (req: Request) => {
       case "/p/recog": return json(req, await recogAdd(await phone(req), f));
       case "/p/recog_get": return json(req, await recogGet(await phone(req), f));
       case "/p/media": return json(req, await pmedia(await phone(req), f));                // 3.33 «Как обрабатывать»
+      case "/p/kb_media": return json(req, await pkbMedia(await phone(req), f));          // 3.34 «Смотреть обучение»
       case "/p/media_begin": case "/p/media_chunk": case "/p/media_end": case "/p/media_job": case "/p/media_cancel":
       case "/p/media_pdf":
         await phone(req);
