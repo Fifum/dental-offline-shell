@@ -55,7 +55,8 @@ async function mtCard() {
   const c = m.can || {}, off = !m.active, u = m.unit;
   const [stCls, stText] = m.status || ["ok", "В наличии"];
   const tile = (ic, t, v, sub = "") => `<div class="eqc-tile"><i>${ic}</i><span>${t}</span><b>${v}</b>${sub ? `<small class="mtc-sub">${sub}</small>` : ""}</div>`;
-  const tabs = [["main", EQI.info, "Основное"], ["lots", MTI.stack, "Остатки и партии"], ["use", EQI.chart, "Расход"],
+  const tabs = [["main", EQI.info, "Основное"], ...(kbCan() ? [["learn", KBI.book, 'Обучение<em class="kb-cnt" id="mtKbN" hidden></em>', "Обучение и инструкции: уроки и инструкции производителя"]] : []),  // 3.34
+    ["lots", MTI.stack, "Остатки и партии"], ["use", EQI.chart, "Расход"],
     ["buy", MTI.cart, "Закупки"], ["analogs", MTI.link, "Аналоги"], ["docs", EQI.doc, "Документы"], ["history", EQI.hist, "История"]];
   if (!tabs.some(t => t[0] === MT.tab)) MT.tab = "main";
   const acts = off ? [] : [
@@ -96,8 +97,7 @@ async function mtCard() {
           <div class="eqc-amort mtc-cover"><div><span>Обеспеченность запасом</span><b>${cover}<button class="mtc-tip" title="${esc(coverTip)}" tabindex="-1">${EQI.info}</button></b></div>
             <i><u class="${stCls !== "ok" ? "low" : ""}" style="width:${m.cover_pct}%"></u></i></div></div>
       </section>
-      ${howHtml("mtHow")}
-      <div class="eqc-tabs" id="mtTabs" role="tablist">${tabs.map(([k, ic, t]) => `<button data-t="${k}" class="${k === MT.tab ? "on" : ""}">${ic}${t}</button>`).join("")}</div>
+      <div class="eqc-tabs" id="mtTabs" role="tablist">${tabs.map(([k, ic, t, tip]) => `<button data-t="${k}" class="${k === MT.tab ? "on" : ""}" ${tip ? `title="${esc(tip)}"` : ""}>${ic}${t}</button>`).join("")}</div>
       <section class="eqc-card eqc-pane" id="mtPane"></section>
       <button class="eqc-access mtc-used" id="mtUsed">${EQI.info}<span>${used.length ? `Используется в услугах: ${esc(used.join(", "))}` : "Не привязан к услугам — нормы списания задаются в «Нормы списания»"}</span>${EQI.chev}</button>
     </div>
@@ -120,7 +120,7 @@ async function mtCard() {
   $$("#mtTabs button", body).forEach(b => b.onclick = () => mtTab(b.dataset.t));
   $$("[data-act]", body).forEach(b => b.onclick = () => mtAction(b.dataset.act));
   mtPane();
-  howMount("mtHow", "material", m.id, {slim: true, hideEmpty: true});  // 3.33 «Как обрабатывать»
+  kbCardCount("material", m.id, "#mtKbN");  // 3.34: the badge of «Обучение и инструкции»
   const big = $("#mtPhoto", body);
   if (big && big.dataset.big) {
     try { const ph = await api.stock_photo(big.dataset.big); big.insertAdjacentHTML("afterbegin", `<img src="${ph.url}" alt="">`); big.classList.add("has");
@@ -135,6 +135,8 @@ function mtPane() {
   const m = MT.data, c = m.can || {}, u = m.unit, edit = c.edit && m.active;
   const kv = rows => `<table class="eqc-kv">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</table>`;
   const nz = (v, t = "Не указан") => v ? esc(v) : `<span class="muted">${t}</span>`;
+  kbStop();
+  if (MT.tab === "learn") { el.innerHTML = kbCardHtml("mtKb"); kbCardMount("mtKb", "material", m.id, {name: m.name}); return; }  // 3.34
   if (MT.tab === "main") {
     el.innerHTML = `<div class="mtc-main"><div><h3>Общие сведения</h3>${kv([["Наименование", esc(m.name)], ["Производитель", nz(m.manufacturer)], ["Артикул (код поставщика)", nz(m.code)],
         ["Категория", nz(m.category, "Не указана")], ["Единица измерения", esc(u || "шт")], ["Форма выпуска", nz(m.form, "Не указана")],

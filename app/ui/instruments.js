@@ -161,7 +161,7 @@ async function insCard() {
           <ul><li>${INSI.layers}<span>${esc(e.ins_kind)} инструменты${e.manufacturer && e.manufacturer !== insSub(e) ? ` · ${esc(e.manufacturer)}` : ""}</span></li>
             <li>${INSI.steam}<span>${esc(steril)}</span></li>
             <li>${INSI.box}<span>Всего ${insQty(e.total, e.unit)}${e.in_sets ? `: в наборах ${e.in_sets}, отдельно ${loose}` : ""}</span></li></ul></div></section>
-      ${howHtml("insHow")}
+      ${kbCan() ? `<section class="eqc-card kb-sec kb-cardw">${kbCardHtml("insKb")}</section>` : ""}
       <section class="eqc-card ins-pad"><h3>Входит в наборы <span class="muted">(${e.sets.length})</span>${edit && !off ? `<button class="linkbtn ins-h3b" id="insAddSet">${INSI.plus}Добавить в набор</button>` : ""}</h3>
         ${e.sets.length ? `<div class="ins-sets">${e.sets.map(s => `<button class="ins-set" data-set="${esc(s.id)}"><b>${insNm(s.name)}</b><small>${esc(s.place)}${s.qty > 1 ? ` · ${s.qty} шт` : ""}</small>${insStateChip(s)}</button>`).join("")}</div>`
           : `<p class="muted ins-none">Ни в одном наборе. ${edit && !off ? "«Добавить в набор» — и стерильность набора будет видна здесь и на телефоне." : ""}</p>`}</section>
@@ -181,7 +181,7 @@ async function insCard() {
   $$("[data-set]", body).forEach(b => b.onclick = () => openInstrumentSet(b.dataset.set));
   $$("[data-act]", body).forEach(b => b.onclick = () => ({in: () => insReceipt(e), move: () => insMove(e), set: () => insAddToSet(e), off: () => insWriteoff(e)})[b.dataset.act]());
   loadThumbs(body);
-  howMount("insHow", "equipment", e.id);
+  kbCardMount("insKb", "equipment", e.id, {name: e.name, model: e.model});  // 3.34 «Обучение и инструкции» (was «Как обрабатывать»)
 }
 function insMoveRow(m) {
   const where = m.kind === "move" ? `${esc(m.from_name)} → ${esc(m.to_name)}` : m.kind === "writeoff" ? `${esc(m.from_name)}${m.reason ? ` · ${esc(m.reason)}` : ""}` : `${esc(m.to_name)}${m.reason && m.kind === "receipt" ? ` · ${esc(m.reason)}` : ""}`;
@@ -364,7 +364,7 @@ async function insSetCard() {
       <section class="eqc-card ins-pad"><h3>Состав набора</h3>${s.lines.length ? `<table class="tbl compact ins-lines"><thead><tr><th>Номер</th><th>Инструмент</th><th class="num">Количество</th></tr></thead><tbody>
         ${s.lines.map(l => `<tr data-i="${esc(l.id)}"><td><b class="ins-num">${esc(l.number || "—")}</b></td><td class="lnk">${insNm(l.name)}</td><td class="num">${insQty(l.qty, l.unit)}</td></tr>`).join("")}</tbody></table>`
         : `<p class="muted ins-none">Набор пустой. ${edit ? "«Изменить состав» — и добавьте инструменты." : ""}</p>`}</section>
-      ${howHtml("isHow")}
+      ${kbCan() ? `<section class="eqc-card kb-sec kb-cardw">${kbCardHtml("isKb")}</section>` : ""}
       <section class="eqc-card ins-pad"><h3>История</h3>${s.events.length ? `<div class="ins-moves">${s.events.map(x => `<div class="ev-row"><span class="mv mv-${x.kind === "writeoff" ? "writeoff" : x.kind === "note" ? "inventory" : "status"}">${esc(evTitle[x.kind] || x.kind)}</span><b>${fmtDate(x.date)}</b><span class="grow">${esc(x.text || "")}</span><small class="muted">${esc(howShortName(x.user_name))}</small></div>`).join("")}</div>` : `<p class="muted ins-none">Записей пока нет.</p>`}</section>
     </div>
     <aside class="eqc-side">
@@ -377,7 +377,7 @@ async function insSetCard() {
   click("#isQr", () => eqPrintLabel(s)); click("#isEd", () => insSetEdit(s, s.items));
   $$("[data-i]", body).forEach(tr => tr.onclick = () => openInstrument(tr.dataset.i));
   $$("[data-act]", body).forEach(b => b.onclick = () => insSetAct(s, b.dataset.act));
-  howMount("isHow", "equipment", s.id, {slim: true});
+  kbCardMount("isKb", "equipment", s.id, {name: s.name, model: s.model});  // 3.34
 }
 async function insSetAct(s, k) {
   if (k === "edit") return insSetEdit(s, s.items);

@@ -4,7 +4,7 @@
    «Инвентаризация». The section is S.view, its open tab S.stockTab (each section remembers its own in S.stockTabs). */
 S.stockTab = "home";  // 3.10: the home screen with the four tiles (stock-nurse.js)
 S.stockArea = null;
-S.stockTabs = {stock: "home", equipment: "eq_overview", inventory: "inv_mat", instruments: "ins_list"};
+S.stockTabs = {stock: "home", equipment: "eq_overview", inventory: "inv_mat", instruments: "ins_list", knowledge: "kb_les"};
 const STOCK_AREAS = {
   stock: {title: "Склад и материалы", sub: "Поставки, выдача в кабинеты, расход, заявки и закупки — медицинские и хозяйственные материалы",
     tabs: [["home", "Главная"], ["balance", "Остатки"], ["docs", "Документы"], ["moves", "Движение"],
@@ -23,6 +23,9 @@ const STOCK_AREAS = {
   // 3.33 «Инструменты» (instruments.js): the bar of the equipment's kind, all five tabs on it
   instruments: {title: "Инструменты", sub: "Ручные и хирургические инструменты, наконечники и наборы: сколько и где, обработка, инструкции и видео",
     tabs: [["ins_list", "Инструменты"], ["ins_sets", "Наборы"], ["steril", "Стерилизация"], ["ins_media", "Инструкции и видео"], ["ins_off", "Списание"]], more: []},
+  // 3.34 «База знаний» (knowledge.js): lessons with versions, approval, the journal and where the videos are kept
+  knowledge: {title: "База знаний", sub: "Уроки и инструкции по материалам, инструментам и оборудованию: видео, PDF, субтитры, версии и утверждение",
+    tabs: [["kb_les", "Уроки"], ["kb_appr", 'Ждут утверждения<em class="kb-cnt" id="kbApprN" hidden></em>'], ["kb_log", "Журнал"], ["kb_store", "Хранение"]], more: []},
   inventory: {title: "Инвентаризация", sub: "Пересчёт материалов по местам и проверка оборудования по инвентарным номерам",
     tabs: [["inv_mat", "Материалы"], ["inv_eq", "Оборудование"], ["inv_hist", "История"]]},
 };
@@ -55,6 +58,7 @@ function stockHead(area) {
     if (b.dataset.k === "inv") return stockGo("inventory", "inv_eq");  // 3.15: «Ещё → Инвентаризация» is the section of its own
     stockSetTab(b.dataset.k);
     S.eqOpen = null; S.matOpen = null; S.insOpen = null; S.insSet = null;  // 3.13: a tab opens its list, not the card left open
+    if (typeof KB !== "undefined") { kbStop(); KB.open = null; }  // 3.34: and not the lesson left open
     loadStock();
   });
   tabsFit(tabs, a.more ? $("#eqMoreMenu") : null);  // 3.18.1: one line on any monitor, the rest under «Ещё»
@@ -96,7 +100,9 @@ function stockTabsByRights() {
     eq_docs: canAny("equipment", "stock_view", "equipment_approve"), eq_analytics: canAny("equipment", "equipment_approve", "accounting"),
     eq_log: canAny("equipment", "equipment_approve", "staff"),  // 3.15
     ins_list: canAny("equipment", "stock_view", "stock_ops"), ins_sets: canAny("equipment", "stock_view", "stock_ops", "sterilization"),  // 3.33
-    ins_media: canAny("equipment", "stock_view", "stock_ops"), ins_off: canAny("equipment", "stock_view")};
+    ins_media: canAny("equipment", "stock_view", "stock_ops"), ins_off: canAny("equipment", "stock_view"),
+    kb_les: canAny("kb_view", "kb_propose", "kb_edit", "kb_manage"), kb_appr: canAny("kb_edit", "kb_manage") || (ME && ME.role === "director"),  // 3.34
+    kb_log: canAny("kb_edit", "kb_manage"), kb_store: canAny("kb_view", "kb_propose", "kb_edit", "kb_manage")};
   const area = STOCK_AREAS[S.stockArea], keys = [...area.tabs, ...(area.more || [])].map(t => t[0]).filter(k => k !== "inv");
   $$("#stockTabs button[data-k]").forEach(b => b.hidden = !vis[b.dataset.k]);
   const mb = $("#eqMoreBtn"); if (mb) mb.parentElement.hidden = !(area.more || []).some(t => vis[t[0]]);
@@ -113,7 +119,9 @@ async function loadStock() {
   if (area !== "stock") S.matOpen = null;
   if (area !== "equipment") S.eqOpen = null;
   if (area !== "instruments") { S.insOpen = null; S.insSet = null; }
+  if (area !== "knowledge" && typeof KB !== "undefined" && KB.open) { kbStop(); KB.open = null; }
   stockTabsByRights();
+  if (area === "knowledge") return kbLoad();  // 3.34: the stock's figures are not needed (a nurse without stock rights learns too)
   if (S.stockTab === "steril") return sterilJournal();  // the journal is also for those without stock rights
   STK = await api.stock_summary();
   stockTabsByRights();  // 3.13: «По приёмам» only while the stock is linked to Dentist Plus (STK.dp_link)

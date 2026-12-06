@@ -370,12 +370,13 @@ const VIEW_PERM = {schedule: "schedule_view", patients: "patients_view", patient
   journal: ["transfer", "reports", "medcard_edit"], refs: "refs", settings: "settings", staff: "staff", stock: ["stock_view", "stock_edit", "stock_ops"],
   equipment: ["equipment", "stock_view", "sterilization"], inventory: ["stock_edit", "equipment"],  // 3.14: three sections
   instruments: ["equipment", "stock_view", "stock_ops", "sterilization"],  // 3.33 «Инструменты»
+  knowledge: ["kb_view", "kb_propose", "kb_edit", "kb_manage"],  // 3.34 «База знаний»
   reports: "reports", accounting: "accounting", marketing: "marketing", shifts: ["schedule_view", "shifts_edit", "staff"],
   lab: ["lab", "accounting"], director: "reports"};
 const canView = v => { const p = VIEW_PERM[v]; return !p || (Array.isArray(p) ? canAny(...p) : can(p)); };
-function firstView() { return ["schedule", "patients", "cash", "director", "reports", "accounting", "marketing", "shifts", "lab", "stock", "equipment", "instruments", "inventory", "journal", "refs", "staff", "settings"].find(canView) || "none"; }
+function firstView() { return ["schedule", "patients", "cash", "director", "reports", "accounting", "marketing", "shifts", "lab", "stock", "equipment", "instruments", "inventory", "knowledge", "journal", "refs", "staff", "settings"].find(canView) || "none"; }
 // 3.14: «Склад и материалы», «Оборудование» and «Инвентаризация» are three sections of the menu on one screen (#view-stock)
-const VIEW_HOST = {equipment: "stock", inventory: "stock", instruments: "stock"};  // 3.33: + «Инструменты»
+const VIEW_HOST = {equipment: "stock", inventory: "stock", instruments: "stock", knowledge: "stock"};  // 3.33: + «Инструменты», 3.34: + «База знаний»
 function show(view) {
   if (!canView(view)) view = firstView();
   const again = S.view === view;
@@ -384,7 +385,7 @@ function show(view) {
   document.body.dataset.view = host;  // 3.13: the stock and its dialogs take the teal palette (styles-type.css)
   if (view === "none") { $$(".view").forEach(v => v.hidden = true); toast("Для вашей учётной записи пока не назначены разделы. Обратитесь к директору.", true); return; }
   $$(".view").forEach(v => v.hidden = v.id !== "view-" + host);
-  if (again && host === "stock") { S.eqOpen = null; S.matOpen = null; }  // the menu item again: back to the list from a card
+  if (again && host === "stock") { S.eqOpen = null; S.matOpen = null; if (typeof KB !== "undefined") { kbStop(); KB.open = null; } }  // the menu item again: back to the list from a card
   $$(".nav").forEach(b => b.classList.toggle("active", b.dataset.view === view || (view === "patient" && b.dataset.view === "patients")));
   if (view === "schedule") loadDay();
   if (view === "patients") { searchPatients(); setTimeout(() => $("#patSearch").focus(), 30); }

@@ -60,8 +60,11 @@ async function eqCard() {
   if (!withMoney && EQ.tab === "finance") EQ.tab = "main";
   const a = e.amort || {};
   const tile = (ic, t, v, cls = "") => `<div class="eqc-tile ${cls}"><i>${ic}</i><span>${t}</span><b>${v}</b></div>`;
-  const tabs = [["main", EQI.info, "Основное"], ...(withMoney ? [["finance", EQI.wallet, "Финансы"]] : []), ["service", EQI.wrench, "Обслуживание"],
+  // 3.34: «Обучение и инструкции» — the lessons of «База знаний» linked to this card or its model (replaces «Как обрабатывать»)
+  const tabs = [["main", EQI.info, "Основное"], ...(kbCan() ? [["learn", KBI.book, 'Обучение<em class="kb-cnt" id="eqKbN" hidden></em>', "Обучение и инструкции: уроки и инструкции производителя"]] : []),
+    ...(withMoney ? [["finance", EQI.wallet, "Финансы"]] : []), ["service", EQI.wrench, "Обслуживание"],
     ["docs", EQI.doc, "Документы"], ["inventory", EQI.check, "Инвентаризация"], ["history", EQI.hist, "История"]];
+  if (!tabs.some(t => t[0] === EQ.tab)) EQ.tab = "main";
   const acts = c.edit ? [["photo", EQI.camera, "Добавить фотографию"], ["move", EQI.move, "Переместить оборудование"],
     e.status === "repair" ? ["fixed", EQI.wrench, "Вернуть из ремонта"] : ["repair", EQI.wrench, "Отправить на ремонт"],
     ["inventory", EQI.check, "Провести инвентаризацию"], ["replace", EQI.cal, "Запланировать замену"], ["dispose", EQI.trash, "Оформить выбытие"],
@@ -86,8 +89,7 @@ async function eqCard() {
             ${tile(EQI.cal, "Амортизация в месяц", a.on ? eqMoney0(a.monthly) : "—")}${tile(EQI.sigma, "Накопленная амортизация", a.on ? eqMoney0(a.accumulated) : "—")}</div>
           <div class="eqc-amort"><div><span>Амортизировано</span><b>${a.on ? eqPct(a.percent) : "—"}</b></div><i><u style="width:${a.on ? Math.min(100, a.percent) : 0}%"></u></i>${a.on ? "" : `<small class="muted">Укажите срок полезного использования — в «Редактировать»</small>`}</div></div>` : ""}
       </section>
-      ${howHtml("eqHow")}
-      <div class="eqc-tabs" id="eqTabs" role="tablist">${tabs.map(([k, ic, t]) => `<button data-t="${k}" class="${k === EQ.tab ? "on" : ""}">${ic}${t}</button>`).join("")}</div>
+      <div class="eqc-tabs" id="eqTabs" role="tablist">${tabs.map(([k, ic, t, tip]) => `<button data-t="${k}" class="${k === EQ.tab ? "on" : ""}" ${tip ? `title="${esc(tip)}"` : ""}>${ic}${t}</button>`).join("")}</div>
       <section class="eqc-card eqc-pane" id="eqPane"></section>
       <div class="eqc-access">${EQI.info}<span>${withMoney ? "Доступ к стоимости и амортизации: директор и учредитель (право «Бухгалтерия»). Остальные сотрудники видят карточку без денег." : "Стоимость и амортизацию видят директор и учредитель (право «Бухгалтерия»)."}</span></div>
     </div>
@@ -108,7 +110,7 @@ async function eqCard() {
   $$("#eqTabs button", body).forEach(b => b.onclick = () => eqTab(b.dataset.t));
   $$("[data-act]", body).forEach(b => b.onclick = () => eqAction(b.dataset.act));
   eqPane();
-  howMount("eqHow", "equipment", e.id, {slim: true, hideEmpty: true});  // 3.33 «Как обрабатывать»
+  kbCardCount("equipment", e.id, "#eqKbN");  // 3.34: the badge of «Обучение и инструкции»
   await eqGalleryWire(body, e, c, $(".eqc-top", body));  // 3.16: several photos, the main one, dropping files on the card
 }
 const eqMoney0 = v => money(Math.round(+v || 0));
@@ -127,6 +129,8 @@ function eqPane() {
   const evRow = x => `<div class="ev-row"><span class="mv mv-${esc(x.kind)}">${esc(x.kind_title)}</span><b>${fmtDate(x.date)}</b><span class="grow">${esc(x.text || "")}</span>${x.cost ? `<span>${money(x.cost)}</span>` : ""}<small class="muted">${esc(x.user_name || "")}</small></div>`;
   const opts = (o, cur) => Object.entries(o).map(([k, t]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${t}</option>`).join("");
   const dis = c.edit ? "" : "disabled";
+  kbStop();
+  if (EQ.tab === "learn") { el.innerHTML = kbCardHtml("eqKb"); kbCardMount("eqKb", "equipment", e.id, {name: e.name, model: e.model}); return; }  // 3.34
   if (EQ.tab === "main") {
     el.innerHTML = `<div class="eqc-main-pane"><div><h3>Общие сведения</h3>${kv([["Наименование", esc(e.name)], ["Инвентарный номер", nz(e.inv_number)],
         ["Категория", nz(e.category, "Не указана")], ["Производитель", nz(e.manufacturer)], ["Модель", nz(e.model, "Не указана")], ["Серийный номер", nz(e.serial)],
