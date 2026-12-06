@@ -113,7 +113,11 @@ check("the narrow menu hides the two-line «Склад и материалы» t
       '@media (max-width:1180px){.rail .nav[data-view="stock"] span{display:none}}' in css
       and '.app.rail-mini .rail .nav[data-view="stock"] span{display:none}' in css)
 eqcss = (UI / "styles-eqcard.css").read_text(encoding="utf-8")
-check("the tabs of a card fit a narrow column", ".eqc-main{container-type:inline-size}" in eqcss and "@container (max-width:780px)" in eqcss)
+# the tab strip tightens below a column as wide as its seven tabs at full size (941 px since «Обучение» in 3.34) and
+# drops the icons below the width of the tighter tabs with icons (851 px): the thresholds may grow, never fall under these
+tab_cq = [int(x) for x in re.findall(r"@container \(max-width:(\d+)px\)\{\.eqc-tabs button", eqcss)]
+check("the tabs of a card fit a narrow column", ".eqc-main{container-type:inline-size}" in eqcss and len(tab_cq) == 2
+      and tab_cq[0] >= 941 and tab_cq[1] >= 851, tab_cq)
 
 # ---- 3. the geometry of popPlace(), run in node with a tiny window
 geo = app[app.index("function popPlace("):app.index("/** Shows a popup by its button")]

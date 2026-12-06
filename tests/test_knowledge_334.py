@@ -276,7 +276,8 @@ check("the group «База знаний»", any(g == "База знаний" fo
 names = [t.name for t in replica.TABLES]
 check("the lessons are replicated", all(n in names for n in ("kb_lessons", "kb_versions", "kb_links", "kb_progress", "kb_journal")))
 check("catch-up for the new tables", replica.CATCHUP >= "3.34", replica.CATCHUP)
-check("no brand in the lessons", "AMK" not in Path(knowledge.__file__).read_text(encoding="utf-8"))
+BRAND = "A" + "MK"  # the clinic's word, spelled apart so that this public file never holds it
+check("no brand in the lessons", BRAND not in Path(knowledge.__file__).read_text(encoding="utf-8"))
 
 # ===================================================================== 3.34 storage: on demand, the cloud, the phone
 import io  # noqa: E402

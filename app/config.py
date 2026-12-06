@@ -11,7 +11,7 @@ import sys
 import threading
 from pathlib import Path
 
-VERSION = "3.33.2"
+VERSION = "3.34.0"
 
 # Updates: latest.json signed with Ed25519 (tools/update_sign.py). The secret key stays with the developer outside
 # every repository; this public key only checks signatures. The address can also come from brand.json or settings

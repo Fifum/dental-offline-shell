@@ -344,10 +344,13 @@
 .eq-sticker+.eq-sticker{break-before:page}
 
 /* 3.18.1: the tabs of a card keep one line in a narrow column (1024–1366 px with the menu): tighter, then without
-   icons; the material card's tabs still scroll sideways when even that is not enough */
+   icons; the material card's tabs still scroll sideways when even that is not enough. 3.34: the tab «Обучение» made the
+   seven tabs of an equipment card 941 px wide at full size and 851 px tighter with their icons: a laptop of 1366 px gives
+   the column 782 px, one of 1500 px 916 px, and «История» ran under the right column. Tighter below 960 px of the column
+   now (up to ~1540 px with the full menu), without icons below 868 px (up to ~1450 px) */
 .eqc-main{container-type:inline-size}
-@container (max-width:880px){.eqc-tabs button,.mtc .eqc-tabs button{padding:10px 8px;gap:6px;font-size:13.5px}}
-@container (max-width:780px){.eqc-tabs button>svg,.mtc .eqc-tabs button>svg{display:none}}
+@container (max-width:960px){.eqc-tabs button,.mtc .eqc-tabs button{padding:10px 8px;gap:6px;font-size:13.5px}}
+@container (max-width:868px){.eqc-tabs button>svg,.mtc .eqc-tabs button>svg{display:none}}
 /* the top of a card: photo · name · money in three columns only where they fit (they ran over the card's edge at
    1280–1366 px with the full menu); narrower — the money tiles go under the photo and the name */
 @container (max-width:860px){.eqc-top{grid-template-columns:180px minmax(0,1fr)}.eqc-top>.eqc-money{grid-column:1/-1}}
