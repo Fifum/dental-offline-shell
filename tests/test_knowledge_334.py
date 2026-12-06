@@ -117,6 +117,31 @@ tab = a0.kb_card("equipment", doc["equipment_id"])
 check("the card's tab shows it to a nurse", any(r["id"] == l0["id"] for r in tab["rows"]), [r["title"] for r in tab["rows"]])
 check("… the card's PDFs stay its instructions", all(not p["video"] for p in tab["pdfs"]))
 
+# ------------------------------------------------------------------------------------- a clip of a phone (3.34) --
+# «Снять видео» on a phone makes a card's video document whose media Api._video_done marks «kb»: «review»: the lesson it
+# becomes waits for the director like a nurse's proposal, it is not published by itself (3.33's videos above were)
+import json  # noqa: E402
+eq = doc["equipment_id"]
+pd = a0._stock.equipment_doc_add(eq, "video", "Загрузка лотков", doc["file_id"], "Иванова О. С.")
+with d.tx() as c:
+    c.execute("UPDATE equipment_docs SET media=? WHERE id=?", (json.dumps({"dur": 42, "kb": "review"}), pd))
+check("a phone's clip becomes a lesson too", K.migrate() == 1)
+pl = d.one("SELECT * FROM kb_lessons WHERE id=?", ("KL-M" + pd,))
+pv = d.one("SELECT * FROM kb_versions WHERE id=?", ("KV-M" + pd,))
+check("… «на проверке»: not published, not open outside the clinic", pl and pl["status"] == "review" and not pl["pub_version"]
+      and pl["outside"] == 0 and pv and pv["status"] == "review" and pv["video_file_id"] == doc["file_id"], (pl, pv))
+check("… sent by the one who filmed it, approved by no one", pv["sent_by"] == "Иванова О. С." and pv["sent_at"] and not pv["approved_by"], pv)
+check("… the journal: «Предложено видео»", d.one("SELECT action FROM kb_journal WHERE id=?", ("KJ-M" + pd,))["action"] == "propose")
+as_("nurse")
+check("… the card's tab does not show it to a nurse", not any(r["id"] == pl["id"] for r in a0.kb_card("equipment", eq)["rows"]))
+refused("… a nurse cannot approve it", lambda: a0.kb_approve(pl["id"]), "директор")
+as_("director")
+check("… the director sees it waiting", a0.kb_lesson(pl["id"])["can_approve"])
+check("… «Утвердить и опубликовать»", a0.kb_approve(pl["id"])["status"] == "published")
+as_("nurse")
+check("… then the card shows it", any(r["id"] == pl["id"] for r in a0.kb_card("equipment", eq)["rows"]))
+check("… still only in the clinic's Wi-Fi", d.one("SELECT outside FROM kb_lessons WHERE id=?", (pl["id"],))["outside"] == 0)
+
 # ---------------------------------------------------------------------------------------- a nurse proposes --
 mat = d.one("SELECT id FROM materials WHERE active=1 LIMIT 1")["id"]
 r = a0.kb_create({"title": "Как набрать композит из шприца", "owner": "material", "oid": mat, "positions": ["Медсестра"]})

@@ -764,8 +764,10 @@ class Knowledge:
     # ---------------------------------------------------------------------------------------------- the migration --
     def migrate(self) -> int:
         """3.33 → 3.34: every live video document of a card (equipment, instrument, set, material) becomes a published lesson
-        linked to that card, open outside the clinic as it was. The same ids on every computer; a document done once (or a
-        lesson deleted since) is not made again."""
+        linked to that card, open outside the clinic as it was. A clip a phone sent since 3.34 (its media marked «kb»: «review»
+        by Api._video_done) becomes a lesson «На проверке» instead, like a nurse's proposal: only the director publishes it,
+        and it is not open outside the clinic until someone turns that on. The same ids on every computer; a document done
+        once (or a lesson deleted since) is not made again."""
         docs = []
         for q, owner in (("""SELECT d.*, e.name AS oname, e.model AS omodel, e.section AS osec FROM equipment_docs d
                              LEFT JOIN equipment e ON e.id=d.equipment_id
@@ -786,22 +788,25 @@ class Knowledge:
             for i, (owner, d) in enumerate(todo):
                 lid, vid, at = "KL-M" + d["id"], "KV-M" + d["id"], d.get("created_at") or _now()
                 m = _jl(d.get("media"), {})
+                review, who = m.get("kb") == "review", d.get("created_by") or ""
+                st, by = ("review", who) if review else ("published", MIGRATED_BY)
                 cat = "material" if owner == "material" else ("instrument" if d.get("osec") in ("instrument", "set") else "equipment")
                 c.execute("""INSERT OR IGNORE INTO kb_lessons(id, number, title, description, category, topic, model, source, author,
                              author_login, positions, status, outside, pub_version, last_version, created_by, created_at, updated_at, deleted)
                              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
                           (lid, f"УР-{n0 + i:04d}", _clean(d.get("title"), 200) or "Видео", "", cat, "", "", "clinic",
-                           d.get("created_by") or "", "", "[]", "published", 1, vid, vid, d.get("created_by") or "", at, at))
+                           who, "", "[]", st, 0 if review else 1, "" if review else vid, vid, who, at, at))
                 c.execute("""INSERT OR IGNORE INTO kb_versions(id, lesson_id, n, status, video_file_id, media, pdfs, subs, subs_state, note,
                              made_by, made_login, made_at, sent_by, sent_at, approved_by, approved_at, updated_at, deleted)
                              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
-                          (vid, lid, 1, "published", d["file_id"], _dj({k: m[k] for k in ("dur", "w", "h", "size") if m.get(k) is not None}),
-                           "[]", "", "", "Видео карточки из версии 3.33", d.get("created_by") or "", "", at, "", "", MIGRATED_BY, at, at))
+                          (vid, lid, 1, st, d["file_id"], _dj({k: m[k] for k in ("dur", "w", "h", "size") if m.get(k) is not None}),
+                           "[]", "", "", "Снято на телефоне" if review else "Видео карточки из версии 3.33", who, "", at,
+                           who if review else "", at if review else "", "" if review else MIGRATED_BY, "" if review else at, at))
                 c.execute("INSERT OR IGNORE INTO kb_links(id, lesson_id, kind, target, created_by, created_at, deleted) VALUES(?,?,?,?,?,?,0)",
                           ("KK-M" + d["id"], lid, "material" if owner == "material" else "equipment",
-                           d["material_id"] if owner == "material" else d["equipment_id"], MIGRATED_BY, at))
+                           d["material_id"] if owner == "material" else d["equipment_id"], by, at))
                 c.execute("INSERT OR IGNORE INTO kb_journal(id, lesson_id, version_id, action, note, who, at) VALUES(?,?,?,?,?,?,?)",
-                          ("KJ-M" + d["id"], lid, vid, "migrate", _clean(d.get("oname"), 200), MIGRATED_BY, at))
+                          ("KJ-M" + d["id"], lid, vid, "propose" if review else "migrate", _clean(d.get("oname"), 200), by, at))
         return len(todo)
 
 

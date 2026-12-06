@@ -2284,7 +2284,7 @@ function mediaBlock(t, obj) {
   return `<div class="sec">${kbOn() ? "Обучение и инструкции" : "Видео и инструкции"}</div>${learn}${l.map((x) => mediaRow(t, x)).join("")}
     ${!up ? "" : LOCAL ? `<div class="acts ph-acts"><label class="btn soft">${ico("film")}Снять видео<input type="file" accept="video/*" capture="environment" hidden data-up></label>
       <label class="btn ghost">${ico("doc")}Видео или PDF<input type="file" accept="video/*,application/pdf" hidden data-up></label></div>
-      <p class="small muted ph-note">${kbOn() ? "Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и становится уроком «Обучения» этой карточки."
+      <p class="small muted ph-note">${kbOn() ? "Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и, когда его утвердит директор, становится уроком «Обучения» этой карточки."
         : "Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и появляется в карточке и в&nbsp;«Что&nbsp;сделать?»."}</p>`
     : `<div class="mnote up-hint">${ico("wifi")}<span>Загрузите видео в Wi‑Fi клиники: откройте склад через Wi‑Fi клиники — ролик уйдёт прямо на компьютер.</span></div>`}`;
 }
@@ -2575,7 +2575,7 @@ function upMedia(t, obj, file) {
         for (let n = 0; n < 1200 && !st.stop; n++) {  // up to half an hour
           let j;
           try { j = await call("/p/media_job", { job }, "session"); } catch (e) { if (e.net) { await pause(JOB_POLL * 2); continue; } throw e; }
-          if (j.state === "done") { close(); toast(`Видео в карточке${j.after_mb ? ` — ${String(j.after_mb).replace(".", ",")} МБ` : ""}`); sync(); return; }
+          if (j.state === "done") { close(); toast(`${kbOn() ? "Видео ушло директору на утверждение" : "Видео в карточке"}${j.after_mb ? ` — ${String(j.after_mb).replace(".", ",")} МБ` : ""}`); sync(); return; }
           if (j.state === "error") throw new Error(j.error || "Не удалось сжать видео");
           show(j.state === "queued" ? "Ждёт очереди на компьютере…" : `Сжимаем видео… ${pct((j.pct || 0) / 100)}&nbsp;%`, (j.pct || 0) / 100,
             j.before_mb ? `было ${mbTxt(j.before_mb)} → станет около ${mbTxt(Math.max(0.1, j.after_mb || 0))}` : "");

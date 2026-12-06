@@ -60,6 +60,8 @@ check("«Что сделать?»: «Смотреть обучение» first, 
 mb = fn(ph, "mediaBlock")
 check("the card: «Обучение и инструкции» with «Смотреть обучение»", "Обучение и инструкции" in mb and "Смотреть обучение" in mb and "lessonsOf(t, obj.id)" in mb)
 check("… a phone's clip becomes a lesson of the card (said on the screen)", "становится уроком «Обучения» этой карточки" in mb)
+check("… once the director approves it (3.34: a phone's clip waits for approval)", "когда его утвердит директор" in mb
+      and "Видео ушло директору на утверждение" in ph)
 check("the route #/learn/<t>/<id>/<lesson>", re.search(r'case "learn": return viewLearn\(p\[1\] === "m" \? "m" : "e", decodeURIComponent\(p\[2\] \|\| ""\), decodeURIComponent\(p\[3\] \|\| ""\)\);', ph))
 check("a sync never redraws a playing lesson", "|learn|" in fn(ph, "render"))
 check("leaving a screen saves where one stopped", fn(ph, "route").lstrip().split("\n")[1].strip().startswith("kbLeave();")

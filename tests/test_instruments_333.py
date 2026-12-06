@@ -212,6 +212,11 @@ info = media.probe(a._files.stock_file_path(v["file_id"])[0])
 check("720 px on the short side at most", min(info["w"], info["h"]) <= 720 and info["audio"], info)
 op = a.media_open("equipment", v["id"])
 check("it plays by a signed address", op["video"] and op["url"].startswith(f"/media/{v['file_id']}?e="), op)
+# 3.34: such a clip (the phone's «Снять видео») is a lesson «На проверке» of «База знаний»: only the director publishes it
+kl = a._db.one("SELECT * FROM kb_lessons WHERE id=?", ("KL-M" + v["id"],))
+kv = a._db.one("SELECT * FROM kb_versions WHERE id=?", ("KV-M" + v["id"],))
+check("3.34: the clip waits for the director in «База знаний»", kl and kl["status"] == "review" and not kl["pub_version"]
+      and kl["outside"] == 0 and kv and kv["status"] == "review" and kv["video_file_id"] == v["file_id"] and kv["sent_at"], (kl, kv))
 
 
 class H:

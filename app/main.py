@@ -476,9 +476,11 @@ class Api:
             else:
                 did = self._stock.equipment_doc_add(m["oid"], "video", title, fr["id"], u["who"])
                 table = "equipment_docs"
+            mj = json.loads(media.media_json(info, fr["size"]))
+            mj["kb"] = "review"  # 3.34: a clip of a phone waits for the director (Knowledge.migrate), as a nurse's proposal does
             with self._db.tx() as c:
-                c.execute(f"UPDATE {table} SET media=? WHERE id=?", (media.media_json(info, fr["size"]), did))
-            try:  # 3.34: a card's video (a phone of 3.33 still sends one) is a lesson of «База знаний» at once
+                c.execute(f"UPDATE {table} SET media=? WHERE id=?", (json.dumps(mj, ensure_ascii=False), did))
+            try:  # 3.34: a clip taken on a phone is a lesson «На проверке» of «База знаний» at once; the director publishes it
                 self._kb.migrate()
             except Exception:  # noqa: BLE001 — made at the next start
                 log.exception("kb migrate")
