@@ -582,7 +582,7 @@ class Track:
 
 # --------------------------------------------------------------- the screens of the computer
 VIEWS = ["schedule", "patients", "cash", "marketing", "lab", "director", "reports", "accounting", "shifts", "staff", "refs",
-         "journal", "settings", "guide", "instruments"]
+         "journal", "settings", "guide", "instruments", "knowledge"]
 
 
 # screens that are an open menu themselves: checked in both themes as it stands, never probed (a click on its trigger would close it;
@@ -592,7 +592,8 @@ ASK_SCREENS = ("update-dialog", "stock/stickers-ask")  # a question over the scr
 
 
 def clip_mp4(w=360, h=640, sec=3) -> bytes:
-    """3.33: a short vertical clip (as a phone films it) for the player of «Как обрабатывать»: the demo's videos are rows only."""
+    """A short vertical clip (as a phone films it) for the players of the lessons (3.34; 3.33 «Как обрабатывать»): the demo's
+    videos are rows only."""
     import io
     import av  # noqa: PLC0415 — PyAV, bundled with the program (faster-whisper)
     import numpy as np  # noqa: PLC0415
@@ -611,14 +612,65 @@ def clip_mp4(w=360, h=640, sec=3) -> bytes:
     return buf.getvalue()
 
 
-UPLOAD_CLIP = """async (b64) => {  // «Загрузить видео» of the instrument demo_i1, as the block does it: in pieces, then made small
-  if (typeof howMount !== 'function') return 'skipped: a build before 3.33 has no videos';  // the baseline of an older version
+def tiny_pdf() -> bytes:
+    """3.34: a PDF of one page for the lessons' «PDF» rows (media.pdf_pages counts the «/Type /Page» objects)."""
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>"]
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+
+
+# 3.34 «База знаний»: the director prepares the lessons the screens show, as the lesson's page does it — the clip goes up in
+# pieces and is made small, the subtitles and a PDF are added, the director approves. A: published, in the card of the
+# instrument demo_i1, of a piece of equipment and of a material, watched to 40 %; B: waiting for approval (the director's
+# aside), for every unit of the equipment's model; C: a draft of demo_i5 (an upload in progress is drawn over it); D: PDF only,
+# of the material. A build of 3.33 uploads the clip as a video of the card («Как обрабатывать»), an older one nothing.
+UPLOAD_CLIP = """async ([b64, pdf, ids]) => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const n = Math.floor(b64.length * 3 / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
-  const b = await api.media_upload_begin('equipment', 'demo_i1', 'IMG_0042.MOV', n, 'Предстерилизационная очистка: замочить, щётка, промыть');
-  await api.media_upload_chunk(b.id, 0, b64);
-  const {job} = await api.media_upload_end(b.id);
-  for (let i = 0; i < 120; i++) { const j = await api.media_job(job); if (j.state === 'done' || j.state === 'error') return [j.state, j.error || '', (j.result || {}).doc || ''].join('|'); await new Promise(r => setTimeout(r, 500)); }
-  return 'timeout'; }"""
+  if (typeof kbCardMount !== 'function') {  // the baseline of an older version
+    if (typeof howMount !== 'function') return 'skipped: a build before 3.33 has no videos';
+    const b = await api.media_upload_begin('equipment', 'demo_i1', 'IMG_0042.MOV', n, 'Предстерилизационная очистка: замочить, щётка, промыть');
+    await api.media_upload_chunk(b.id, 0, b64);
+    const {job} = await api.media_upload_end(b.id);
+    for (let i = 0; i < 120; i++) { const j = await api.media_job(job); if (j.state === 'done' || j.state === 'error') return [j.state, j.error || '', (j.result || {}).doc || ''].join('|'); await sleep(500); }
+    return 'timeout';
+  }
+  const video = async vid => {
+    const b = await api.kb_upload_begin(vid, 'IMG_0042.MOV', n);
+    await api.kb_upload_chunk(b.id, 0, b64);
+    const {job} = await api.kb_upload_end(b.id);
+    for (let i = 0; i < 120; i++) { const j = await api.kb_job(job); if (j.state === 'error') throw new Error(j.error || 'not compressed'); if (j.state === 'done') return; await sleep(500); }
+    throw new Error('compression timeout');
+  };
+  const quiet = async lid => {  // the subtitles made from the speech in the background are over (the clip has no speech)
+    for (let i = 0; i < 80; i++) { const l = await api.kb_lesson(lid); const st = (l.work || {}).subs_state; if (i > 2 && st !== 'work') return; await sleep(400); }
+  };
+  const vtt = 'WEBVTT\\n\\n1\\n00:00:00.000 --> 00:00:01.500\\nЗамочите инструменты в растворе на 15 минут\\n\\n2\\n00:00:01.500 --> 00:00:03.000\\nОчистите щёткой и промойте под проточной водой\\n';
+  const a = await api.kb_create({title: 'Предстерилизационная очистка: замочить, щётка, промыть', topic: 'Стерилизация', positions: ['Медсестра', 'Ассистент'],
+    description: 'Как очистить инструменты после приёма до стерилизации: раствор, время замачивания, щётка и промывание.', owner: 'equipment', oid: 'demo_i1'});
+  await video(a.version); await quiet(a.id);
+  await api.kb_subs_save(a.version, vtt);
+  await api.kb_pdf_add(a.version, 'Памятка.pdf', pdf, 'Памятка: концентрация раствора и время');
+  await api.kb_link_add(a.id, 'equipment', ids.eq);
+  await api.kb_link_add(a.id, 'material', ids.mat);
+  const ap = await api.kb_approve(a.id);
+  await api.kb_progress(ap.cur.id, 1.2, 3, false);
+  const b = await api.kb_create({title: 'Ежедневный уход и тест Bowie-Dick', topic: 'Ежедневный уход', owner: 'equipment', oid: ids.eq, by_model: true,
+    description: 'Что делать каждое утро перед первой загрузкой: осмотр уплотнителя, вода, пустой цикл и тест.'});
+  await video(b.version); await quiet(b.id);
+  await api.kb_send(b.id);
+  await api.kb_create({title: 'Обработка щипцов после удаления', owner: 'equipment', oid: 'demo_i5'});
+  const d = await api.kb_create({title: 'Хранение и дозирование геля', topic: 'Хранение', owner: 'material', oid: ids.mat,
+    description: 'При какой температуре хранить и сколько геля нужно на одну процедуру.'});
+  await api.kb_pdf_add(d.version, 'Инструкция.pdf', pdf, 'Инструкция производителя: хранение и дозировка');
+  await api.kb_approve(d.id);
+  return ['lessons', '', a.id].join('|'); }"""
 
 
 async def screen_list(t, ids):
@@ -639,16 +691,27 @@ async def screen_list(t, ids):
     if await p.evaluate("() => canAny('equipment', 'stock_view')"):
         out.append(("equipment/card", f"async () => {{ closeModal(); await openEquipment({json.dumps(ids['eq'])}); }}", "#eqTabs"))
     if await p.evaluate("() => canView('instruments')"):  # 3.33 «Инструменты»: the cards, the player with a real clip, an upload
-        wait = "for (let i = 0; i < 40 && !document.querySelector('#insHow:not([hidden]), #isHow:not([hidden])'); i++) await new Promise(r => setTimeout(r, 100));"
+        # 3.34: the block of lessons «Обучение и инструкции» (#insKb, #isKb); a build of 3.33 has «Как обрабатывать» (#insHow, #isHow)
+        wait = ("for (let i = 0; i < 40 && !document.querySelector('#insKb .kb-ph, #isKb .kb-ph, #insHow:not([hidden]), #isHow:not([hidden])'); i++)"
+                " await new Promise(r => setTimeout(r, 100));")
         if await p.evaluate("() => canAny('equipment', 'stock_view', 'stock_ops')"):
             out.append(("instruments/card", f"async () => {{ closeModal(); await openInstrument('demo_i1'); {wait} }}", None))
             out.append(("instruments/card-play", f"""async () => {{ closeModal(); await openInstrument('demo_i1'); {wait}
-              await howPlay('insHow'); await new Promise(r => setTimeout(r, 900)); }}""", None))
+              if (typeof howPlay === 'function' && document.getElementById('insHow')) {{ await howPlay('insHow'); await new Promise(r => setTimeout(r, 900)); return; }}
+              let v = null; for (let i = 0; i < 40 && !(v = document.querySelector('#insKbP video')); i++) await new Promise(r => setTimeout(r, 100));
+              if (!v) return; for (let i = 0; i < 40 && v.readyState < 2; i++) await new Promise(r => setTimeout(r, 100));
+              v.muted = true; await v.play().catch(() => {{}}); await new Promise(r => setTimeout(r, 900)); v.pause(); }}""", None))
             out.append(("instruments/card-no-media", f"async () => {{ closeModal(); await openInstrument('demo_i4'); {wait} }}", None))
             out.append(("instruments/set-card", f"async () => {{ closeModal(); await openInstrumentSet('demo_n1'); {wait} }}", None))
         if await p.evaluate("() => can('equipment')"):
-            out.append(("instruments/upload-progress", f"""async () => {{ closeModal(); HOW_UP['equipment:demo_i5'] = {{key: 'equipment:demo_i5',
-              title: 'Обработка щипцов после удаления', stage: 'Сжимаем видео', pct: 46, text: '46 % · было 214 МБ → станет около 20 МБ'}};
+            # the upload of a lesson's video in progress, «было → станет», on the page of the draft C (3.33: the card's block)
+            out.append(("instruments/upload-progress", f"""async () => {{ closeModal();
+              if (typeof kbOpen === 'function') {{ const r = await api.kb_library({{q: 'Обработка щипцов'}}); const x = r.rows[0];
+                if (!x) throw new Error('no draft lesson «Обработка щипцов»'); const l = await api.kb_lesson(x.id);
+                KB.up[l.work.id] = {{stage: 'Сжимаем видео', pct: 46, text: '46\u00a0% · было 214\u00a0МБ → станет около 20\u00a0МБ'}};
+                await kbOpen(x.id); return; }}
+              HOW_UP['equipment:demo_i5'] = {{key: 'equipment:demo_i5',
+              title: 'Обработка щипцов после удаления', stage: 'Сжимаем видео', pct: 46, text: '46 % · было 214 МБ → станет около 20 МБ'}};
               await openInstrument('demo_i5'); {wait} }}""", None))
             out.append(("instruments/edit", "async () => { closeModal(); await openInstrument('demo_i1'); insEdit(INS.card); await new Promise(r => setTimeout(r, 300)); }", None))
             out.append(("instruments/set-edit", "async () => { closeModal(); await openInstrumentSet('demo_n1'); await insSetEdit(INS.setCard, INS.setCard.items); }", None))
@@ -656,6 +719,22 @@ async def screen_list(t, ids):
         if await p.evaluate("() => canAny('sterilization', 'equipment')"):
             out.append(("instruments/steril-form", """async () => { closeModal(); stockGo('instruments', 'steril'); await new Promise(r => setTimeout(r, 600));
               sterilForm(); for (let i = 0; i < 30 && document.getElementById('sfSetsW').hidden; i++) await new Promise(r => setTimeout(r, 100)); }""", None))
+    if await p.evaluate("() => canView('knowledge') && typeof kbOpen === 'function'"):  # 3.34 «База знаний»: the lesson's page and its dialogs
+        find = "const r = await api.kb_library({{q: {q!r}}}); const x = r.rows[0]; if (!x) throw new Error('no lesson ' + {q!r});"
+        out.append(("knowledge/lesson", "async () => { closeModal(); " + find.format(q="Предстерилизационная") + """ await kbOpen(x.id);
+          let v = null; for (let i = 0; i < 40 && !(v = document.querySelector('#kbPl video')); i++) await new Promise(r => setTimeout(r, 100));
+          for (let i = 0; v && i < 40 && v.readyState < 2; i++) await new Promise(r => setTimeout(r, 100)); }""", None))
+        if await p.evaluate("() => can('kb_manage')"):  # a lesson waiting for approval: the director's aside (an administrator
+            # prepares only the lessons of their position and does not see this one)
+            out.append(("knowledge/lesson-review", "async () => { closeModal(); " + find.format(q="Bowie-Dick") + " await kbOpen(x.id); }", None))
+        if await p.evaluate("() => canAny('kb_edit', 'kb_manage')"):
+            out.append(("knowledge/link-pick", "async () => { closeModal(); " + find.format(q="Предстерилизационная") + """ await kbOpen(x.id);
+              kbLinkPick(x.id); for (let i = 0; i < 40 && !document.querySelector('#kbPL .kb-pick-i'); i++) await new Promise(r => setTimeout(r, 100)); }""", None))
+            out.append(("knowledge/subs", "async () => { closeModal(); " + find.format(q="Предстерилизационная") + """ await kbOpen(x.id);
+              await kbSubsEdit(KB.l.cur.id); }""", None))
+        if await p.evaluate("() => canAny('kb_propose', 'kb_edit', 'kb_manage')"):
+            out.append(("knowledge/add", """async () => { closeModal(); stockGo('knowledge', 'kb_les'); await new Promise(r => setTimeout(r, 400));
+              kbAdd({owner: 'equipment', oid: 'demo_i1', name: 'Зеркало стоматологическое № 5', model: ''}); }""", None))
     if await p.evaluate("() => can('patients_view')"):
         out.append(("patients/card", """async () => { closeModal(); const d = await api.day(S.day, null);
           const v = (d.visits || []).find(x => !x.local); if (v) await openPatient(v.patient_id, 'patients'); }""", None))
@@ -944,6 +1023,9 @@ async def phone_track(browser, ids):
                   ("phone/instrument-what", "#/w/e/demo_i1"), ("phone/set-what", "#/w/e/demo_n1")]
         if ids.get("clip"):
             routes.append(("phone/media-player", f"#/media/e/{ids['clip']}"))
+        if ids.get("lesson"):  # 3.34 «Смотреть обучение»: the lessons of an instrument (playing), of a piece of equipment, of a material
+            routes += [("phone/learn", "#/learn/e/demo_i1"), ("phone/learn-eq", f"#/learn/e/{ids['eq']}"), ("phone/learn-mat", f"#/learn/m/{ids['mat']}"),
+                       ("phone/what-learn", f"#/w/e/{ids['eq']}")]
         for name, h in routes:
             if ARGS.only and ARGS.only not in name:
                 continue
@@ -959,10 +1041,15 @@ async def phone_track(browser, ids):
             await t.capture(name, PHONE, theme)
             if found:
                 await t.crops(found, PHONE, theme)
-        # 3.27: «Задачи» and «Поставить задачу» on a narrow phone too
-        if not ARGS.only or "phone/tasks" in ARGS.only or ARGS.only in "phone/tasks":
+        # 3.27: «Задачи» and «Поставить задачу» on a narrow phone too; 3.34: «Обучение» and «Что сделать?» with its row
+        narrow = [("phone/tasks", "#/tasks"), ("phone/tasks-add", "#/tasks/add")]
+        if ids.get("lesson"):
+            narrow += [("phone/learn", "#/learn/e/demo_i1"), ("phone/instrument-what", "#/w/e/demo_i1")]
+        if not ARGS.only or any(ARGS.only in n or n.startswith(ARGS.only) for n, _ in narrow):
             await page.set_viewport_size({"width": 320, "height": 640})
-            for name, h in (("phone/tasks", "#/tasks"), ("phone/tasks-add", "#/tasks/add")):
+            for name, h in narrow:
+                if ARGS.only and ARGS.only not in name:
+                    continue
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(350)
                 await page.evaluate("() => window.scrollTo(0, 0)")
@@ -1151,6 +1238,8 @@ async def nurse_track(browser, ids):
                       ("phone/nurse-what", f"#/w/m/{ids['mat']}"),  # 3.31 «Что сделать?» after a scan
                       ("phone/nurse-set-what", "#/w/e/demo_n1"),  # 3.33: a set — «Отправить на стерилизацию»
                       ("phone/nurse-shift", "#/shift"), ("phone/nurse-shift-list", "#/shift/list")]  # 3.29 (the last: its items are ticked)
+            if ids.get("lesson"):  # 3.34: «Смотреть обучение» of an instrument and the lessons themselves, the nurse's own progress
+                routes[-2:-2] = [("phone/nurse-ins-what", "#/w/e/demo_i1"), ("phone/nurse-learn", "#/learn/e/demo_i1")]
             for name, h in routes:
                 await page.evaluate("(h) => { location.hash = h; }", h)
                 await t.settle(350)
@@ -1432,7 +1521,12 @@ async def doctor_track(browser, ids):
                 await to(h)
                 await look(name)
             await to(f"#/w/e/{ids['eq']}")
-            if not (await page.evaluate("() => location.hash")).startswith("#/e/"):
+            if ids.get("lesson"):  # 3.34: this unit has a lesson — «Смотреть обучение» is something he can do
+                if not await page.get_by_text("Смотреть обучение").count():
+                    bug("#app", "equipment with a lesson found by a doctor: no «Смотреть обучение»", "phone/doctor-what-eq")
+                else:
+                    await look("phone/doctor-what-eq")
+            elif not (await page.evaluate("() => location.hash")).startswith("#/e/"):
                 bug("#app", "equipment found by a doctor: not its card (he can do nothing else with it)", "phone/doctor-what-eq")
             await ctx.close()
 
@@ -1505,11 +1599,13 @@ async def main():
         await page.wait_for_function("typeof S !== 'undefined' && S.day && ME", timeout=60000)
         await page.wait_for_timeout(2500)
         USERS.update(await page.evaluate(PREP, {"names": NAMES, "pass": PASS, "pin": PIN}))
-        clip = await page.evaluate(UPLOAD_CLIP, base64.b64encode(clip_mp4()).decode())  # 3.33: the player has a real video
+        ids = prep_db()
+        clip = await page.evaluate(UPLOAD_CLIP, [base64.b64encode(clip_mp4()).decode(), base64.b64encode(tiny_pdf()).decode(),
+                                                 {"eq": ids["eq"], "mat": ids["mat"]}])  # the players have a real video
         print("clip:", clip, flush=True)
         await ctx.close()
-        ids = prep_db()
-        ids["clip"] = clip.split("|")[2] if clip.startswith("done|") else ""  # the document of the clip, for the phone's player
+        ids["clip"] = clip.split("|")[2] if clip.startswith("done|") else ""  # 3.33: the document of the clip, for the phone's player
+        ids["lesson"] = clip.split("|")[2] if clip.startswith("lessons|") else ""  # 3.34: the lessons of «База знаний»
         print(f"set up in {time.time() - t0:.0f} s", flush=True)
         # 3.26: the phones first, the computer's screens after them. A screen of the computer with the phone's QR («Склад →
         # Телефон», «Настройки → Телефоны») connects the demo to a demo clinic of the stock cloud and syncs at once; the cloud's

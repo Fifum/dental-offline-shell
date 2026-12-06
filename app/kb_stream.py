@@ -212,12 +212,25 @@ def _complete(db, fid):
             return
         dst = _file_path(r)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            os.replace(data_p, dst)
-        except OSError as e:  # being read right now (Windows): moved at the next play
-            log.info("kb video %s stays in the cache for now: %s", fid, e)
-            return
-        meta_p.unlink(missing_ok=True)
+    # The player's request that fetched the last part still reads the cache file (media.serve keeps it open and asks
+    # ensure() — this lock — for each part): on Windows it cannot be moved until that request ends. Try again for a minute,
+    # taking the lock only for each try, so the playback is never held up; after that it moves at the next play.
+    err = None
+    for _ in range(120):
+        with _lock(fid):
+            if not data_p.exists() or _meta(fid).get("sha") != r["sha256"]:
+                return  # moved by another thread, or the cache started again
+            try:
+                os.replace(data_p, dst)
+                meta_p.unlink(missing_ok=True)
+                err = None
+                break
+            except OSError as e:
+                err = e
+        time.sleep(0.5)
+    if err is not None:
+        log.info("kb video %s stays in the cache for now: %s", fid, err)
+        return
     try:
         files.make_previews(dst, r.get("ext") or "")
     except Exception as e:  # noqa: BLE001

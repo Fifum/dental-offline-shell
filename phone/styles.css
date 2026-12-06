@@ -867,6 +867,20 @@ a.tkc-done{text-decoration:none}
 .media .mrow small.ok{color:var(--ok)}
 .media .mrow.md .pdfi{margin:0}
 .kb-out{margin-top:10px}
-@media (max-width:374px){.cv.s{width:96px}.lt h2{font-size:19px}}
+@media (max-width:374px){.lt h2{font-size:19px}}
 .cv .pl svg.pli{width:17px;height:17px;fill:#1B1E23;margin-left:3px}
 .cv.s .pl svg.pli{width:12px;height:12px;margin-left:2px}
+
+/* 3.34 visual QA: the nurse presses with gloves — the lesson's «PDF» and «Субтитры» are 60 px like her other buttons; a long word of
+   a lesson's title («Предстерилизационная») never breaks: a smaller cover in the list, and on a narrow phone the title takes the
+   whole width above its cover */
+.nurse .row2 .btn{min-height:60px;font-size:16px}
+.cv.s{width:100px}
+@media (max-width:374px){
+  .media .mrow.kb{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"t t t" "cv s ch";gap:8px 12px}
+  .media .mrow.kb .t{display:contents}
+  .media .mrow.kb .t b{grid-area:t}
+  .media .mrow.kb .t small{grid-area:s;margin-top:0}
+  .media .mrow.kb .cv{grid-area:cv}
+  .media .mrow.kb>.ico{grid-area:ch}
+}

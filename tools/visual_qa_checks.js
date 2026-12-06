@@ -113,7 +113,8 @@
       if ((sx && (bb.left < cb.l + .5 || bb.right > cb.r - .5)) || (sy && (bb.top < cb.t + .5 || bb.bottom > cb.b - .5))) break;
       if (!(outL || outR || outT || outB)) { spillChecked = true; continue; }  // inside a box that clips or scrolls: that is its box
       {
-        const ell = s.textOverflow === "ellipsis" || ps.textOverflow === "ellipsis";
+        // 3.34: a box clamped to N lines (-webkit-line-clamp) ends in «…» on purpose, like text-overflow (a lesson's description)
+        const ell = s.textOverflow === "ellipsis" || ps.textOverflow === "ellipsis" || (!(outL || outR) && (s.webkitLineClamp || "none") !== "none");
         if (ell) { if (nameLike(text)) add("truncated", "warn", p, text, bb, `a name cut with «…» by ${sel(a)}`); }
         else add("clipped", "bug", p, text, bb, `${outL || outR ? "sideways" : "top/bottom"} by ${sel(a)} (overflow ${s.overflowX}/${s.overflowY}); boxes: ${chain(p, a)}`);
         break;

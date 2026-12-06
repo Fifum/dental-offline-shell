@@ -68,10 +68,11 @@ check("a title is asked before the upload", "askInput" in how[how.find("function
 check("the compression shows «было → станет»", "было" in how and "станет" in how)
 
 # ---- 4. «Как обрабатывать» in the three cards, instruments and sets opened in their own section
-check("the instrument card has the block", 'howHtml("insHow")' in ins)
-check("the set card has the slim block", 'howHtml("isHow")' in ins or "howHtml(\"isHow\"" in ins)
-check("the equipment card has the block, hidden when empty and no right", 'howHtml("eqHow")' in eqcard and re.search(r'howMount\("eqHow", "equipment", e\.id, \{[^}]*hideEmpty: true', eqcard))
-check("the material card has the block, hidden when empty and no right", 'howHtml("mtHow")' in matcard and re.search(r'howMount\("mtHow", "material", m\.id, \{[^}]*hideEmpty: true', matcard))
+# 3.34: «Как обрабатывать» became the lessons of «База знаний» (tests/test_knowledge_ui_334.py checks them in detail)
+check("the instrument card has the block of lessons", 'kbCardHtml("insKb")' in ins and 'kbCardMount("insKb", "equipment", e.id' in ins)
+check("the set card has the block of lessons", 'kbCardHtml("isKb")' in ins and 'kbCardMount("isKb", "equipment", s.id' in ins)
+check("the equipment card has the tab «Обучение», only for whoever learns", 'kbCardMount("eqKb", "equipment", e.id' in eqcard and re.search(r'kbCan\(\) \? \[\["learn"', eqcard))
+check("the material card has the tab «Обучение», only for whoever learns", 'kbCardMount("mtKb", "material", m.id' in matcard and re.search(r'kbCan\(\) \? \[\["learn"', matcard))
 check("an instrument or a set opened as equipment goes to its section", re.search(r'section === "instrument" \|\| [^\n]*section === "set"[^\n]*insOpenAny', eqcard) or
       re.search(r'insOpenAny\([^)]*\)', eqcard), "")
 check("the equipment card can move an item to the instruments", "Перенести в инструменты" in eqcard and "eqToInstruments(" in eqcard)

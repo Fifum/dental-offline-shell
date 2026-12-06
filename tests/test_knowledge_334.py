@@ -7,6 +7,7 @@ import base64
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -370,7 +371,10 @@ for _ in range(50):
     time.sleep(0.1)
 check("… watched once, it is on this computer (checked)", a0._files.stock_file_path(fid) is not None
       and Path(a0._files.stock_file_path(fid)[0]).read_bytes() == data and kb_stream.usage()["files"] == 0)
-# «хранить все»: p2p takes it again as any file
+# «хранить все»: p2p takes it again as any file. First the move's own background step ends (the previews of the moved video
+# open it: on Windows it cannot be renamed while they read it)
+for t in [t for t in threading.enumerate() if t.name == "kb-stream-done"]:
+    t.join(30)
 os.replace(a0._files.stock_file_path(fid)[0], src + ".away")
 a0.kb_storage_save({"mode": "all"})
 asked.clear()
