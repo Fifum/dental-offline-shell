@@ -110,6 +110,9 @@ const ICON = {
   steam: '<path d="M7 20h10M8 16h8l1-6H7z"/><path d="M10 7c0-1.5 1-2 1-3.5M14 7c0-1.5 1-2 1-3.5"/>', out: '<path d="M5 19L19 5M8 5h11v11"/>',
   wifi: '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0M12 19.2v.01"/>',
   cloud: '<path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.6 3.8 3.8 0 0 1-.3 7.4z"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',  // 3.34 «Обучение»
+  book: '<path d="M4 5.5c2.8-1 5.6-.8 8 1 2.4-1.8 5.2-2 8-1V19c-2.8-1-5.6-.8-8 1-2.4-1.8-5.2-2-8-1z"/><path d="M12 6.5V20"/>',
+  cc: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10.5 10.3a2.2 2.2 0 1 0 0 3.4M16.5 10.3a2.2 2.2 0 1 0 0 3.4"/>',
 };
 const ico = (n) => `<svg class="ico" viewBox="0 0 24 24">${ICON[n]}</svg>`;
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -264,8 +267,10 @@ async function flush() {
 }
 async function dropQ(op) { S.queue = S.queue.filter((q) => q.op !== op); await idbDel("queue", [op]); badge(); }
 
-/* an operation: into the queue first, then to the cloud; without the network it waits there */
+/* an operation: into the queue first, then to the cloud; without the network it waits there.
+   quiet: no «Готово»; 2 — not a word at all and no exchange after it (3.34: where one stopped in a lesson) */
 async function doOp(body, title, quiet) {
+  const mute = quiet === 2;
   body.op = body.op || opId();
   const q = { op: body.op, body, title, at: Date.now() };
   S.queue.push(q); busy.add(q.op); await idbPut("queue", [q]); badge();
@@ -273,12 +278,12 @@ async function doOp(body, title, quiet) {
     const r = await call("/p/op", body, "session");
     await dropQ(q.op);
     if (!quiet) toast(r.message || "Готово");
-    sync();
+    if (!mute) sync();
     return r;
   } catch (e) {
     // no answer: it stays in the queue with the same id, so a repeat is done once even if the cloud already did it
-    if (e.net) { toast(LOCAL ? "Нет связи с компьютером клиники — операция сохранена и уйдёт сама, когда он ответит" : "Нет связи — операция сохранена и уйдёт сама, когда появится сеть"); return { queued: true }; }
-    if (e.status >= 500) { toast(e.status === 507 ? e.message : LOCAL ? "Компьютер клиники не ответил — операция в очереди и повторится сама" : "Облако склада не ответило — операция в очереди и повторится сама"); return { queued: true }; }
+    if (e.net) { if (!mute) toast(LOCAL ? "Нет связи с компьютером клиники — операция сохранена и уйдёт сама, когда он ответит" : "Нет связи — операция сохранена и уйдёт сама, когда появится сеть"); return { queued: true }; }
+    if (e.status >= 500) { if (!mute) toast(e.status === 507 ? e.message : LOCAL ? "Компьютер клиники не ответил — операция в очереди и повторится сама" : "Облако склада не ответило — операция в очереди и повторится сама"); return { queued: true }; }
     await dropQ(q.op);
     if (!signedOut(e)) throw e;
     return null;
@@ -290,6 +295,7 @@ const idOf = (k) => { try { return JSON.parse(k)[0]; } catch { return k; } };
 /* 3.33: a video («video», MP4 made small by the computer) or an instruction («manual», PDF) of a card → D.media «e:<id>» / «m:<id>» */
 function addMedia(t, oid, id, row) {
   if (!oid || !["video", "manual"].includes(row.kind) || Number(row.archived || 0)) return;
+  if (row.kind === "video" && kbOn()) return;  // 3.34: a card's video is a lesson now («Смотреть обучение»)
   let m = {};
   try { m = JSON.parse(row.media || "{}") || {}; } catch { /* an older row: no length, no pages */ }
   const k = t + ":" + oid;
@@ -300,7 +306,7 @@ function addMedia(t, oid, id, row) {
 function index() {
   D = { mats: new Map(), bar: new Map(), num: new Map(), eq: new Map(), inv: new Map(), locs: new Map(), sups: new Map(), docs: new Map(),
     moves: [], mv: new Map(), lots: [], reqs: [], aps: [], ev: new Map(), set: new Map(), bal: new Map(), edocs: new Set(), mdocs: new Set(), marks: [],
-    tasks: [], days: new Map(), checks: [], media: new Map(), ins: new Map() };
+    tasks: [], days: new Map(), checks: [], media: new Map(), ins: new Map(), kbL: new Map(), kbV: new Map(), kbLinks: [], kbP: new Map() };
   const imv = [];
   const me = String((S.user || {}).login || "").toLowerCase();
   for (const { t, k, row } of S.rows.values()) {
@@ -327,6 +333,10 @@ function index() {
     else if (t === "equipment_docs" && !Number(row.deleted || 0)) { D.edocs.add(id); addMedia("e", row.equipment_id, id, row); }  // 3.16: «EDP-<op>» — a photo of this phone is in the card
     else if (t === "material_docs" && !Number(row.deleted || 0)) { D.mdocs.add(id); addMedia("m", row.material_id, id, row); }   // 3.19: «MDP-<op>» — the same for a material
     else if (t === "instrument_moves" && !Number(row.deleted || 0)) imv.push(row);  // 3.33: how many instruments and where
+    else if (t === "kb_lessons") { if (!Number(row.deleted || 0)) D.kbL.set(id, row); }  // 3.34 «База знаний»: the lessons,
+    else if (t === "kb_versions") { if (!Number(row.deleted || 0)) D.kbV.set(id, row); }  // their versions,
+    else if (t === "kb_links") { if (!Number(row.deleted || 0)) D.kbLinks.push(row); }    // the cards they are shown in
+    else if (t === "kb_progress") D.kbP.set(row.version_id, row);                          // and where one stopped
   }
   // 3.33 «Как обрабатывать»: the videos of a card newest first, then its instructions (the order of the computer's card)
   const newest = (a, b) => String(b.at || "").localeCompare(String(a.at || ""));
@@ -916,7 +926,8 @@ function viewHome() {
    cabinet's chair now (the setting «doc_hours» a computer puts there: the chair, the doctor, the hours — no patients), and
    «Записать расход» in two steps: the material by its picture, then how many. Plain words, big type, big buttons. */
 const nurse = () => { const p = (S.user && S.user.perms) || []; return p.includes("stock_ops") && !p.includes("stock_edit") && !p.includes("stock_approve"); };
-const nmb = (s) => esc(s).replace(/№ (?=\S)/g, "№&nbsp;");  // 3.33: «Зеркало … №&nbsp;5» — the sign stays with its number
+const nmb = (s) => esc(s).replace(/№ (?=\S)/g, "№&nbsp;")  // 3.33: «Зеркало … №&nbsp;5» — the sign stays with its number
+  .replace(/(\d) (?=(?:л|мл|г|кг|мм|см|м|шт|%)(?![а-яёa-z]))/gi, "$1&nbsp;");  // 3.34: «23&nbsp;л» — a number keeps its unit
 const nb = (s) => esc(s).replace(/ /g, "&nbsp;");                     // a name of a doctor or a time is never broken
 const qn = (x, unit) => `${q3(x).toLocaleString("ru-RU", { maximumFractionDigits: 3 })}&nbsp;${esc(unit || "шт.")}`;  // «6 шт.» in one piece
 const hmNow = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -2226,7 +2237,8 @@ function setChip(e) {
     expired: `<span class="chip bad">Стерильность истекла</span>` }[st];
 }
 function mediaActs(t, id) {
-  const l = mediaOf(t, id), v = l.find((x) => x.video), p = l.find((x) => !x.video), out = [];
+  const l = mediaOf(t, id), v = l.find((x) => x.video), p = l.find((x) => !x.video), out = [], ls = lessonsOf(t, id);
+  if (ls.length) out.push({ go: `#/learn/${t}/${encodeURIComponent(id)}`, icon: "play", b: "Смотреть обучение", s: kbSummary(ls), sq: "" });  // 3.34
   if (v) out.push({ go: "video", doc: v.id, icon: "vid", b: "Смотреть видео", s: [esc(lc1(v.title || "Видео")), durTxt(v.dur)].filter(Boolean).join(" · "), sq: "" });
   if (p) out.push({ go: "pdf", doc: p.id, icon: "doc", b: "Открыть инструкцию", s: ["PDF", pagesTxt(p.pages)].filter(Boolean).join(" · "), sq: "info" });
   return out;
@@ -2266,11 +2278,14 @@ const mediaRow = (t, x) => `<a class="mrow md" href="#/media/${t}/${encodeURICom
   <small>${x.video ? ["Видео", durTxt(x.dur)].filter(Boolean).join(" · ") : ["PDF", pagesTxt(x.pages)].filter(Boolean).join(" · ")}</small></span>${ico("chevr")}</a>`;
 function mediaBlock(t, obj) {
   const l = mediaOf(t, obj.id), up = canUp(t) && (t === "m" ? !!Number(obj.active ?? 1) : obj.status !== "written_off");
-  if (!l.length && !up) return "";
-  return `<div class="sec">Видео и инструкции</div>${l.map((x) => mediaRow(t, x)).join("")}
+  const ls = lessonsOf(t, obj.id), learn = ls.length ? `<a class="mrow md" href="#/learn/${t}/${encodeURIComponent(obj.id)}"><span class="sq">${ico("play")}</span>
+    <span class="t"><b>Смотреть обучение</b><small>${kbSummary(ls)}</small></span>${ico("chevr")}</a>` : "";  // 3.34
+  if (!l.length && !up && !learn) return "";
+  return `<div class="sec">${kbOn() ? "Обучение и инструкции" : "Видео и инструкции"}</div>${learn}${l.map((x) => mediaRow(t, x)).join("")}
     ${!up ? "" : LOCAL ? `<div class="acts ph-acts"><label class="btn soft">${ico("film")}Снять видео<input type="file" accept="video/*" capture="environment" hidden data-up></label>
       <label class="btn ghost">${ico("doc")}Видео или PDF<input type="file" accept="video/*,application/pdf" hidden data-up></label></div>
-      <p class="small muted ph-note">Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и появляется в карточке и в&nbsp;«Что&nbsp;сделать?».</p>`
+      <p class="small muted ph-note">${kbOn() ? "Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и становится уроком «Обучения» этой карточки."
+        : "Ролик уходит на компьютер клиники по Wi‑Fi, там он сжимается и появляется в карточке и в&nbsp;«Что&nbsp;сделать?»."}</p>`
     : `<div class="mnote up-hint">${ico("wifi")}<span>Загрузите видео в Wi‑Fi клиники: откройте склад через Wi‑Fi клиники — ролик уйдёт прямо на компьютер.</span></div>`}`;
 }
 function bindMedia(t, obj) {
@@ -2329,6 +2344,169 @@ function viewMedia(t, did) {
         <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${ico("doc")}Открыть PDF</a>`;
     }
   }).catch((e) => { if (location.hash === here && !signedOut(e)) fail(e.net ? (LOCAL ? "Нет связи с компьютером клиники. Проверьте Wi‑Fi и попробуйте ещё раз." : "Нет связи с облаком склада. Проверьте интернет и попробуйте ещё раз.") : e.message); });
+}
+
+/* ------------------------------------------------------------------------------------------------ 3.34: «Смотреть обучение» */
+/* The published lessons of an item (app/knowledge.py for_card): linked to the card itself, or — equipment, instruments and
+   sets — to its model (the same model, whatever the case and «ё»). On the clinic's Wi-Fi every lesson plays from the computer;
+   outside it (the cloud) only those marked «Вне клиники», the others show their title, description and PDF. */
+const kbOn = () => !!(S.user && S.user.can && "kb" in S.user.can);  // the computer or the cloud knows the lessons (3.34+)
+const kbKey = (x) => fold(x).replace(/\s+/g, " ").trim();
+const KBX = new Map();  // where one stopped in this phone, before the next exchange brings it back
+let KBP = null;         // the lesson being watched: its «save where it stopped»
+function kbProg(vid) {
+  const r = D.kbP.get(vid) || {}, x = KBX.get(vid);
+  const pct = Math.max(Number(r.pct) || 0, x ? x.pct : 0), fin = r.finished_at || (x && x.fin) || "";
+  return { pos: x ? x.pos : Number(r.pos) || 0, pct, fin, done: !!fin || pct >= 90 };
+}
+function kbLesson(l) {
+  const v = D.kbV.get(l.pub_version), m = parse(v.media, {}) || {};
+  return { id: l.id, n: l.number || "", title: l.title || "Урок", desc: l.description || "", outside: !!Number(l.outside || 0), vid: v.id,
+    ver: Number(v.n) || 1, at: v.approved_at || v.made_at || "", dur: Number(m.dur) || 0, pdfs: (parse(v.pdfs, []) || []).filter((x) => x && x.file_id),
+    subs: v.subs || "", video: !!v.video_file_id, p: kbProg(v.id) };
+}
+function lessonsOf(t, id) {
+  if (!kbOn() || !can("kb")) return [];
+  const obj = t === "m" ? D.mats.get(id) : D.eq.get(id), mk = t === "e" && obj ? kbKey(obj.model) : "";
+  const ids = new Set(D.kbLinks.filter((k) => (t === "m" ? k.kind === "material" && k.target === id
+    : (k.kind === "equipment" && k.target === id) || (mk && k.kind === "model" && kbKey(k.target) === mk))).map((k) => k.lesson_id));
+  return [...ids].map((x) => D.kbL.get(x)).filter((l) => l && l.status === "published" && l.pub_version && D.kbV.get(l.pub_version))
+    .map(kbLesson).sort((a, b) => a.n.localeCompare(b.n, "ru") || a.title.localeCompare(b.title, "ru"));
+}
+const kbNext = (ls) => ls.find((l) => l.p.pct && !l.p.done) || ls.find((l) => !l.p.done) || null;
+const kbShort = (s) => { const a = String(s).split(/\s+(?:и|—|–)\s+|[,:;.(]/)[0].trim(); return a.length > 30 ? a.slice(0, 28).replace(/\s+\S*$/, "") + "…" : a; };
+function kbSummary(ls) {
+  const n = ls.length, done = ls.filter((l) => l.p.done).length, nx = ls.find((l) => l.p.pct && !l.p.done && l.p.pos > 5);
+  const head = `${n}&nbsp;${plural(n, "урок", "урока", "уроков")}`;
+  if (nx) return `${head} · продолжить «${esc(kbShort(nx.title))}» с&nbsp;${durTxt(nx.p.pos)}`;
+  if (done === n) return `${head} · все изучены`;
+  if (done) return `${head} · изучено ${done}`;
+  const sec = ls.reduce((a, l) => a + l.dur, 0);
+  return sec >= 60 ? `${head} · около ${Math.round(sec / 60)}&nbsp;мин` : sec ? `${head} · ${durTxt(sec)}` : head;
+}
+const kbDay = (s) => (s ? `${String(s).slice(8, 10)}.${String(s).slice(5, 7)}` : "");
+const kbWhose = (t, obj) => (t === "m" ? "этого материала" : obj.section === "instrument" ? "этого инструмента" : obj.section === "set" ? "этого набора" : "этого оборудования");
+const kbCan = (l) => LOCAL || l.outside;  // the video of this lesson can be watched here
+const KB_PL = '<svg class="pli" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';  // a filled «play» on a cover
+function kbCover(l, small) {
+  const lock = !kbCan(l) || !l.video;
+  return `<span class="cv${small ? " s" : " full"}${lock ? " lock" : ""}">${lock ? `<span class="lk">${ico("lock")}</span>` : `<span class="pl">${KB_PL}</span>`}
+    ${l.dur ? `<span class="du">${durTxt(l.dur)}</span>` : ""}${l.p.done && !lock ? `<span class="dn">${ico("check")}</span>` : ""}${!lock && l.p.pct && !l.p.done ? `<i class="pg"><u data-pct="${l.p.pct}"></u></i>` : ""}</span>`;
+}
+function kbState(l) {
+  if (!l.video) return `<small>${ico("doc")}Описание и&nbsp;PDF</small>`;
+  if (!kbCan(l)) return `<small>${ico("wifi")}Видео — в&nbsp;Wi‑Fi клиники</small>`;
+  const out = !LOCAL ? " · можно смотреть" : "";
+  if (l.p.done) return `<small class="ok">${ico("check")}Изучено${l.p.fin ? " " + kbDay(l.p.fin) : ""}${out}</small>`;
+  if (l.p.pct) return `<small>${ico("clock")}${l.p.pos > 5 ? `Остановились на&nbsp;${durTxt(l.p.pos)}` : "Просмотрено"} · ${l.p.pct}&nbsp;%</small>`;
+  return `<small>Не начато${out}</small>`;
+}
+function viewLearn(t, id, lid) {
+  const obj = t === "m" ? D.mats.get(id) : D.eq.get(id);
+  if (!obj) return page("Обучение", empty("Не найдено", "Карточку убрали, или данные ещё не обновились."), { back: true });
+  const ls = lessonsOf(t, id), name = obj.name || "";
+  if (!ls.length) return page("Обучение", empty("Уроков пока нет", "Их добавляют на компьютере: «База знаний» или карточка → «Обучение»."), { back: true });
+  const free = ls.filter((l) => kbCan(l) && l.video);
+  let L = ls.find((l) => l.id === lid) || null;
+  if (!L) L = LOCAL ? kbNext(ls) || ls[0] : (kbNext(free) || free[0] || null);  // outside: a lesson one may watch, else the list
+  const docs = mediaOf(t, id).filter((x) => !x.video), i = L ? ls.indexOf(L) : -1, done = ls.filter((l) => l.p.done).length;
+  const pdfB = (l) => l.pdfs.map((p) => `<button class="btn ghost" data-kpdf="${esc(p.file_id)}" data-kl="${esc(l.id)}">${ico("doc")}PDF${p.pages ? ` · ${p.pages}&nbsp;стр.` : ""}</button>`).join("");
+  const top = !L ? `<div class="mnote kb-out">${ico("cloud")}<span>Вы вне клиники. Здесь можно смотреть уроки с&nbsp;отметкой «Вне клиники»; остальные — в&nbsp;Wi‑Fi клиники, их описание и&nbsp;PDF открываются и&nbsp;сейчас.</span></div>`
+    : `${kbCan(L) && L.video ? `<div class="pv kbp" id="pv"><div class="pv-wait"><span class="mp-spin"></span>Загружаем видео…</div></div>` : `<div class="kbp-lock">${kbCover(L)}</div>`}
+      <div class="lt"><h2>${esc(L.title)}</h2><div class="meta"><span>урок ${i + 1} из&nbsp;${ls.length}</span>${L.dur ? `<span>${durTxt(L.dur)}</span>` : ""}<span>версия ${L.ver}${L.at ? ` от&nbsp;${kbDay(L.at)}` : ""}</span></div>
+        ${!kbCan(L) && L.video ? `<p class="kb-lk">${ico("wifi")}Видео этого урока смотрят в&nbsp;Wi‑Fi клиники. Описание и&nbsp;PDF открываются и&nbsp;сейчас.</p>` : ""}
+        ${L.desc ? `<p>${esc(L.desc)}</p>` : ""}<p class="kb-res" id="kbRes" hidden></p></div>
+      ${L.pdfs.length || (L.subs && kbCan(L)) ? `<div class="row2">${pdfB(L)}${L.subs && kbCan(L) && L.video ? `<button class="btn ghost on" id="kbCc" aria-pressed="true">${ico("cc")}Субтитры</button>` : ""}</div>` : ""}`;
+  const rows = ls.map((l) => `<a class="mrow kb${L && l.id === L.id ? " on" : ""}" href="#/learn/${t}/${encodeURIComponent(id)}/${encodeURIComponent(l.id)}" data-les="${esc(l.id)}">${kbCover(l, true)}
+    <span class="t"><b>${esc(l.title)}</b>${kbState(l)}</span>${L && l.id === L.id ? "" : ico("chevr")}</a>`).join("");
+  page("", `${shTop("Обучение", nmb(name))}${top}
+    <div class="media"><h3>${ico("book")}Уроки ${kbWhose(t, obj)}<em>изучено ${done} из&nbsp;${ls.length}</em></h3>${rows}</div>
+    ${docs.length ? `<div class="media"><h3>${ico("doc")}Инструкции производителя</h3>${docs.map((x) => mediaRow(t, x)).join("")}</div>` : ""}
+    ${L ? `<div class="mnote">${ico(LOCAL ? "wifi" : "cloud")}<span>${LOCAL ? "Видео идёт с&nbsp;компьютера клиники по&nbsp;Wi‑Fi." : "Видео идёт из&nbsp;облака склада."} Остановитесь — урок продолжится с&nbsp;этого места, здесь и&nbsp;на&nbsp;компьютере.</span></div>` : ""}`,
+    { bare: true, notabs: true });
+  bindMedia(t, obj);
+  $$("[data-les]").forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); location.replace(a.getAttribute("href")); }));  // no pile of lessons in «Назад»
+  $$("[data-kpdf]").forEach((b) => (b.onclick = () => kbPdf(b.dataset.kl, b.dataset.kpdf)));
+  if (L && kbCan(L) && L.video) kbPlay(L);
+}
+function kbPlay(L) {
+  const box = $("#pv"), here = location.hash;
+  const fail = (msg) => {
+    box.className = "pv kbp err";
+    box.innerHTML = `<span class="pv-msg">${ico("info")}<span>${esc(msg)}</span></span><button class="btn ghost" id="again">Попробовать ещё раз</button>`;
+    $("#again", box).onclick = () => { box.className = "pv kbp"; box.innerHTML = `<div class="pv-wait"><span class="mp-spin"></span>Загружаем видео…</div>`; kbPlay(L); };
+  };
+  call("/p/kb_media", { lesson: L.id }, "session").then((r) => {
+    if (location.hash !== here) return;
+    box.innerHTML = `<video controls playsinline preload="metadata"></video>`;
+    const v = $("video", box), dur = () => (isFinite(v.duration) && v.duration) || L.dur || Number(r.dur) || 0;
+    const ver = r.version || L.vid;
+    v.onerror = () => fail("Видео не открылось — возможно, ссылка устарела. Попробуйте ещё раз.");
+    if (L.subs) {  // the subtitles of the version: WebVTT text → a file of this page
+      const tr = document.createElement("track");
+      Object.assign(tr, { kind: "subtitles", srclang: "ru", label: "Русский", default: true, src: URL.createObjectURL(new Blob([L.subs], { type: "text/vtt" })) });
+      v.appendChild(tr);
+      const cc = $("#kbCc");
+      if (cc) cc.onclick = () => {
+        const tt = v.textTracks && v.textTracks[0], on = cc.getAttribute("aria-pressed") !== "true";
+        if (tt) tt.mode = on ? "showing" : "hidden";
+        cc.setAttribute("aria-pressed", on ? "true" : "false"); cc.classList.toggle("on", on);
+      };
+      v.addEventListener("loadedmetadata", () => { const tt = v.textTracks && v.textTracks[0]; if (tt) tt.mode = "showing"; }, { once: true });
+    }
+    const p = L.p;
+    v.addEventListener("loadedmetadata", () => {  // «Продолжить с 1:14»: where one stopped, here or at the computer
+      const d = dur();
+      if (p.pos > 5 && !p.done && (!d || p.pos < d - 5)) {
+        v.currentTime = p.pos;
+        const res = $("#kbRes");
+        if (res) {
+          res.innerHTML = `${ico("clock")}<span>Продолжаем с&nbsp;${durTxt(p.pos)}</span><button class="lnk" id="kbZero">С начала</button>`;
+          res.hidden = false;
+          $("#kbZero", res).onclick = () => { v.currentTime = 0; res.hidden = true; v.play().catch(() => {}); };
+        }
+      }
+    }, { once: true });
+    let last = p.pos || 0;
+    const st = { gone: false };
+    const save = (ended, keep) => {
+      const d = dur(), pos = v.currentTime || 0;
+      if (!d || (!ended && pos < 1)) return;
+      const pct = ended ? 100 : Math.min(100, Math.trunc((pos * 100) / d)), old = kbProg(ver);
+      KBX.set(ver, { pos: ended ? 0 : pos, pct: Math.max(pct, old.pct), fin: old.fin || (pct >= 90 ? today() : "") });
+      const row = $(`[data-les="${CSS.escape(L.id)}"]`);  // its row in «Уроки этого …» at once
+      if (row) { const l2 = { ...L, p: kbProg(ver) }; $(".cv", row).outerHTML = kbCover(l2, true); $("small", row).outerHTML = kbState(l2); widths(row); }
+      const body = { kind: "kb_progress", version: ver, pos: Math.round(pos * 10) / 10, dur: Math.round(d * 10) / 10, ended: !!ended };
+      if (keep) doOp(body, `Урок: ${L.title}`, 2).catch(() => {});  // a pause, the end, leaving: kept in the queue until it goes
+      else call("/p/op", { ...body, op: opId() }, "session").catch(() => {});  // every ~10 s while playing: the next one will do
+    };
+    v.addEventListener("timeupdate", () => { if (Math.abs(v.currentTime - last) >= 10) { last = v.currentTime; save(false); } });
+    v.addEventListener("pause", () => { if (!v.ended && !st.gone) save(false, true); });
+    v.addEventListener("ended", () => save(true, true));
+    KBP = { v, save, st };
+    v.src = new URL(r.url, location.href).href;
+  }).catch((e) => {
+    if (location.hash !== here || signedOut(e)) return;
+    fail(e.net ? (LOCAL ? "Нет связи с компьютером клиники. Проверьте Wi‑Fi и попробуйте ещё раз." : "Нет связи с облаком склада. Проверьте интернет и попробуйте ещё раз.") : e.message);
+  });
+}
+function kbLeave() {  // leaving the screen (or the phone hides the app): where one stopped goes to the computer
+  if (!KBP) return;
+  const { v, save, st } = KBP;
+  if (!v.paused && !v.ended) save(false, true);
+  if (!document.hidden) { st.gone = true; v.pause(); KBP = null; }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) kbLeave(); });
+async function kbPdf(lid, fid) {  // a lesson's PDF: in the phone's own viewer (outside the clinic too)
+  const w = window.open("", "_blank");
+  try {
+    const r = await call("/p/kb_media", { lesson: lid, file: fid }, "session");
+    const url = new URL(r.url, location.href).href;
+    if (w && !w.closed) { w.opener = null; w.location.replace(url); } else location.href = url;
+  } catch (e) {
+    if (w) w.close();
+    if (!signedOut(e)) toast(e.net ? "Нет связи — попробуйте ещё раз" : e.message, true);
+  }
 }
 
 /* on the Wi-Fi of the clinic: a clip in pieces to the computer, which makes it small; a PDF at once */
@@ -3449,6 +3627,7 @@ function newPinSheet() {
 
 /* ------------------------------------------------------------------------------------------------ router */
 function route() {
+  kbLeave();  // 3.34: a lesson being watched keeps where it stopped
   const h = location.hash.slice(1) || "/", [path, qstr] = h.split("?"), qs = new URLSearchParams(qstr || ""), p = path.split("/").filter(Boolean);
   if (p[0] === "link") return takeLink(p[1] || "");  // 3.19: handed over from the app through the internet
   if (p[0] === "tohttps") {  // 3.19: from the certificate's page — the same phone into the app with the scanner
@@ -3483,6 +3662,7 @@ function route() {
     case "myreqs": return viewMyReqs();             // 3.31: his «Мои заявки»
     case "w": return viewWhat(p[1] === "e" ? "e" : "m", decodeURIComponent(p[2] || ""));  // 3.31 «Что сделать?» after a scan
     case "media": return viewMedia(p[1] === "m" ? "m" : "e", decodeURIComponent(p[2] || ""));  // 3.33: a video or an instruction
+    case "learn": return viewLearn(p[1] === "m" ? "m" : "e", decodeURIComponent(p[2] || ""), decodeURIComponent(p[3] || ""));  // 3.34
     case "dec": return viewDec(qs);                 // 3.30: «Ждут решения» of the управляющий and the director
     case "places": return viewPlaces();
     case "cabs": return viewCabs();
@@ -3521,7 +3701,7 @@ function route() {
 }
 let rt;
 function render() {  // after new data: redraw the screen, except a form being filled or a camera
-  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|newmat|media|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
+  if (S.pair || S.stopCam || /^#\/(do|pin|who|pw|use|order|newmat|media|learn|n\/|tasks\/add)/.test(location.hash) || $(".sheet") || document.activeElement?.matches("input,textarea,select")) return badge();
   clearTimeout(rt); rt = setTimeout(route, 30);
 }
 

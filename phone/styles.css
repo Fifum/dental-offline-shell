@@ -818,3 +818,55 @@ a.tkc-done{text-decoration:none}
 @media (prefers-reduced-motion:reduce){.upw .ms-bar i{transition:none}}
 .up-hint{margin-top:10px}
 @media (max-width:374px){.ins-tag{grid-template-columns:58px minmax(0,1fr);column-gap:11px}.ins-tag .pic{width:58px;height:58px}.ins-tag .pic svg.ins{width:42px;height:42px}}
+
+/* 3.34 «Смотреть обучение»: the player, the lesson, «Уроки этого …» and «Инструкции производителя» */
+.pv.kbp{aspect-ratio:16/9;min-height:0}
+.pv.kbp video{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain}
+.pv.kbp.err{aspect-ratio:auto}
+.kbp-lock{margin-top:12px}
+.cv{position:relative;flex:none;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:linear-gradient(160deg,#4A545F,#181D23 78%);display:grid;place-items:center;color:#fff}
+.cv.full{display:grid;width:100%}
+.cv .pl{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.93);display:grid;place-items:center;color:#1B1E23}
+.cv .du{position:absolute;right:7px;bottom:8px;padding:1px 7px;border-radius:6px;background:rgba(0,0,0,.66);font-size:12.5px;font-weight:700;color:#fff}
+.cv .pg{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.28)}
+.cv .pg u{display:block;height:100%;background:#E0453A}
+.cv .dn{position:absolute;left:7px;top:7px;width:24px;height:24px;border-radius:50%;background:#2E9A5A;display:grid;place-items:center}
+.cv .dn .ico{width:14px;height:14px;color:#fff;stroke-width:3}
+.cv.lock::after{content:"";position:absolute;inset:0;background:rgba(10,12,14,.58)}
+.cv .lk{position:relative;z-index:1;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.93);display:grid;place-items:center;color:#1B1E23}
+.cv .lk .ico{width:20px;height:20px}
+.cv.s{width:118px;border-radius:11px}
+.cv.s .pl{width:28px;height:28px}
+.cv.s .du{font-size:11px;right:5px;bottom:6px;z-index:1}
+.cv.s .lk{width:30px;height:30px}.cv.s .lk .ico{width:15px;height:15px}
+.cv.s .dn{width:20px;height:20px;left:5px;top:5px}.cv.s .dn .ico{width:12px;height:12px}
+.lt{margin:12px 2px 0}
+.lt h2{margin:0;font-size:21px;font-weight:800;line-height:1.2;letter-spacing:-.01em}
+.lt .meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:14px;color:var(--muted)}
+.lt .meta span{white-space:nowrap}
+.lt p{margin:8px 0 0;font-size:15.5px;line-height:1.45;color:var(--ink2)}
+.lt .kb-lk,.lt .kb-res{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14.5px}
+.lt .kb-lk .ico,.lt .kb-res .ico{width:18px;height:18px;flex:none}
+.lt .kb-res[hidden]{display:none}
+.lt .kb-res button{margin-left:auto;padding:6px 2px;border:0;background:none;color:var(--accent-ink);font:inherit;font-weight:700;cursor:pointer}
+.row2{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.row2 .btn{flex:1 1 40%;width:auto;min-height:46px;font-size:15px;white-space:nowrap}
+.row2 .btn .ico{width:20px;height:20px;flex:none}
+.row2 .btn.on{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink)}
+.media{margin-top:12px;padding:12px;border-radius:20px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.media h3{margin:0 0 4px;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
+.media h3 .ico{width:20px;height:20px;flex:none;color:var(--accent-ink)}
+.media h3 em{font-style:normal;margin-left:auto;font-size:14px;font-weight:600;color:var(--muted);white-space:nowrap}
+.media .mrow{min-height:0;margin:0;padding:9px 2px;border:0;border-top:1px solid var(--line2);border-radius:0;background:none;box-shadow:none;gap:12px}
+.media h3+.mrow{border-top:0}
+.media .mrow.on{margin:0 -6px;padding:9px 8px;border-radius:14px;background:var(--accent-soft);border-top-color:transparent}
+.media .mrow.on+.mrow{border-top-color:transparent}
+.media .mrow b{font-size:16px;line-height:1.25;overflow-wrap:break-word}
+.media .mrow small{display:flex;align-items:center;gap:5px;font-size:13.5px;margin-top:3px}
+.media .mrow small .ico{width:15px;height:15px;flex:none}
+.media .mrow small.ok{color:var(--ok)}
+.media .mrow.md .pdfi{margin:0}
+.kb-out{margin-top:10px}
+@media (max-width:374px){.cv.s{width:96px}.lt h2{font-size:19px}}
+.cv .pl svg.pli{width:17px;height:17px;fill:#1B1E23;margin-left:3px}
+.cv.s .pl svg.pli{width:12px;height:12px;margin-left:2px}

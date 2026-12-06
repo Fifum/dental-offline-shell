@@ -1,7 +1,7 @@
 /* The app works without the network: its files are kept here, the data is in IndexedDB (app.js).
    3.19: the same file serves the app through the internet (Vercel, at /) and the app on the clinic's Wi-Fi (the computer of the
    clinic, at /s/) — every path is taken from where this file itself lives. */
-const V = "dd-stock-17";  // 3.33 «Инструменты» and the videos of the cards (3.32.2 the phone remembers its person — 16, 3.32 — 15)
+const V = "dd-stock-18";  // 3.34 «Смотреть обучение» (3.33 «Инструменты» and the videos of the cards — 17, 3.32.2 the phone remembers its person — 16, 3.32 — 15)
 const BASE = self.location.pathname.replace(/sw\.js$/, "");
 const SHELL = ["", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon.svg",
   "icons/icon-192.png", "fonts/inter-latin-400-normal.woff2", "fonts/inter-cyrillic-400-normal.woff2",
