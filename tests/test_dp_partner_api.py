@@ -194,7 +194,9 @@ class H(BaseHTTPRequestHandler):
         self.send(404, {"error": "Запись не найдена"})
 
 
-srv = ThreadingHTTPServer(("127.0.0.1", 8811), H)
+# a port of its own: with a fixed one (8811 until 3.34) and HTTPServer's SO_REUSEADDR, Windows let a second copy of this
+# test bind the same port, and its requests went to the other copy's server (seen when the suite and the dated run met)
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 import config, db as dbm, reports, dp_transfer
@@ -203,7 +205,7 @@ from sync import SyncWorker
 from local import Local
 from shifts import Shifts
 
-BASE = "http://127.0.0.1:8811/partner"
+BASE = f"http://127.0.0.1:{srv.server_address[1]}/partner"
 fails = []
 
 
